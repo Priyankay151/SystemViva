@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SystemViva</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header><h1>SystemViva</h1><p>Explain it. Defend it. Learn it.</p><span id="mode"></span></header>
+<main>
+  <section class="board">
+    <svg id="diagram" role="img" aria-label="Architecture diagram"></svg>
+    <p id="empty">Your diagram appears here as you describe it.</p>
+  </section>
+  <aside>
+    <form id="say">
+      <label for="text">Your design</label>
+      <textarea id="text" rows="4" maxlength="1000" required placeholder="Clients hit a load balancer, then two app servers, a Redis cache and a database"></textarea>
+      <button type="button" id="speak" disabled>Speak</button>
+      <button id="send">Update diagram</button>
+      <p class="hint" id="voice-hint"></p>
+    </form>
+    <p id="reply" aria-live="polite"></p>
+    <fieldset>
+      <legend>Attack it</legend>
+      <label for="traffic">Traffic</label>
+      <select id="traffic"><option value="1">Normal (500 requests/s)</option><option value="3">3x</option><option value="10">10x</option><option value="50">50x</option></select>
+      <p class="hint">Click a part in the diagram to kill one replica. Click again to restore it.</p>
+      <button type="button" id="reset">Restore everything</button>
+    </fieldset>
+    <p id="score"></p>
+    <ul id="events" aria-live="polite"></ul>
+    <button type="button" id="clear">Start over</button>
+  </aside>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

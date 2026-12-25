@@ -1,0 +1,7 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+# Early key test: keep out of the public repo
+trial.py

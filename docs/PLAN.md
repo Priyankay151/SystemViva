@@ -1,0 +1,32 @@
+# Build plan
+
+Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
+
+**Dec 25: foundation**
+- [x] Diagram, simulator, typed input, tests
+- [ ] Works with a real Sarvam key
+- [ ] First public commit
+
+**Dec 26: voice in, voice out**
+- [x] Push-to-talk with a 28-second limit, Saaras with `keyterms` (tested with a stand-in, not the real API)
+- [x] Editable transcript
+- [ ] Bulbul interviewer voice, with cached audio
+- Done when: a spoken sentence updates the diagram and the interviewer answers aloud
+
+**Dec 27: the learning loop**
+- [ ] Two problems, attack picker, lessons
+- [ ] Answer first, then see the result, fix and retry
+- Done when: one problem can be finished from start to end
+
+**Dec 28: score, languages, launch**
+- [ ] Prism scorecard with checked quotes
+- [ ] Usage limits, then the live link
+- [ ] Language menu
+- Done when: a stranger can use the live link without help
+
+**Dec 29: polish and submit**
+- [ ] Tests with 3 to 5 people
+- [ ] Demo video, README, feedback form
+- [ ] Final submission, well before midnight IST
+
+**If time runs short, cut in this order:** extra languages, second problem, spoken lessons. Never cut: usage limits, the attack-lesson-fix loop, the demo video.

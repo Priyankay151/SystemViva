@@ -1,0 +1,80 @@
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .graph import Graph, apply_ops
+from .interpreter import InterpreterError, interpret, mode
+from .simulate import SimResult, simulate
+from .speech import MAX_AUDIO_BYTES, Language, SpeechError, transcribe
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+app = FastAPI(title="SystemViva")
+
+
+class SayRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    graph: Graph = Field(default_factory=Graph)
+
+
+class SayResponse(BaseModel):
+    graph: Graph
+    reply: str
+    skipped: list[str]
+
+
+class AttackRequest(BaseModel):
+    graph: Graph
+    traffic: float = Field(default=1, ge=1, le=100)
+    killed: list[str] = Field(default_factory=list, max_length=30)
+
+
+@app.get("/api/status")
+def status() -> dict:
+    return {"mode": mode()}
+
+
+@app.post("/api/say")
+def say(request: SayRequest) -> SayResponse:
+    try:
+        result = interpret(request.text, request.graph)
+    except InterpreterError as error:
+        raise HTTPException(502, str(error)) from error
+    graph, skipped = apply_ops(request.graph, result.ops)
+    return SayResponse(graph=graph, reply=result.reply, skipped=skipped)
+
+
+@app.post("/api/transcribe")
+async def transcribe_audio(request: Request, language: Language = "en-IN") -> dict:
+    """The body is the raw recording, so no form-parsing dependency is needed."""
+    audio = bytearray()
+    async for chunk in request.stream():
+        audio += chunk
+        if len(audio) > MAX_AUDIO_BYTES:  # stop reading; transcribe() rejects it before Sarvam is called
+            break
+    try:
+        text = await run_in_threadpool(transcribe, bytes(audio), request.headers.get("content-type", ""), language)
+    except SpeechError as error:
+        raise HTTPException(error.status, str(error)) from error
+    return {"text": text}
+
+
+@app.post("/api/attack")
+def attack(request: AttackRequest) -> SimResult:
+    try:
+        return simulate(request.graph, traffic=request.traffic, killed=request.killed)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/")
+def home() -> FileResponse:
+    return FileResponse(ROOT / "static" / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")

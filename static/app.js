@@ -1,0 +1,187 @@
+const $ = (id) => document.getElementById(id);
+let graph = { nodes: [], edges: [] };
+let killed = new Set();
+let latest = 0;
+const MAX_SECONDS = 28; // Saaras accepts at most 30 seconds per request
+let recorder = null;
+let voiceReady = false;
+
+async function post(path, body, type = "application/json") {
+  const response = await fetch(path, {
+    method: "POST", headers: { "Content-Type": type }, body: body instanceof Blob ? body : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Try again.");
+  return data;
+}
+
+function message(text, isError = false) {
+  $("reply").textContent = text;
+  $("reply").className = isError ? "error" : "";
+}
+
+// Only one thing at a time: recording, transcribing or updating the diagram.
+function setBusy(busy) {
+  $("send").disabled = $("clear").disabled = busy;
+  $("speak").disabled = busy || !voiceReady;
+}
+
+function svg(tag, attributes, text) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+// Each part sits one column to the right of the furthest part that calls it.
+function layout() {
+  const column = Object.fromEntries(graph.nodes.map((n) => [n.id, 0]));
+  for (let i = 0; i < graph.nodes.length; i++)
+    for (const e of graph.edges) column[e.target] = Math.max(column[e.target], column[e.source] + 1);
+  const columns = [];
+  for (const n of graph.nodes) (columns[column[n.id]] ??= []).push(n.id);
+  const rows = Math.max(1, ...columns.map((c) => c.length));
+  const height = Math.max(470, rows * 110 + 40);
+  const at = {};
+  columns.forEach((ids, c) => ids.forEach((id, r) => {
+    at[id] = { x: 100 + c * 200, y: (height * (r + 1)) / (ids.length + 1) };
+  }));
+  return { at, height, width: columns.length * 200 };
+}
+
+function draw(result) {
+  const { at, width, height } = layout();
+  const root = $("diagram");
+  root.setAttribute("width", width);
+  root.setAttribute("height", height);
+  $("empty").hidden = graph.nodes.length > 0;
+  const marker = svg("marker", { id: "arrow", viewBox: "0 0 8 8", refX: 8, refY: 4, markerWidth: 8, markerHeight: 8, orient: "auto" });
+  marker.append(svg("path", { d: "M0 0L8 4L0 8z", fill: "gray" }));
+  const defs = svg("defs", {});
+  defs.append(marker);
+  root.replaceChildren(defs);
+  for (const e of graph.edges) {
+    const a = at[e.source], b = at[e.target], middle = (a.x + b.x) / 2;
+    root.append(svg("path", { class: "edge", "marker-end": "url(#arrow)",
+      d: `M${a.x + 75} ${a.y}C${middle} ${a.y} ${middle} ${b.y} ${b.x - 75} ${b.y}` }));
+  }
+  for (const n of graph.nodes) {
+    const state = result.nodes[n.id], { x, y } = at[n.id];
+    const canKill = n.type !== "client";
+    const group = svg("g", { class: `node ${state.status}`, ...(canKill && {
+      tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. Kill one replica` }) });
+    group.append(svg("rect", { x: x - 75, y: y - 34, width: 150, height: 68, rx: 8 }));
+    const name = n.label.length > 18 ? n.label.slice(0, 17) + "…" : n.label;
+    group.append(svg("text", { x, y: y - 8 }, name));
+    group.append(svg("text", { x, y: y + 9, class: "small" }, n.type === "client" ? "traffic source" : `${n.replicas - killed.has(n.id)} of ${n.replicas} running`));
+    group.append(svg("text", { x, y: y + 25, class: "small" }, `${state.status} · ${Math.round(state.load).toLocaleString()}/s`));
+    if (canKill) {
+      const toggle = () => { killed.has(n.id) ? killed.delete(n.id) : killed.add(n.id); attack(); };
+      group.addEventListener("click", toggle);
+      group.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); }
+      });
+    }
+    root.append(group);
+  }
+}
+
+async function attack() {
+  const run = ++latest;
+  try {
+    const result = await post("/api/attack", { graph, traffic: Number($("traffic").value), killed: [...killed] });
+    if (run !== latest) return;
+    draw(result);
+    const any = graph.nodes.length > 0;
+    $("score").textContent = any ? `${(result.success_rate * 100).toFixed(1)}% of requests succeed` : "";
+    $("events").replaceChildren(...(any ? result.events : []).map((text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }));
+  } catch (error) { message(error.message, true); }
+}
+
+$("say").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if ($("send").disabled) return;
+  setBusy(true);
+  message("Thinking…");
+  try {
+    const data = await post("/api/say", { text: $("text").value, graph });
+    graph = data.graph;
+    killed = new Set([...killed].filter((id) => graph.nodes.some((n) => n.id === id)));
+    message([data.reply, ...data.skipped].join(" "));
+    $("text").value = "";
+    await attack();
+  } catch (error) { message(error.message, true); }
+  setBusy(false);
+});
+
+async function record() {
+  setBusy(true);
+  message("Opening the microphone…");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recorder = new MediaRecorder(stream);
+    const chunks = [], started = Date.now();
+    const stopped = new Promise((resolve, reject) => {
+      recorder.onstop = resolve;
+      recorder.onerror = () => reject(new Error("Recording failed. Try again, or type instead."));
+    });
+    recorder.ondataavailable = (event) => chunks.push(event.data);
+    recorder.start();
+    const tick = () => {
+      const left = Math.ceil(MAX_SECONDS - (Date.now() - started) / 1000);
+      $("speak").textContent = `Stop (${Math.max(left, 0)}s left)`;
+      if (left <= 0 && recorder?.state === "recording") recorder.stop();
+    };
+    tick();
+    const timer = setInterval(tick, 200);
+    $("speak").classList.add("recording");
+    $("speak").disabled = false;
+    message("Listening…");
+    try { await stopped; } finally {
+      clearInterval(timer);
+      $("speak").classList.remove("recording");
+      $("speak").textContent = "Speak";
+      $("speak").disabled = true;
+    }
+    if (Date.now() - started < 500) throw new Error("That was too short. Press Speak, talk, then press Stop.");
+    message("Writing down what you said…");
+    const audio = new Blob(chunks, { type: recorder.mimeType });
+    const { text } = await post("/api/transcribe?language=en-IN", audio, audio.type);
+    const box = $("text");
+    box.value = `${box.value.trim()} ${text}`.trim().slice(0, box.maxLength);
+    box.focus();
+    message("Check the text, fix any mistakes, then press Update diagram.");
+  } catch (error) {
+    const blocked = { NotAllowedError: "Microphone access is blocked. Allow it in the browser, or type instead.",
+      NotFoundError: "No microphone was found. You can type instead." };
+    message(blocked[error.name] ?? error.message, true);
+  } finally {
+    stream?.getTracks().forEach((track) => track.stop());
+    recorder = null;
+    setBusy(false);
+  }
+}
+
+$("speak").addEventListener("click", () => {
+  if (recorder?.state === "recording") recorder.stop();
+  else if (!recorder) record();
+});
+$("traffic").addEventListener("change", attack);
+$("reset").addEventListener("click", () => { killed.clear(); $("traffic").value = "1"; attack(); });
+$("clear").addEventListener("click", () => {
+  graph = { nodes: [], edges: [] }; killed.clear(); $("traffic").value = "1"; message(""); attack();
+});
+fetch("/api/status").then((r) => r.json()).then(({ mode }) => {
+  $("mode").textContent = mode === "sarvam" ? "Using Sarvam 105B" : "Offline mode: no Sarvam key found";
+  const canRecord = Boolean(navigator.mediaDevices && window.MediaRecorder);
+  voiceReady = mode === "sarvam" && canRecord;
+  $("speak").disabled = !voiceReady;
+  $("voice-hint").textContent = mode !== "sarvam" ? "Voice needs a Sarvam key. Typing works without one."
+    : `${canRecord ? "Speak for up to 28 seconds at a time." : "This browser can't record here, so type instead."} Your audio and text are sent to Sarvam. We don't store them.`;
+});
+attack();

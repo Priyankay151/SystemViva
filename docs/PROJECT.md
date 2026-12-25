@@ -1,0 +1,175 @@
+# SystemViva: project brief
+
+**Explain it. Defend it. Learn it.**
+
+This is the source of truth for the build. If code and this file disagree, fix one of them on purpose.
+
+## 1. Summary
+
+SystemViva teaches system design through a spoken exam (a viva). The learner explains an architecture aloud, sees it drawn, defends it while it is attacked, learns why it failed, fixes it and tries again.
+
+- **Event:** Sarvam Year-End Hackathon, Dec 25 to 30, 2026
+- **Track:** Learn a New Skill ("a tutor or practice app for learning something new")
+- **Cutoff:** 12 AM IST on Dec 30. Dec 29 is the last full day.
+- **Language:** English first, with Indian languages as an option
+- **Budget:** 1,100 Sarvam credits
+
+## 2. Problem and users
+
+People read about system design but rarely practise explaining it. They memorise diagrams, then struggle with "What happens when this breaks?"
+
+- **Main user:** a student or engineer with up to 5 years' experience preparing for system design interviews
+- **Second user:** someone who understands the ideas better in an Indian language but will be interviewed in English
+
+**Positioning.** Voice interviewers, speech-to-diagram tools and architecture simulators already exist separately. Do not claim to be the first. The claim is the full learning loop: explain, get attacked, learn why, fix, retry, in English or the learner's own language.
+
+## 3. The learning loop
+
+1. **Choose** a problem: URL shortener or chat app.
+2. **Explain** the design by voice or text. The diagram updates after each turn.
+3. **Defend.** SystemViva picks the attack that hurts this design most and asks what happens. The learner answers *before* seeing the result.
+4. **See** the simulation: what failed and how many requests still succeed.
+5. **Learn** the idea behind the failure in one or two sentences.
+6. **Fix** the design aloud and run the same attack again. Show before and after.
+7. **Review** a scorecard with quotes from the learner's own answers.
+
+## 4. Scope
+
+**Must have**
+- Two problems, push-to-talk input, spoken interviewer, live diagram
+- Attack, short lesson, fix, retry, with before and after success rates
+- Scorecard
+- Text input everywhere voice is used
+- Usage limits, live link, demo video, README
+
+**Should have**
+- Language menu: English, Hindi and two or three more, each tested by someone who speaks it
+- Editing the last transcript before sending it
+
+**Not doing:** coding rounds, accounts, a database, live interruption, more than two problems, drag-and-drop editing.
+
+## 5. Already built
+
+| Part | File | State |
+|---|---|---|
+| Diagram and checked changes | `app/graph.py` | Tested |
+| Failure and traffic simulator | `app/simulate.py` | Tested |
+| Text to changes with Sarvam 105B | `app/interpreter.py` | Tested with a stand-in server, not the real API |
+| Offline keyword parser (no key) | `app/interpreter.py` | Tested |
+| Voice input with Saaras | `app/speech.py` | Tested in a browser with a stand-in, not the real API |
+| Web API and page | `app/main.py`, `static/` | Tested in a browser |
+
+## 6. Architecture
+
+Browser (mic, diagram, text) -> FastAPI -> Sarvam APIs. The simulator, attack picker and lessons are our own code and use no credits.
+
+**Rules**
+- The model proposes, our code decides. Model output only becomes a diagram change after `apply_ops` checks it.
+- The simulator, never the model, decides what failed.
+- Lessons are written by us in a file, not generated, so they are correct and free.
+- The server stores nothing except usage counts in memory. The browser holds the session.
+- The API key stays on the server.
+
+**Files to add**
+
+| File | Purpose |
+|---|---|
+| `app/speech.py` | Bulbul calls (Saaras is built) |
+| `app/attacks.py` | Pick the next attack from the diagram |
+| `app/problems.py` | The two problems: brief, normal traffic, rubric |
+| `app/lessons.py` | One short lesson per failure type |
+| `app/scoring.py` | Prism rubric scoring |
+| `app/limits.py` | Usage limits |
+
+## 7. Sarvam products
+
+Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
+
+| Product | Job | Call |
+|---|---|---|
+| Saaras | Speech to text | `client.speech_to_text.transcribe(file=..., model="saaras:v4", mode="transcribe", language_code="en-IN", keyterms=[...])` |
+| Sarvam 105B | Speech into diagram changes, follow-up questions | `client.chat.completions_v2(model="sarvam-105b", response_format=...)` |
+| Bulbul | Interviewer's voice | `client.text_to_speech.convert(text=..., model="bulbul:v4-flash", language_code="en-IN", speaker="simran_en_edtech")` |
+| Prism | Rubric scores | `client.decisions.create(model="sarvam-prism", state=..., questions={...})` |
+| Sarvam Translate | Lessons in other languages | `client.text.translate(...)`: check parameters before use |
+
+**Limits that shape the design**
+- Saaras accepts **30 seconds per request**. Stop recording at 28 seconds and show a countdown.
+- `keyterms` takes up to 50 terms of up to 64 characters, on `saaras:v4` only. Use it for Redis, Kafka, sharding, load balancer and similar. It helps but guarantees nothing, so let users edit the transcript.
+- Browser recordings are usually WebM or MP4. Both are accepted.
+- Bulbul returns base64 audio in `response.audios` and takes up to 2,500 characters. Keep replies under 300.
+- Bulbul v4 Flash covers 11 languages: en, hi, bn, gu, kn, ml, mr, od, pa, ta, te (all `-IN`).
+- Prism returns probabilities, not text. `score` questions take 2 to 10 ordered levels, lowest first. `answer.score` is a decimal counted from 0.
+
+## 8. Web API
+
+| Endpoint | In | Out | State |
+|---|---|---|---|
+| `GET /api/status` | none | `mode` | Built |
+| `POST /api/say` | `text`, `graph` | `graph`, `reply`, `skipped` | Built |
+| `POST /api/attack` | `graph`, `traffic`, `killed` | `success_rate`, `nodes`, `events` | Built |
+| `GET /api/problems` | none | list of problems | To do |
+| `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
+| `POST /api/speak` | `text`, `language` | audio | To do |
+| `POST /api/next-attack` | `graph`, `problem`, `used` | `attack`, `question` | To do |
+| `POST /api/score` | `problem`, `transcript`, `results` | `scores`, `quotes` | To do |
+
+`/api/speak` must only speak text this server produced, for example by using a signed or stored id. Otherwise anyone could spend the credits on their own text.
+
+## 9. Attacks and lessons
+
+**Picking an attack:** simulate killing one replica of each part, and 3x and 10x traffic. Choose the unused attack with the lowest success rate. If nothing drops below 99%, praise the design and use 50x.
+
+| Failure | Lesson |
+|---|---|
+| Part down, no spare | One copy means one failure stops everything. Run at least two. |
+| Database overloaded after cache loss | A cache hides load. Plan for what the database faces without it. |
+| App servers overloaded | Stateless servers scale by adding copies behind a load balancer. |
+| Database overloaded by traffic | Read copies help reads. Writes need sharding, batching or a queue. |
+| Workers overloaded behind a queue | The queue protects users, but work is delayed. Watch the backlog. |
+
+The simulator treats replicas as extra capacity for everything, including writes. Say so in the app.
+
+## 10. Scorecard
+
+Five scores from 0 to 4: requirements, structure, scaling, failure handling, explanation.
+
+- Prism scores the answers against a written rubric for each problem.
+- The simulator supplies the facts: success rate before and after each fix.
+- Quotes must be exact matches from the transcript. Check this in code.
+- Call it practice feedback, not a hiring prediction.
+
+## 11. Limits, safety and privacy
+
+- Per session: 25 turns and 5 minutes of audio. Per day: a total credit cap set in `.env`.
+- At a limit, show a clear message and keep typed offline mode working.
+- Reject audio over 5 MB before sending it to Sarvam.
+- Do not store audio. Do not log transcripts. Tell users that audio and text go to Sarvam.
+- Show model and user text as plain text only, never as HTML.
+- `.env` and `trial.py` stay out of Git.
+
+## 12. Testing
+
+| Level | What |
+|---|---|
+| Unit, no credits | Graph, simulator, attack picker, lessons, limits, quote check |
+| API, no credits | Every endpoint, with Sarvam replaced by a stand-in |
+| Live, few credits | `pytest -m live`: one call per product, run by hand |
+| Speech | 20 recorded sentences with technical terms. Record how many give the right diagram |
+| People | 3 to 5 testers do one problem twice. Record how many failures they handle each time |
+
+**Definition of done for each feature:** tests pass, it works in the browser, errors show a helpful message, it is committed, and `docs/PLAN.md` is updated.
+
+## 13. Budget
+
+About 12 credits for a 10-minute voice session: speech in 5, speech out 6, models 1. Plan for 400 building, 200 testing and video, 500 judges and visitors. Develop with typed text and cache repeated audio.
+
+## 14. Submission
+
+- Public GitHub repo with a commit every day
+- README with setup steps, live link and demo video
+- Posts tagging @SarvamAI and @SarvamForDevs with #SarvamYearEndHackathon
+- Progress updates on the hackathon page, and the product feedback form
+- Final submission: a separate form, with details on Discord
+
+**Demo video, about 2 minutes:** the problem (15s), explain a design by voice (30s), the cache dies and the database fails (30s), the lesson and the fix (25s), scorecard and a second language (20s).
