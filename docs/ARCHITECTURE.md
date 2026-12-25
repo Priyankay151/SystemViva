@@ -8,7 +8,9 @@ Voice comes first if used: the browser sends a recording to `POST /api/transcrib
 4. The browser sends the diagram, traffic level and killed parts to `POST /api/attack`.
 5. `app/simulate.py` works out load, failures and the success rate. It uses no AI and no credits.
 
-The server stores nothing: the browser holds the diagram.
+After each reply, the browser asks `POST /api/speak` to say it aloud. `app/speech.py` checks the signature that came with the reply, so only lines this server wrote are spoken, then calls Bulbul. The voice language follows the script of the text.
+
+The browser holds the diagram. The server keeps only the audio of recent interviewer lines, in memory, so repeats are free.
 
 ## Simulator assumptions
 - Normal traffic is 500 requests/s. One app server or database replica handles 1,000.

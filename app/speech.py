@@ -1,5 +1,14 @@
-"""Speech to text with Saaras. Audio is passed straight through and never stored or logged."""
+"""Speech to text with Saaras, and the interviewer's voice with Bulbul.
+
+The learner's audio is passed straight through and never stored or logged. The interviewer's recent
+lines are kept in memory, so hearing the same line again costs nothing.
+"""
+import base64
+import hashlib
+import hmac
 import os
+import secrets
+from functools import lru_cache
 from typing import Literal
 
 from .interpreter import mode, sarvam_failure
@@ -51,3 +60,56 @@ def transcribe(audio: bytes, content_type: str, language: str = "en-IN") -> str:
     if not text:
         raise SpeechError("I didn't hear any words. Try again, closer to the microphone.", 422)
     return text
+
+
+VOICE_MODEL = "bulbul:v4-flash"
+SPEAKER = "simran_en_therapist"  # a softer voice than simran_en_edtech
+MAX_SPOKEN = 300  # characters
+_SECRET = secrets.token_bytes(32)  # new on every start, so old signatures stop working
+# First letter of each Indian script. Every block is 128 letters long. Marathi shares Devanagari with Hindi.
+_SCRIPTS = {0x0900: "hi-IN", 0x0980: "bn-IN", 0x0A00: "pa-IN", 0x0A80: "gu-IN", 0x0B00: "od-IN",
+            0x0B80: "ta-IN", 0x0C00: "te-IN", 0x0C80: "kn-IN", 0x0D00: "ml-IN"}
+
+
+def shorten(text: str) -> str:
+    """Keep a reply short enough to speak, cutting between words."""
+    text = " ".join(text.split())
+    return text if len(text) <= MAX_SPOKEN else text[:MAX_SPOKEN - 1].rsplit(" ", 1)[0] + "…"
+
+
+def sign(text: str) -> str:
+    """Marks a line as written by this server. Without this, anyone could spend our credits on their own text."""
+    return hmac.new(_SECRET, text.encode(), hashlib.sha256).hexdigest()
+
+
+def language_of(text: str) -> str:
+    """The Indian script used most, or English if there is none."""
+    blocks = [ord(c) // 128 * 128 for c in text]
+    found = [b for b in blocks if b in _SCRIPTS]
+    return _SCRIPTS[max(set(found), key=found.count)] if found else "en-IN"
+
+
+def speak(text: str, signature: str) -> bytes:
+    """Return MP3 audio for a line this server wrote."""
+    if mode() != "sarvam":
+        raise SpeechError("The interviewer's voice needs a Sarvam key.", 503)
+    if not hmac.compare_digest(sign(text).encode(), signature.encode()):
+        raise SpeechError("This line can't be spoken any more. Send your design again.", 403)
+    return _voice(text)
+
+
+@lru_cache(maxsize=100)
+def _voice(text: str) -> bytes:
+    from sarvamai import SarvamAI
+
+    client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=60)
+    try:
+        response = client.text_to_speech.convert(
+            text=text, model=VOICE_MODEL, speaker=SPEAKER, language_code=language_of(text), output_audio_codec="mp3")
+        audio = b"".join(base64.b64decode(part) for part in response.audios)
+    except Exception as error:
+        print(f"Bulbul call failed: {type(error).__name__} status={getattr(error, 'status_code', None)}")
+        raise SpeechError(sarvam_failure(error)) from error
+    if not audio:
+        raise SpeechError("Sarvam sent no audio for this line.")
+    return audio

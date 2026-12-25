@@ -3,14 +3,14 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .graph import Graph, apply_ops
 from .interpreter import InterpreterError, interpret, mode
 from .simulate import SimResult, simulate
-from .speech import MAX_AUDIO_BYTES, Language, SpeechError, transcribe
+from .speech import MAX_AUDIO_BYTES, MAX_SPOKEN, Language, SpeechError, shorten, sign, speak, transcribe
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -25,7 +25,13 @@ class SayRequest(BaseModel):
 class SayResponse(BaseModel):
     graph: Graph
     reply: str
+    signature: str  # lets the browser ask /api/speak to say this reply
     skipped: list[str]
+
+
+class SpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_SPOKEN)
+    signature: str = Field(max_length=64)
 
 
 class AttackRequest(BaseModel):
@@ -54,7 +60,8 @@ def say(request: SayRequest) -> SayResponse:
     except InterpreterError as error:
         raise HTTPException(502, str(error)) from error
     graph, skipped = apply_ops(request.graph, result.ops)
-    return SayResponse(graph=graph, reply=result.reply, skipped=skipped)
+    reply = shorten(result.reply)
+    return SayResponse(graph=graph, reply=reply, signature=sign(reply), skipped=skipped)
 
 
 @app.post("/api/transcribe")
@@ -70,6 +77,14 @@ async def transcribe_audio(request: Request, language: Language = "en-IN") -> di
     except SpeechError as error:
         raise HTTPException(error.status, str(error)) from error
     return {"text": text}
+
+
+@app.post("/api/speak")
+def speak_reply(request: SpeakRequest) -> Response:
+    try:
+        return Response(speak(request.text, request.signature), media_type="audio/mpeg")
+    except SpeechError as error:
+        raise HTTPException(error.status, str(error)) from error
 
 
 @app.post("/api/attack")

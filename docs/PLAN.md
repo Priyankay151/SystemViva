@@ -10,7 +10,7 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 **Dec 26: voice in, voice out**
 - [x] Push-to-talk with a 28-second limit, Saaras with `keyterms`
 - [x] Editable transcript
-- [ ] Bulbul interviewer voice, with cached audio
+- [x] Bulbul interviewer voice, with cached audio (one real English call made; other languages still to check)
 - Done when: a spoken sentence updates the diagram and the interviewer answers aloud
 
 **Dec 27: the learning loop**

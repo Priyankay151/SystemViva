@@ -57,6 +57,7 @@ People read about system design but rarely practise explaining it. They memorise
 | Text to changes with Sarvam 105B | `app/interpreter.py` | Tested with the real API |
 | Offline keyword parser (no key) | `app/interpreter.py` | Tested |
 | Voice input with Saaras | `app/speech.py` | Works with the real API in Chrome. Firefox still to confirm |
+| Interviewer's voice with Bulbul | `app/speech.py` | One real call made, playback tested in Chrome and Firefox |
 | Web API and page | `app/main.py`, `static/` | Tested in a browser |
 
 ## 6. Architecture
@@ -67,14 +68,13 @@ Browser (mic, diagram, text) -> FastAPI -> Sarvam APIs. The simulator, attack pi
 - The model proposes, our code decides. Model output only becomes a diagram change after `apply_ops` checks it.
 - The simulator, never the model, decides what failed.
 - Lessons are written by us in a file, not generated, so they are correct and free.
-- The server stores nothing except usage counts in memory. The browser holds the session.
+- The server stores nothing except usage counts and the audio of the last 100 interviewer lines, in memory. The browser holds the session.
 - The API key stays on the server.
 
 **Files to add**
 
 | File | Purpose |
 |---|---|
-| `app/speech.py` | Bulbul calls (Saaras is built) |
 | `app/attacks.py` | Pick the next attack from the diagram |
 | `app/problems.py` | The two problems: brief, normal traffic, rubric |
 | `app/lessons.py` | One short lesson per failure type |
@@ -89,7 +89,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 |---|---|---|
 | Saaras | Speech to text | `client.speech_to_text.transcribe(file=..., model="saaras:v4", mode="transcribe", language_code="en-IN", keyterms=[...])` |
 | Sarvam 105B | Speech into diagram changes, follow-up questions | `client.chat.completions_v2(model="sarvam-105b", response_format=...)` |
-| Bulbul | Interviewer's voice | `client.text_to_speech.convert(text=..., model="bulbul:v4-flash", language_code="en-IN", speaker="simran_en_edtech")` |
+| Bulbul | Interviewer's voice | `client.text_to_speech.convert(text=..., model="bulbul:v4-flash", language_code="en-IN", speaker="simran_en_therapist")` |
 | Prism | Rubric scores | `client.decisions.create(model="sarvam-prism", state=..., questions={...})` |
 | Sarvam Translate | Lessons in other languages | `client.text.translate(...)`: check parameters before use |
 
@@ -106,15 +106,15 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | Endpoint | In | Out | State |
 |---|---|---|---|
 | `GET /api/status` | none | `mode` | Built |
-| `POST /api/say` | `text`, `graph` | `graph`, `reply`, `skipped` | Built |
+| `POST /api/say` | `text`, `graph` | `graph`, `reply`, `signature`, `skipped` | Built |
 | `POST /api/attack` | `graph`, `traffic`, `killed` | `success_rate`, `nodes`, `events` | Built |
 | `GET /api/problems` | none | list of problems | To do |
 | `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
-| `POST /api/speak` | `text`, `language` | audio | To do |
+| `POST /api/speak` | `text`, `signature` | MP3 audio | Built |
 | `POST /api/next-attack` | `graph`, `problem`, `used` | `attack`, `question` | To do |
 | `POST /api/score` | `problem`, `transcript`, `results` | `scores`, `quotes` | To do |
 
-`/api/speak` must only speak text this server produced, for example by using a signed or stored id. Otherwise anyone could spend the credits on their own text.
+`/api/speak` must only speak text this server produced, so each reply comes with a signature that the browser sends back. Otherwise anyone could spend the credits on their own text.
 
 ## 9. Attacks and lessons
 

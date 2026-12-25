@@ -34,7 +34,7 @@ Run the tests, which use no credits: `pytest`
 | Typed text to diagram, with Sarvam 105B | Working |
 | Failure and traffic simulator | Working |
 | Voice input (Saaras) | Working in Chrome |
-| Interviewer voice (Bulbul) | Next |
+| Interviewer voice (Bulbul) | Working in English |
 | Scorecard (Prism) | Planned |
 | Choice of Indian languages | Planned |
 

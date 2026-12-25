@@ -6,6 +6,9 @@ const MAX_SECONDS = 28; // Saaras accepts at most 30 seconds per request
 const SILENT = 0.002; // peak level below which a recording holds nothing worth sending
 let recorder = null;
 let voiceReady = false;
+const voice = new Audio();
+let lastLine = null; // the reply that "Hear it again" repeats
+let speaking = 0; // goes up whenever speech should stop, so late audio is dropped
 
 async function post(path, body, type = "application/json") {
   const response = await fetch(path, {
@@ -25,6 +28,42 @@ function message(text, isError = false) {
 function setBusy(busy) {
   $("send").disabled = $("clear").disabled = busy;
   $("speak").disabled = busy || !voiceReady;
+}
+
+function hush() {
+  speaking++;
+  voice.pause();
+}
+
+// The reply is always shown as text, so a voice problem never blocks the learner.
+async function speakLine() {
+  hush();
+  const run = speaking, line = lastLine;
+  $("voice-problem").textContent = "";
+  try {
+    if (!line.url) {
+      const response = await fetch("/api/speak", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: line.text, signature: line.signature }) });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail);
+      line.url = URL.createObjectURL(await response.blob());
+    }
+    if (run !== speaking) return;
+    voice.src = line.url;
+    await voice.play();
+  } catch (error) {
+    if (run !== speaking) return; // stopped on purpose
+    $("voice-problem").textContent = error.name === "NotAllowedError"
+      ? "Your browser blocked the sound. Press Hear it again."
+      : `The voice didn't work. ${typeof error.message === "string" ? error.message : ""}`;
+  }
+}
+
+function setLine(line) {
+  hush();
+  if (lastLine?.url) URL.revokeObjectURL(lastLine.url);
+  lastLine = line;
+  $("again").disabled = !line;
+  $("voice-problem").textContent = "";
 }
 
 function svg(tag, attributes, text) {
@@ -107,12 +146,15 @@ $("say").addEventListener("submit", async (event) => {
   event.preventDefault();
   if ($("send").disabled) return;
   setBusy(true);
+  hush();
   message("Thinking…");
   try {
     const data = await post("/api/say", { text: $("text").value, graph });
     graph = data.graph;
     killed = new Set([...killed].filter((id) => graph.nodes.some((n) => n.id === id)));
     message([data.reply, ...data.skipped].join(" "));
+    setLine(data.reply ? { text: data.reply, signature: data.signature } : null);
+    if (lastLine && !$("voice").hidden && $("voice-on").checked) speakLine(); // not awaited: the diagram comes first
     $("text").value = "";
     await attack();
   } catch (error) { message(error.message, true); }
@@ -138,6 +180,7 @@ function listenToLevel(stream) {
 }
 
 async function record() {
+  hush(); // or the microphone would hear the interviewer
   setBusy(true);
   message("Opening the microphone…");
   let stream, level;
@@ -202,16 +245,23 @@ $("speak").addEventListener("click", () => {
   if (recorder?.state === "recording") recorder.stop();
   else if (!recorder) record();
 });
+$("again").addEventListener("click", speakLine);
+$("voice-on").addEventListener("change", () => {
+  if (!$("voice-on").checked) hush();
+  localStorage.setItem("voice", $("voice-on").checked ? "on" : "off");
+});
 $("traffic").addEventListener("change", attack);
 $("reset").addEventListener("click", () => { killed.clear(); $("traffic").value = "1"; attack(); });
 $("clear").addEventListener("click", () => {
-  graph = { nodes: [], edges: [] }; killed.clear(); $("traffic").value = "1"; message(""); attack();
+  graph = { nodes: [], edges: [] }; killed.clear(); $("traffic").value = "1"; message(""); setLine(null); attack();
 });
 fetch("/api/status").then((r) => r.json()).then(({ mode }) => {
   $("mode").textContent = mode === "sarvam" ? "Using Sarvam 105B" : "Offline mode: no Sarvam key found";
   const canRecord = Boolean(navigator.mediaDevices && window.MediaRecorder);
   voiceReady = mode === "sarvam" && canRecord;
   $("speak").disabled = !voiceReady;
+  $("voice").hidden = mode !== "sarvam";
+  $("voice-on").checked = localStorage.getItem("voice") !== "off";
   $("voice-hint").textContent = mode !== "sarvam" ? "Voice needs a Sarvam key. Typing works without one."
     : `${canRecord ? "Speak for up to 28 seconds at a time." : "This browser can't record here, so type instead."} Your audio and text are sent to Sarvam. We don't store them.`;
 });
