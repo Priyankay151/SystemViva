@@ -34,6 +34,14 @@ class AttackRequest(BaseModel):
     killed: list[str] = Field(default_factory=list, max_length=30)
 
 
+@app.middleware("http")
+async def always_check_for_updates(request: Request, call_next):
+    """Without this, browsers may keep running an old app.js after an update."""
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/api/status")
 def status() -> dict:
     return {"mode": mode()}

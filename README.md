@@ -31,9 +31,9 @@ Run the tests, which use no credits: `pytest`
 
 | Feature | State |
 |---|---|
-| Typed text to diagram, with Sarvam 105B | Built, needs testing with a real key |
+| Typed text to diagram, with Sarvam 105B | Working |
 | Failure and traffic simulator | Working |
-| Voice input (Saaras) | Built, needs testing with a real key |
+| Voice input (Saaras) | Working in Chrome |
 | Interviewer voice (Bulbul) | Next |
 | Scorecard (Prism) | Planned |
 | Choice of Indian languages | Planned |

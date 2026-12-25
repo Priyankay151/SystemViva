@@ -37,6 +37,15 @@ def test_recording_becomes_text(saaras):
     assert (call["model"], call["mode"], call["language_code"]) == ("saaras:v4", "transcribe", "hi-IN")
 
 
+@pytest.mark.parametrize("header, sent", [
+    ("audio/ogg; codecs=opus", ("speech.ogg", b"audio", "audio/ogg")),  # Firefox
+    ("audio/mp4", ("speech.mp4", b"audio", "audio/mp4")),  # Safari
+])
+def test_other_browsers_formats_are_accepted(saaras, header, sent):
+    assert client.post("/api/transcribe", content=b"audio", headers={"Content-Type": header}).status_code == 200
+    assert saaras.calls[0]["file"] == sent
+
+
 def test_keyterms_fit_the_saaras_limits():
     assert len(speech.KEYTERMS) == len(set(speech.KEYTERMS)) <= 50
     assert all(len(term) <= 64 for term in speech.KEYTERMS)

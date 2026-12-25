@@ -3,6 +3,7 @@ let graph = { nodes: [], edges: [] };
 let killed = new Set();
 let latest = 0;
 const MAX_SECONDS = 28; // Saaras accepts at most 30 seconds per request
+const SILENT = 0.002; // peak level below which a recording holds nothing worth sending
 let recorder = null;
 let voiceReady = false;
 
@@ -118,13 +119,33 @@ $("say").addEventListener("submit", async (event) => {
   setBusy(false);
 });
 
+// Tracks the loudest sound so far, so a dead or wrong microphone is easy to spot.
+function listenToLevel(stream) {
+  const context = new AudioContext();
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 8192; // about 170 ms, longer than the gap between reads
+  context.createMediaStreamSource(stream).connect(analyser);
+  const samples = new Float32Array(analyser.fftSize);
+  const level = { peak: null, close: () => context.close() };
+  level.read = () => {
+    if (context.state !== "running") return 0;
+    analyser.getFloatTimeDomainData(samples);
+    const now = samples.reduce((loudest, s) => Math.max(loudest, Math.abs(s)), 0);
+    level.peak = Math.max(level.peak ?? 0, now);
+    return now;
+  };
+  return level;
+}
+
 async function record() {
   setBusy(true);
   message("Opening the microphone…");
-  let stream;
+  let stream, level;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     recorder = new MediaRecorder(stream);
+    level = listenToLevel(stream);
+    const microphone = stream.getAudioTracks()[0].label || "your microphone";
     const chunks = [], started = Date.now();
     const stopped = new Promise((resolve, reject) => {
       recorder.onstop = resolve;
@@ -133,25 +154,34 @@ async function record() {
     recorder.ondataavailable = (event) => chunks.push(event.data);
     recorder.start();
     const tick = () => {
+      $("level").value = Math.sqrt(level.read()); // square root makes quiet speech visible
       const left = Math.ceil(MAX_SECONDS - (Date.now() - started) / 1000);
       $("speak").textContent = `Stop (${Math.max(left, 0)}s left)`;
       if (left <= 0 && recorder?.state === "recording") recorder.stop();
     };
     tick();
-    const timer = setInterval(tick, 200);
+    const timer = setInterval(tick, 100);
     $("speak").classList.add("recording");
     $("speak").disabled = false;
-    message("Listening…");
+    $("level").hidden = false;
+    message(`Listening to ${microphone}. The bar should move as you talk.`);
     try { await stopped; } finally {
       clearInterval(timer);
       $("speak").classList.remove("recording");
+      $("level").hidden = true;
       $("speak").textContent = "Speak";
       $("speak").disabled = true;
     }
     if (Date.now() - started < 500) throw new Error("That was too short. Press Speak, talk, then press Stop.");
+    if (level.peak !== null && level.peak < SILENT)
+      throw new Error(`No sound came from ${microphone}, so nothing was sent. Choose another microphone in System Settings > Sound > Input, or type instead.`);
     message("Writing down what you said…");
-    const audio = new Blob(chunks, { type: recorder.mimeType });
-    const { text } = await post("/api/transcribe?language=en-IN", audio, audio.type);
+    // Firefox leaves recorder.mimeType empty and puts the type on the recorded data.
+    const audio = new Blob(chunks, { type: chunks[0]?.type || recorder.mimeType });
+    const { text } = await post("/api/transcribe?language=en-IN", audio, audio.type).catch((error) => {
+      const loudest = level.peak === null ? "unknown" : `${(level.peak * 100).toFixed(1)}%`;
+      throw new Error(`${error.message} (${microphone}, loudest sound ${loudest})`);
+    });
     const box = $("text");
     box.value = `${box.value.trim()} ${text}`.trim().slice(0, box.maxLength);
     box.focus();
@@ -162,6 +192,7 @@ async function record() {
     message(blocked[error.name] ?? error.message, true);
   } finally {
     stream?.getTracks().forEach((track) => track.stop());
+    level?.close();
     recorder = null;
     setBusy(false);
   }

@@ -2,17 +2,49 @@
 import json
 import os
 import re
+from typing import get_args
 
 from pydantic import BaseModel, Field, ValidationError
 
-from .graph import Graph, Op, slug
+from .graph import Edge, Graph, Node, NodeType, Op, apply_ops, slug
 
 MODEL = "sarvam-105b"
 
 
 class Interpretation(BaseModel):
-    ops: list[Op] = Field(default_factory=list, max_length=40)
+    ops: list[Op] = Field(default_factory=list, max_length=210)
     reply: str = ""
+
+
+class Part(BaseModel):
+    id: str
+    type: NodeType
+    label: str = ""
+    replicas: int = 1
+
+
+class Resize(BaseModel):
+    id: str
+    replicas: int
+
+
+class ModelReply(BaseModel):
+    """What the model fills in. Connections have their own field because, in one mixed list, it often left them out."""
+    remove_parts: list[str] = Field(default_factory=list, max_length=30)
+    disconnect: list[Edge] = Field(default_factory=list, max_length=60)
+    add_parts: list[Part] = Field(default_factory=list, max_length=30)
+    set_replicas: list[Resize] = Field(default_factory=list, max_length=30)
+    connect: list[Edge] = Field(default_factory=list, max_length=60)
+    reply: str = ""
+
+    def to_interpretation(self) -> Interpretation:
+        return Interpretation(reply=self.reply, ops=[
+            *(Op(op="remove_node", id=i) for i in self.remove_parts),
+            *(Op(op="disconnect", source=e.source, target=e.target) for e in self.disconnect),
+            *(Op(op="add_node", **part.model_dump()) for part in self.add_parts),
+            *(Op(op="set_replicas", id=x.id, replicas=x.replicas) for x in self.set_replicas),
+            *(Op(op="connect", source=e.source, target=e.target) for e in self.connect),
+        ])
 
 
 class InterpreterError(Exception):
@@ -20,36 +52,83 @@ class InterpreterError(Exception):
 
 
 PROMPT = """You are SystemViva, a friendly but tough system design interviewer. The candidate usually speaks English, but may use an Indian language or a mix.
-Convert ONLY what the candidate said into operations on the architecture diagram, and ask one short follow-up question.
+Convert ONLY what the candidate said into changes to the architecture diagram, and ask one short follow-up question.
 
 Rules:
-- Never add parts the candidate did not mention. If nothing should change, return an empty ops list.
+- Never add parts the candidate did not mention. If nothing should change, return empty lists.
 - Ids are lowercase_with_underscores. Reuse ids that are already in the diagram.
-- Add a part before connecting it. Edges point in the direction requests travel.
+- Connections point in the direction requests travel.
+- Types: a CDN is always cdn, never cache. Nginx is load_balancer. Redis and Memcached are cache. Kafka and RabbitMQ are queue. S3 and anything that keeps files, images or videos are storage. Postgres, MySQL, MongoDB and Cassandra are database. Users, apps on phones and browsers are client.
+- Always fill in connect as well as add_parts. "A hits B", "A then B", "A goes to B", "A uses B" and "A writes to B" each mean connect A to B. A new part with no connection is almost always a mistake.
+- Workers read from a queue, so connect the queue to the worker.
+- To put a new part between two connected parts, disconnect only those two, then connect through the new part. Every other connection stays.
 - "two app servers" or "2 replicas" means one part with replicas 2.
+- More copies of a part already in the diagram ("a second X", "three copies of X", "a backup X") means set_replicas with the new total. Never add_parts for them, and leave the connections alone.
 - An app that uses a cache and a database connects to both.
 - Speech recognition may mangle terms: "radius" can mean Redis, "cough ka" can mean Kafka.
-- For unused fields, use "" for text, 1 for replicas and null for type.
 - reply: at most 30 words, in English, unless the candidate spoke mainly in another language; then use that one. Do not give away the answer."""
 
-_TYPES = ["client", "cdn", "load_balancer", "service", "cache", "database", "queue", "worker", "storage", None]
+# Worked examples: without them the model tends to list parts and forget the connections.
+_EXAMPLES = [
+    ("Users go to nginx, then three API servers that use Memcached and MySQL", Graph(), ModelReply(
+        add_parts=[Part(id="users", type="client", label="Users"),
+                   Part(id="nginx", type="load_balancer", label="Nginx"),
+                   Part(id="api_server", type="service", label="API Server", replicas=3),
+                   Part(id="memcached", type="cache", label="Memcached"),
+                   Part(id="mysql", type="database", label="MySQL")],
+        connect=[Edge(source="users", target="nginx"), Edge(source="nginx", target="api_server"),
+                 Edge(source="api_server", target="memcached"), Edge(source="api_server", target="mysql")],
+        reply="What happens to MySQL if Memcached goes down?")),
+    ("Run two copies of the API and send its writes through RabbitMQ to a worker", Graph(
+        nodes=[Node(id="api", type="service", label="API"), Node(id="memcached", type="cache", label="Memcached"),
+               Node(id="mysql", type="database", label="MySQL")],
+        edges=[Edge(source="api", target="memcached"), Edge(source="api", target="mysql")]), ModelReply(
+            disconnect=[Edge(source="api", target="mysql")],
+            add_parts=[Part(id="rabbitmq", type="queue", label="RabbitMQ"),
+                       Part(id="worker", type="worker", label="Worker")],
+            set_replicas=[Resize(id="api", replicas=2)],
+            connect=[Edge(source="api", target="rabbitmq"), Edge(source="rabbitmq", target="worker"),
+                     Edge(source="worker", target="mysql")],
+            reply="How would you notice the worker falling behind?")),
+    ("Add a second API server and keep four copies of MySQL", Graph(
+        nodes=[Node(id="api", type="service", label="API"), Node(id="mysql", type="database", label="MySQL")],
+        edges=[Edge(source="api", target="mysql")]), ModelReply(
+            set_replicas=[Resize(id="api", replicas=2), Resize(id="mysql", replicas=4)],
+            reply="How do the copies of MySQL stay in step?")),
+]
+
+
+def _turn(text: str, graph: Graph) -> str:
+    return f"Current diagram:\n{graph.model_dump_json()}\n\nCandidate said:\n{text}"
+
+
+def build_messages(text: str, graph: Graph) -> list[dict]:
+    messages = [{"role": "system", "content": PROMPT}]
+    for said, before, answer in _EXAMPLES:
+        messages += [{"role": "user", "content": _turn(said, before)},
+                     {"role": "assistant", "content": answer.model_dump_json()}]
+    return messages + [{"role": "user", "content": _turn(text, graph)}]
+
 _TEXT = {"type": "string"}
-_OP = {
-    "type": "object",
-    "properties": {
-        "op": {"type": "string", "enum": ["add_node", "remove_node", "connect", "disconnect", "set_replicas"]},
-        "id": _TEXT, "type": {"type": ["string", "null"], "enum": _TYPES}, "label": _TEXT,
-        "replicas": {"type": "integer"}, "source": _TEXT, "target": _TEXT,
-    },
-    "required": ["op", "id", "type", "label", "replicas", "source", "target"],
-    "additionalProperties": False,
-}
-SCHEMA = {
-    "type": "object",
-    "properties": {"ops": {"type": "array", "items": _OP}, "reply": _TEXT},
-    "required": ["ops", "reply"],
-    "additionalProperties": False,
-}
+_COUNT = {"type": "integer"}
+
+
+def _list_of(**fields: dict) -> dict:
+    return {"type": "array", "items": _object(**fields)}
+
+
+def _object(**fields: dict) -> dict:
+    return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+
+
+SCHEMA = _object(
+    remove_parts={"type": "array", "items": _TEXT},
+    disconnect=_list_of(source=_TEXT, target=_TEXT),
+    add_parts=_list_of(id=_TEXT, type={"type": "string", "enum": list(get_args(NodeType))}, label=_TEXT, replicas=_COUNT),
+    set_replicas=_list_of(id=_TEXT, replicas=_COUNT),
+    connect=_list_of(source=_TEXT, target=_TEXT),
+    reply=_TEXT,
+)
 
 
 def mode() -> str:
@@ -69,17 +148,45 @@ def interpret(text: str, graph: Graph) -> Interpretation:
     return with_sarvam(text, graph) if mode() == "sarvam" else offline(text, graph)
 
 
+def problem_with(result: Interpretation, graph: Graph) -> str:
+    """Spot an answer that is valid but probably incomplete. Returns "" if it looks fine."""
+    after, _ = apply_ops(graph, result.ops)
+    if not after.nodes:
+        return "The diagram is still empty. If the candidate named any parts, add and connect them."
+    joined = {i for e in after.edges for i in (e.source, e.target)}
+    already_loose = {n.id for n in graph.nodes} - {i for e in graph.edges for i in (e.source, e.target)}
+    loose = [n.id for n in after.nodes if n.id not in joined | already_loose]
+    if loose and len(after.nodes) > 1:
+        return (f"These parts are now not connected to anything: {', '.join(loose)}. Answer again in full, "
+                "with every connection the candidate described, and without disconnecting anything they did not "
+                "mention. Leave a part loose only if that is what they described.")
+    return ""
+
+
 def with_sarvam(text: str, graph: Graph) -> Interpretation:
+    """Ask once, check the answer, and ask once more if it looks incomplete."""
+    messages = build_messages(text, graph)
+    content = ask_sarvam(messages)
+    first = parse_reply(content)
+    problem = problem_with(first, graph)
+    if not problem:
+        return first
+    try:
+        second = parse_reply(ask_sarvam([*messages, {"role": "assistant", "content": content},
+                                         {"role": "user", "content": problem}]))
+    except InterpreterError:
+        return first  # incomplete is still more useful than an error
+    return first if first.ops and not second.ops else second
+
+
+def ask_sarvam(messages: list[dict]) -> str:
     from sarvamai import SarvamAI
 
     client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=60)
     try:
         response = client.chat.completions_v2(
             model=MODEL,
-            messages=[
-                {"role": "system", "content": PROMPT},
-                {"role": "user", "content": f"Current diagram:\n{graph.model_dump_json()}\n\nCandidate said:\n{text}"},
-            ],
+            messages=messages,
             temperature=0.1,
             reasoning_effort="low",
             max_tokens=4000,
@@ -90,13 +197,13 @@ def with_sarvam(text: str, graph: Graph) -> Interpretation:
         print(f"Sarvam call failed: {type(error).__name__} status={getattr(error, 'status_code', None)} "
               f"body={getattr(error, 'body', '')}")
         raise InterpreterError(sarvam_failure(error)) from error
-    return parse_reply(response.choices[0].message.content or "")
+    return response.choices[0].message.content or ""
 
 
 def parse_reply(content: str) -> Interpretation:
     start, end = content.find("{"), content.rfind("}")
     try:
-        return Interpretation.model_validate(json.loads(content[start:end + 1]))
+        return ModelReply.model_validate(json.loads(content[start:end + 1])).to_interpretation()
     except (ValueError, ValidationError) as error:
         raise InterpreterError("Sarvam's answer was not a valid diagram change. Try rephrasing.") from error
 

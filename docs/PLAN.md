@@ -4,11 +4,11 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 
 **Dec 25: foundation**
 - [x] Diagram, simulator, typed input, tests
-- [ ] Works with a real Sarvam key
-- [ ] First public commit
+- [x] Works with a real Sarvam key (Saaras in Chrome; Firefox still to confirm)
+- [x] First public commit
 
 **Dec 26: voice in, voice out**
-- [x] Push-to-talk with a 28-second limit, Saaras with `keyterms` (tested with a stand-in, not the real API)
+- [x] Push-to-talk with a 28-second limit, Saaras with `keyterms`
 - [x] Editable transcript
 - [ ] Bulbul interviewer voice, with cached audio
 - Done when: a spoken sentence updates the diagram and the interviewer answers aloud

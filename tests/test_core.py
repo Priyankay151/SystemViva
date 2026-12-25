@@ -63,12 +63,87 @@ def test_bad_operations_are_skipped_not_applied(design):
     assert len(skipped) == 3
 
 
+PARTS = '"add_parts":[{"id":"app","type":"service","label":"App","replicas":2},{"id":"db","type":"database","label":"DB","replicas":1}]'
+COMPLETE = '{' + PARTS + ',"connect":[{"source":"app","target":"db"}],"reply":"ok"}'
+UNCONNECTED = '{' + PARTS + ',"connect":[],"reply":"ok"}'
+EMPTY = '{"add_parts":[],"connect":[],"reply":"Go on"}'
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """Replaces the Sarvam call: hands out the queued answers and records what was asked."""
+    queue, asked = [], []
+
+    def ask(messages):
+        asked.append(messages)
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(interpreter, "ask_sarvam", ask)
+    return queue, asked
+
+
+def edges_after(result, graph=None):
+    return [(e.source, e.target) for e in apply_ops(graph or Graph(), result.ops)[0].edges]
+
+
 def test_model_reply_is_validated():
-    good = '{"ops":[{"op":"add_node","id":"db","type":"database","label":"DB","replicas":1,"source":"","target":""}],"reply":"ok"}'
-    assert interpreter.parse_reply(good).ops[0].id == "db"
-    for bad in ("", "sorry", '{"ops":[{"op":"explode"}]}'):
+    assert [op.op for op in interpreter.parse_reply(COMPLETE).ops] == ["add_node", "add_node", "connect"]
+    for bad in ("", "sorry", '{"add_parts":[{"id":"x","type":"spaceship"}]}'):
         with pytest.raises(interpreter.InterpreterError):
             interpreter.parse_reply(bad)
+
+
+def test_complete_answer_needs_one_call(model):
+    queue, asked = model
+    queue.append(COMPLETE)
+    assert edges_after(interpreter.with_sarvam("app uses db", Graph())) == [("app", "db")]
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize("first", [UNCONNECTED, EMPTY])
+def test_incomplete_answer_is_asked_again_once(model, first):
+    queue, asked = model
+    queue += [first, COMPLETE]
+    assert edges_after(interpreter.with_sarvam("app uses db", Graph())) == [("app", "db")]
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize("second", [EMPTY, "sorry", interpreter.InterpreterError("down")])
+def test_a_worse_second_answer_is_ignored(model, second):
+    queue, asked = model
+    queue += [UNCONNECTED, second]
+    assert len(interpreter.with_sarvam("app and db", Graph()).ops) == 2
+    assert len(asked) == 2
+
+
+def test_no_change_to_an_existing_design_is_not_asked_again(model, design):
+    queue, asked = model
+    queue.append(EMPTY)
+    assert interpreter.with_sarvam("The cache helps reads", design).ops == []
+    assert len(asked) == 1
+
+
+def test_unhooking_a_part_by_accident_is_caught(design):
+    cut = interpreter.Interpretation(ops=[Op(op="disconnect", source="app_server", target="redis_cache")])
+    assert "redis_cache" in interpreter.problem_with(cut, design)
+    removed = interpreter.Interpretation(ops=[Op(op="remove_node", id="redis_cache")])
+    assert interpreter.problem_with(removed, design) == ""
+
+
+def test_worked_examples_are_valid_and_fully_connected():
+    for _, before, answer in interpreter._EXAMPLES:
+        result = answer.to_interpretation()
+        assert apply_ops(before, result.ops)[1] == []
+        assert interpreter.problem_with(result, before) == ""
+
+
+def test_browsers_check_for_a_new_page_and_script():
+    client = TestClient(app)
+    for path in ("/", "/static/app.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
 
 
 def test_api_round_trip():

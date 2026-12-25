@@ -54,9 +54,9 @@ People read about system design but rarely practise explaining it. They memorise
 |---|---|---|
 | Diagram and checked changes | `app/graph.py` | Tested |
 | Failure and traffic simulator | `app/simulate.py` | Tested |
-| Text to changes with Sarvam 105B | `app/interpreter.py` | Tested with a stand-in server, not the real API |
+| Text to changes with Sarvam 105B | `app/interpreter.py` | Tested with the real API |
 | Offline keyword parser (no key) | `app/interpreter.py` | Tested |
-| Voice input with Saaras | `app/speech.py` | Tested in a browser with a stand-in, not the real API |
+| Voice input with Saaras | `app/speech.py` | Works with the real API in Chrome. Firefox still to confirm |
 | Web API and page | `app/main.py`, `static/` | Tested in a browser |
 
 ## 6. Architecture
