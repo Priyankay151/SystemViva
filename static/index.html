@@ -28,8 +28,10 @@
       <p class="hint" id="voice-hint"></p>
     </form>
     <p id="reply" aria-live="polite"></p>
+    <p id="compare" aria-live="polite" hidden></p>
     <p id="score"></p>
     <ul id="events" aria-live="polite"></ul>
+    <p id="lesson" aria-live="polite" hidden></p>
     <div id="voice" hidden>
       <label><input type="checkbox" id="voice-on" checked> Interviewer speaks</label>
       <button type="button" id="again" disabled>Hear it again</button>
@@ -42,6 +44,7 @@
       <label for="traffic">Traffic</label>
       <select id="traffic"><option value="1">Normal (500 requests/s)</option><option value="3">3x</option><option value="10">10x</option><option value="50">50x</option></select>
       <p class="hint">Click a part in the diagram to kill one replica. Click again to restore it.</p>
+      <p class="hint">This is a simplified model: extra copies add capacity for everything, even database writes.</p>
       <button type="button" id="reset">Restore everything</button>
     </fieldset>
     <button type="button" id="clear">Start over</button>

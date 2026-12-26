@@ -16,8 +16,8 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 **Dec 27: the learning loop**
 - [x] Two problems: URL shortener and Twitter app
 - [x] Attack picker: answer first, then see the result
-- [ ] Lessons
-- [ ] Fix and retry the same attack, with before and after
+- [x] Lessons
+- [x] Fix and retry the same attack, with before and after
 - Done when: one problem can be finished from start to end
 
 **Dec 28: score, languages, launch**

@@ -6,9 +6,15 @@ let problems = [];
 let problem = null;
 const saved = {}; // each problem keeps its own diagram and answers while the page is open
 let pending = null; // the attack waiting for an answer
-let faced = []; // attacks already answered: { id, question, answer }
+let fixing = null; // the attack the learner's next change has to survive
+let faced = []; // attacks already answered: { id, question, traffic, killed, answer, before, fixes: [{ said, after }] }
 let busy = false;
-const DESIGN_HINT = $("text").placeholder;
+const STEPS = { // what the text box is for: label, hint, button
+  design: ["Your design", $("text").placeholder, "Update diagram"],
+  answer: ["Your answer", "What fails, and why?", "See what happens"],
+  fix: ["Your fix", "What would you change so this no longer fails?", "Fix and retry"],
+};
+const FIX_IT = "Now fix it. Change your design, and it will face the same attack again.";
 const MAX_SECONDS = 28; // Saaras accepts at most 30 seconds per request
 const SILENT = 0.002; // peak level below which a recording holds nothing worth sending
 let recorder = null;
@@ -41,15 +47,29 @@ function setBusy(value) {
   $("traffic").disabled = $("reset").disabled = Boolean(pending);
 }
 
-// While an attack waits for an answer, the text box takes the answer instead of the design.
-function setPending(attack) {
-  pending = attack;
+function setStep(step, attack = null) {
+  pending = step === "answer" ? attack : null;
+  fixing = step === "fix" ? attack : null;
   $("question").hidden = !attack;
-  $("question").textContent = attack?.question ?? "";
-  $("text-label").textContent = attack ? "Your answer" : "Your design";
-  $("text").placeholder = attack ? "What fails, and why?" : DESIGN_HINT;
-  $("send").textContent = attack ? "See what happens" : "Update diagram";
+  $("question").textContent = pending ? attack.question : fixing ? FIX_IT : "";
+  [$("text-label").textContent, $("text").placeholder, $("send").textContent] = STEPS[step];
   setBusy(busy);
+}
+
+function apply({ traffic, killed: down }) {
+  killed = new Set(down.filter((id) => graph.nodes.some((n) => n.id === id)));
+  $("traffic").value = String(traffic);
+}
+
+const percent = (rate) => `${(rate * 100).toFixed(1)}%`;
+
+function compare(entry, result) {
+  $("compare").hidden = !entry;
+  if (!entry) return;
+  $("compare").className = result.held ? "held" : "";
+  const change = result.held ? "Fixed!" : result.success_rate > entry.before ? "Better, but not fixed yet."
+    : result.success_rate < entry.before ? "That made it worse." : "No better yet.";
+  $("compare").textContent = `${change} Same attack: ${percent(entry.before)} before, ${percent(result.success_rate)} now.`;
 }
 
 function hush() {
@@ -157,16 +177,22 @@ async function attack() {
   const run = ++latest;
   try {
     const result = await post("/api/attack", { graph, problem: problem?.id, traffic: Number($("traffic").value), killed: [...killed] });
-    if (run !== latest) return;
+    if (run !== latest) return null;
     draw(result);
     const any = graph.nodes.length > 0;
-    $("score").textContent = any ? `${(result.success_rate * 100).toFixed(1)}% of requests succeed` : "";
+    $("score").textContent = any ? `${percent(result.success_rate)} of requests succeed` : "";
     $("events").replaceChildren(...(any ? result.events : []).map((text) => {
       const item = document.createElement("li");
       item.textContent = text;
       return item;
     }));
-  } catch (error) { message(error.message, true); }
+    $("lesson").textContent = any ? result.lesson : "";
+    $("lesson").hidden = !$("lesson").textContent;
+    return result;
+  } catch (error) {
+    message(error.message, true);
+    return null;
+  }
 }
 
 $("say").addEventListener("submit", async (event) => {
@@ -176,14 +202,21 @@ $("say").addEventListener("submit", async (event) => {
   setBusy(true);
   hush();
   message("Thinking…");
+  compare(null);
+  const said = $("text").value.trim(), entry = fixing;
   try {
-    const data = await post("/api/say", { text: $("text").value, graph, problem: problem?.id });
+    const data = await post("/api/say", { text: said, graph, problem: problem?.id });
     graph = data.graph;
-    killed = new Set([...killed].filter((id) => graph.nodes.some((n) => n.id === id)));
+    apply(entry ?? { traffic: $("traffic").value, killed: [...killed] });
     message([data.reply, ...data.skipped].join(" "));
     interviewerSays(data.reply, data.signature); // not awaited: the diagram comes first
     $("text").value = "";
-    await attack();
+    const result = await attack();
+    if (entry && result) {
+      entry.fixes.push({ said, after: result.success_rate });
+      compare(entry, result);
+      if (result.held) setStep("design");
+    }
   } catch (error) { message(error.message, true); }
   setBusy(false);
 });
@@ -196,10 +229,10 @@ async function challenge() {
     const { attack: next, signature } = await post("/api/next-attack",
       { graph, problem: problem?.id, used: faced.map((f) => f.id) });
     if (next) {
-      killed.clear();
-      $("traffic").value = "1";
+      apply({ traffic: 1, killed: [] });
       $("text").value = "";
-      setPending(next);
+      compare(null);
+      setStep("answer", next);
       await attack(); // back to a healthy diagram, with no hint of what is coming
       message("Answer first, then see what happens.");
       interviewerSays(next.question, signature);
@@ -210,20 +243,23 @@ async function challenge() {
 }
 
 async function reveal() {
-  const { id, question, killed: down, traffic } = pending;
-  const answer = $("text").value.trim();
+  const asked = pending, answer = $("text").value.trim();
   if (!answer) return;
   hush();
-  faced.push({ id, question, answer });
-  killed = new Set(down);
-  $("traffic").value = String(traffic);
-  $("text").value = "";
-  setPending(null);
+  apply(asked);
+  setStep("design");
   setBusy(true);
   message(`You said: “${answer}” Here is what happened:`);
-  await attack();
+  const result = await attack();
+  if (result) {
+    const entry = { ...asked, answer, before: result.success_rate, fixes: [] };
+    faced.push(entry);
+    $("text").value = "";
+    if (!result.held) setStep("fix", entry);
+    interviewerSays(result.lesson, result.signature);
+  } else setStep("answer", asked); // keep the answer so it can be sent again
   setBusy(false);
-  $("score").scrollIntoView({ block: "nearest" });
+  $(result?.lesson ? "lesson" : "score").scrollIntoView({ block: "nearest" });
 }
 
 // Tracks the loudest sound so far, so a dead or wrong microphone is easy to spot.
@@ -319,8 +355,8 @@ function choose(id) {
   if (problem) saved[problem.id] = { graph, faced };
   problem = problems.find((p) => p.id === id);
   ({ graph, faced } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [] });
-  killed.clear();
-  setPending(null);
+  setStep("design");
+  compare(null);
   setLine(null);
   message("");
   $("brief").textContent = problem.brief;
@@ -329,7 +365,7 @@ function choose(id) {
     item.textContent = text;
     return item;
   }));
-  $("traffic").value = "1";
+  apply({ traffic: 1, killed: [] });
   for (const option of $("traffic").options) {
     const rate = `${(problem.normal_rps * option.value).toLocaleString()} requests/s`;
     option.textContent = `${option.value === "1" ? "Normal" : `${option.value}x`} (${rate})`;
@@ -340,9 +376,9 @@ function choose(id) {
 $("challenge").addEventListener("click", challenge);
 $("problem").addEventListener("change", () => choose($("problem").value));
 $("traffic").addEventListener("change", attack);
-$("reset").addEventListener("click", () => { killed.clear(); $("traffic").value = "1"; attack(); });
+$("reset").addEventListener("click", () => { apply({ traffic: 1, killed: [] }); attack(); });
 $("clear").addEventListener("click", () => {
-  graph = { nodes: [], edges: [] }; faced = []; killed.clear(); setPending(null); $("traffic").value = "1"; message(""); setLine(null); attack();
+  graph = { nodes: [], edges: [] }; faced = []; apply({ traffic: 1, killed: [] }); setStep("design"); compare(null); message(""); setLine(null); attack();
 });
 fetch("/api/status").then((r) => r.json()).then(({ mode }) => {
   $("mode").textContent = mode === "sarvam" ? "Using Sarvam 105B" : "Offline mode: no Sarvam key found";

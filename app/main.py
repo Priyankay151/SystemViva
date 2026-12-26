@@ -7,9 +7,10 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .attacks import Attack, next_attack
+from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
 from .interpreter import InterpreterError, interpret, mode
+from .lessons import lesson_for
 from .problems import DEFAULT, PROBLEMS, Problem, ProblemId
 from .simulate import SimResult, simulate
 from .speech import MAX_AUDIO_BYTES, MAX_SPOKEN, Language, SpeechError, shorten, sign, speak, transcribe
@@ -42,6 +43,12 @@ class AttackRequest(BaseModel):
     problem: ProblemId = DEFAULT
     traffic: float = Field(default=1, ge=1, le=100)
     killed: list[str] = Field(default_factory=list, max_length=30)
+
+
+class AttackResponse(SimResult):
+    held: bool  # the design survived
+    lesson: str  # "" if there is nothing to teach
+    signature: str  # lets the browser ask /api/speak to say the lesson
 
 
 class NextAttackRequest(BaseModel):
@@ -108,12 +115,15 @@ def speak_reply(request: SpeakRequest) -> Response:
 
 
 @app.post("/api/attack")
-def attack(request: AttackRequest) -> SimResult:
+def attack(request: AttackRequest) -> AttackResponse:
     try:
-        return simulate(request.graph, base_rps=PROBLEMS[request.problem].normal_rps, traffic=request.traffic,
-                        killed=request.killed)
+        result = simulate(request.graph, base_rps=PROBLEMS[request.problem].normal_rps, traffic=request.traffic,
+                          killed=request.killed)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+    lesson = lesson_for(request.graph, result, request.killed)
+    return AttackResponse(**result.model_dump(), held=result.success_rate >= HOLDS, lesson=lesson,
+                          signature=sign(lesson))
 
 
 @app.post("/api/next-attack")

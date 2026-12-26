@@ -60,6 +60,7 @@ People read about system design but rarely practise explaining it. They memorise
 | Interviewer's voice with Bulbul | `app/speech.py` | One real call made, playback tested in Chrome and Firefox |
 | Two problems, easy to extend | `app/problems.py` | Tested |
 | Automatic attacks | `app/attacks.py` | Tested |
+| Lessons, then fix and retry | `app/lessons.py`, `static/app.js` | Tested |
 | Web API and page | `app/main.py`, `static/` | Tested in a browser |
 
 ## 6. Architecture
@@ -78,7 +79,6 @@ Browser (mic, diagram, text) -> FastAPI -> Sarvam APIs. The simulator, attack pi
 | File | Purpose |
 |---|---|
 | `app/problems.py` | Rubric for each problem (brief and normal traffic are built) |
-| `app/lessons.py` | One short lesson per failure type |
 | `app/scoring.py` | Prism rubric scoring |
 | `app/limits.py` | Usage limits |
 
@@ -108,7 +108,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 |---|---|---|---|
 | `GET /api/status` | none | `mode` | Built |
 | `POST /api/say` | `text`, `graph`, `problem` | `graph`, `reply`, `signature`, `skipped` | Built |
-| `POST /api/attack` | `graph`, `problem`, `traffic`, `killed` | `success_rate`, `nodes`, `events` | Built |
+| `POST /api/attack` | `graph`, `problem`, `traffic`, `killed` | `success_rate`, `held`, `nodes`, `events`, `lesson`, `signature` | Built |
 | `GET /api/problems` | none | list of problems | Built |
 | `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
 | `POST /api/speak` | `text`, `signature` | MP3 audio | Built |
@@ -125,9 +125,11 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 |---|---|
 | Part down, no spare | One copy means one failure stops everything. Run at least two. |
 | Database overloaded after cache loss | A cache hides load. Plan for what the database faces without it. |
+| Too few copies left after losing one | A spare only helps if the copies left can carry all the traffic. Plan for one being gone. |
 | App servers overloaded | Stateless servers scale by adding copies behind a load balancer. |
 | Database overloaded by traffic | Read copies help reads. Writes need sharding, batching or a queue. |
 | Workers overloaded behind a queue | The queue protects users, but work is delayed. Watch the backlog. |
+| Any other part overloaded | Every part has a limit. Add copies of the busiest part, or send it less work. |
 
 The simulator treats replicas as extra capacity for everything, including writes. Say so in the app.
 
