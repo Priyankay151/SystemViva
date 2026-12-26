@@ -22,3 +22,6 @@ The browser holds the diagram. The server keeps only the audio of recent intervi
 - Database replicas simply add capacity. Real writes don't scale that way.
 
 The numbers are simplified for teaching. They are at the top of `app/simulate.py`.
+
+## Usage limits
+`app/limits.py` counts usage before each Sarvam call and refuses it if a session or the day would go over. Costs come from Sarvam's price list. A recording is counted at the full 30 seconds first, then corrected to the length Saaras reports. When turns run out, `/api/say` uses the offline parser and says so.

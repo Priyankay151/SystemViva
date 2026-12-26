@@ -95,6 +95,8 @@ Run the tests, which use no credits: `pytest`
 - We don't store or log audio, and transcripts are not saved. There are no accounts and no database.
 - The server only speaks lines it wrote itself, so nobody can spend the credits on their own text.
 - Silent and oversized recordings are refused before they cost anything.
+- Each session gets 25 AI turns and 5 minutes of voice, and the whole app has a daily credit cap (`DAILY_CREDITS` in `.env`). After that, typing still works in basic mode, along with the attacks, lessons and retry.
+- A random session cookie is used only to count usage.
 
 ## Honest limits
 
@@ -104,7 +106,7 @@ Run the tests, which use no credits: `pytest`
 
 ## Next
 
-- [ ] Usage limits, then a public live link
+- [ ] A public live link
 - [ ] Scorecard with quotes from the learner's own answers
 - [ ] Lessons in Hindi and other Indian languages with Sarvam Translate
 - [ ] Demo video, and tests with real learners

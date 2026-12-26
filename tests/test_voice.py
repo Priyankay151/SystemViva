@@ -26,9 +26,9 @@ def bulbul(monkeypatch):
     monkeypatch.setattr(interpreter, "with_sarvam", lambda text, graph, problem: interpreter.offline(text, graph))
     monkeypatch.setattr(sarvamai, "SarvamAI",
                         lambda **_: SimpleNamespace(text_to_speech=SimpleNamespace(convert=convert)))
-    speech._voice.cache_clear()
+    speech._recent.clear()
     yield fake
-    speech._voice.cache_clear()
+    speech._recent.clear()
 
 
 def line(text):

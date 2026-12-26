@@ -23,7 +23,8 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 
 **Dec 28: score, languages, launch**
 - [ ] Prism scorecard with checked quotes
-- [ ] Usage limits, then the live link
+- [x] Usage limits
+- [ ] Live link
 - [ ] Language menu
 - Done when: a stranger can use the live link without help
 

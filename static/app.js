@@ -30,7 +30,8 @@ async function post(path, body, type = "application/json") {
     method: "POST", headers: { "Content-Type": type }, body: body instanceof Blob ? body : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Try again.");
+  if (!response.ok) throw Object.assign(new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Try again."),
+    { status: response.status });
   return data;
 }
 
@@ -237,7 +238,7 @@ $("say").addEventListener("submit", async (event) => {
     const data = await post("/api/say", { text: said, graph, problem: problem?.id });
     graph = data.graph;
     apply(entry ?? { traffic: $("traffic").value, killed: [...killed] });
-    message([data.reply, ...data.skipped].join(" "));
+    message([data.notice, data.reply, ...data.skipped].filter(Boolean).join(" "));
     interviewerSays(data.reply, data.signature); // not awaited: the diagram comes first
     $("text").value = "";
     const result = await attack();
@@ -353,6 +354,7 @@ async function record() {
     // Firefox leaves recorder.mimeType empty and puts the type on the recorded data.
     const audio = new Blob(chunks, { type: chunks[0]?.type || recorder.mimeType });
     const { text } = await post("/api/transcribe?language=en-IN", audio, audio.type).catch((error) => {
+      if (error.status !== 422) throw error; // only "no words heard" is about the microphone
       const loudest = level.peak === null ? "unknown" : `${(level.peak * 100).toFixed(1)}%`;
       throw new Error(`${error.message} (${microphone}, loudest sound ${loudest})`);
     });

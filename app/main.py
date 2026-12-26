@@ -1,20 +1,23 @@
+import secrets
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
-from .interpreter import InterpreterError, interpret, mode
+from .interpreter import InterpreterError, interpret, mode, offline
 from .judge import JudgeError, Verdict, judge
 from .lessons import lesson_for
+from .limits import PER_CHECK, PER_DESIGN, LimitReached, limits
 from .problems import DEFAULT, PROBLEMS, Problem, ProblemId
 from .simulate import SimResult, simulate
-from .speech import MAX_AUDIO_BYTES, MAX_SPOKEN, Language, SpeechError, shorten, sign, speak, transcribe
+from .speech import (MAX_AUDIO_BYTES, MAX_SECONDS, MAX_SPOKEN, Language, SpeechError, check_line, check_recording,
+                     is_free, shorten, sign, speak, transcribe)
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -31,6 +34,7 @@ class SayResponse(BaseModel):
     graph: Graph
     reply: str
     signature: str  # lets the browser ask /api/speak to say this reply
+    notice: str = ""  # set when a limit was reached and the offline parser was used instead
     skipped: list[str]
 
 
@@ -75,6 +79,23 @@ async def always_check_for_updates(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def know_the_session(request: Request, call_next):
+    """A random id, used only to count usage. Clearing it doesn't get around the daily cap."""
+    known = request.cookies.get("session", "")
+    request.state.session = known if 0 < len(known) <= 64 else secrets.token_urlsafe(16)
+    response = await call_next(request)
+    if request.state.session != known:
+        secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        response.set_cookie("session", request.state.session, httponly=True, samesite="lax", secure=secure)
+    return response
+
+
+@app.exception_handler(LimitReached)
+def limit_reached(request: Request, error: LimitReached) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, 429)
+
+
 @app.get("/api/status")
 def status() -> dict:
     return {"mode": mode()}
@@ -86,14 +107,20 @@ def problems() -> list[Problem]:
 
 
 @app.post("/api/say")
-def say(request: SayRequest) -> SayResponse:
+def say(request: SayRequest, http: Request) -> SayResponse:
+    notice = ""
     try:
+        if mode() == "sarvam":
+            limits.spend(http.state.session, turns=1, credits=PER_DESIGN)
         result = interpret(request.text, request.graph, PROBLEMS[request.problem].brief)
+    except LimitReached as error:
+        result = offline(request.text, request.graph)
+        notice = f"{error} You can keep going in basic mode, which understands simple sentences that name the parts."
     except InterpreterError as error:
         raise HTTPException(502, str(error)) from error
     graph, skipped = apply_ops(request.graph, result.ops)
     reply = shorten(result.reply)
-    return SayResponse(graph=graph, reply=reply, signature=sign(reply), skipped=skipped)
+    return SayResponse(graph=graph, reply=reply, signature=sign(reply), notice=notice, skipped=skipped)
 
 
 @app.post("/api/transcribe")
@@ -104,16 +131,23 @@ async def transcribe_audio(request: Request, language: Language = "en-IN") -> di
         audio += chunk
         if len(audio) > MAX_AUDIO_BYTES:  # stop reading; transcribe() rejects it before Sarvam is called
             break
+    kind, session = request.headers.get("content-type", ""), request.state.session
     try:
-        text = await run_in_threadpool(transcribe, bytes(audio), request.headers.get("content-type", ""), language)
+        check_recording(bytes(audio), kind)
+        limits.spend(session, audio=MAX_SECONDS)
+        text, seconds = await run_in_threadpool(transcribe, bytes(audio), kind, language)
+        limits.give_back_audio(session, MAX_SECONDS - seconds)
     except SpeechError as error:
         raise HTTPException(error.status, str(error)) from error
     return {"text": text}
 
 
 @app.post("/api/speak")
-def speak_reply(request: SpeakRequest) -> Response:
+def speak_reply(request: SpeakRequest, http: Request) -> Response:
     try:
+        check_line(request.text, request.signature)
+        if not is_free(request.text):
+            limits.spend(http.state.session, chars=len(request.text))
         return Response(speak(request.text, request.signature), media_type="audio/mpeg")
     except SpeechError as error:
         raise HTTPException(error.status, str(error)) from error
@@ -128,10 +162,13 @@ def run(request: AttackRequest) -> SimResult:
 
 
 @app.post("/api/judge")
-def judge_answer(request: JudgeRequest) -> Verdict:
+def judge_answer(request: JudgeRequest, http: Request) -> Verdict:
     """Runs the simulator again, so the facts never come from the browser."""
+    result = run(request)
+    if mode() == "sarvam":
+        limits.spend(http.state.session, turns=1, credits=PER_CHECK)
     try:
-        return judge(request.answer, request.graph, run(request), request.traffic, request.killed)
+        return judge(request.answer, request.graph, result, request.traffic, request.killed)
     except JudgeError as error:
         raise HTTPException(error.status, str(error)) from error
 

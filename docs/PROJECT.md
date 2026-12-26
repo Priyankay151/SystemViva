@@ -69,6 +69,7 @@ People read about system design but rarely practise explaining it. They memorise
 | Automatic attacks | `app/attacks.py` | Tested |
 | Lessons, then fix and retry | `app/lessons.py`, `static/app.js` | Tested |
 | Answer check with Prism | `app/judge.py` | Tested with the real API on ten answers |
+| Usage limits | `app/limits.py` | Tested |
 | Web API and page | `app/main.py`, `static/` | Tested in a browser |
 
 ## 6. Architecture
@@ -88,7 +89,6 @@ Browser (mic, diagram, text) -> FastAPI -> Sarvam APIs. The simulator, attack pi
 |---|---|
 | `app/problems.py` | Rubric for each problem (brief and normal traffic are built) |
 | `app/scoring.py` | Prism rubric scoring |
-| `app/limits.py` | Usage limits |
 
 ## 7. Sarvam products
 
@@ -115,7 +115,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | Endpoint | In | Out | State |
 |---|---|---|---|
 | `GET /api/status` | none | `mode` | Built |
-| `POST /api/say` | `text`, `graph`, `problem` | `graph`, `reply`, `signature`, `skipped` | Built |
+| `POST /api/say` | `text`, `graph`, `problem` | `graph`, `reply`, `signature`, `notice`, `skipped` | Built |
 | `POST /api/attack` | `graph`, `problem`, `traffic`, `killed` | `success_rate`, `held`, `nodes`, `events`, `lesson`, `signature` | Built |
 | `GET /api/problems` | none | list of problems | Built |
 | `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
@@ -153,7 +153,7 @@ Five scores from 0 to 4: requirements, structure, scaling, failure handling, exp
 
 ## 11. Limits, safety and privacy
 
-- Per session: 25 turns and 5 minutes of audio. Per day: a total credit cap set in `.env`.
+- Per session: 25 turns (designs, fixes and checked answers), 5 minutes of audio and 5,000 spoken characters, counted with a random cookie. Per day: a total credit cap set in `.env` as `DAILY_CREDITS`, 100 by default. Counts live in memory, so a server restart resets them.
 - At a limit, show a clear message and keep typed offline mode working.
 - Reject audio over 5 MB before sending it to Sarvam.
 - Do not store audio. Do not log transcripts. Tell users that audio and text go to Sarvam.

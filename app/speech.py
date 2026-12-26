@@ -8,13 +8,14 @@ import hashlib
 import hmac
 import os
 import secrets
-from functools import lru_cache
+from collections import OrderedDict
 from typing import Literal
 
 from .interpreter import mode, sarvam_failure
 
 MODEL = "saaras:v4"
 MAX_AUDIO_BYTES = 5 * 1024 * 1024
+MAX_SECONDS = 30  # Saaras refuses anything longer
 Language = Literal["en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"]
 # What browsers record: Chrome and Firefox use WebM or Ogg, Safari uses MP4.
 AUDIO_TYPES = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg"}
@@ -33,7 +34,8 @@ class SpeechError(Exception):
         self.status = status
 
 
-def transcribe(audio: bytes, content_type: str, language: str = "en-IN") -> str:
+def check_recording(audio: bytes, content_type: str) -> str:
+    """Refuse a bad recording before it costs anything. Returns the audio type."""
     if mode() != "sarvam":
         raise SpeechError("Voice needs a Sarvam key. You can type your design instead.", 503)
     kind = content_type.split(";")[0].strip().lower()
@@ -43,7 +45,12 @@ def transcribe(audio: bytes, content_type: str, language: str = "en-IN") -> str:
         raise SpeechError("The recording was empty. Try again.", 422)
     if len(audio) > MAX_AUDIO_BYTES:
         raise SpeechError("The recording is too large. Keep it under 28 seconds.", 413)
+    return kind
 
+
+def transcribe(audio: bytes, content_type: str, language: str = "en-IN") -> tuple[str, float]:
+    """Returns the text and the length of the recording in seconds."""
+    kind = check_recording(audio, content_type)
     from sarvamai import SarvamAI
 
     client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=60)
@@ -51,15 +58,18 @@ def transcribe(audio: bytes, content_type: str, language: str = "en-IN") -> str:
         response = client.speech_to_text.transcribe(
             file=(f"speech.{AUDIO_TYPES[kind]}", audio, kind),
             model=MODEL, mode="transcribe", language_code=language, keyterms=KEYTERMS,
+            timestamp_granularity="segment",  # tells us the length, which the browser could lie about
         )
     except Exception as error:
         # Log no response body: it could contain the learner's words.
         print(f"Saaras call failed: {type(error).__name__} status={getattr(error, 'status_code', None)}")
         raise SpeechError(sarvam_failure(error)) from error
+    ends = [segment.end for segment in getattr(response, "segments", None) or [] if segment.end]
+    seconds = min(max(ends), MAX_SECONDS) if ends else MAX_SECONDS
     text = (response.transcript or "").strip()
     if not text:
         raise SpeechError("I didn't hear any words. Try again, closer to the microphone.", 422)
-    return text
+    return text, seconds
 
 
 VOICE_MODEL = "bulbul:v4-flash"
@@ -89,16 +99,33 @@ def language_of(text: str) -> str:
     return _SCRIPTS[max(set(found), key=found.count)] if found else "en-IN"
 
 
-def speak(text: str, signature: str) -> bytes:
-    """Return MP3 audio for a line this server wrote."""
+def check_line(text: str, signature: str) -> None:
+    """Refuse anything this server did not write."""
     if mode() != "sarvam":
         raise SpeechError("The interviewer's voice needs a Sarvam key.", 503)
     if not hmac.compare_digest(sign(text).encode(), signature.encode()):
         raise SpeechError("This line can't be spoken any more. Send your design again.", 403)
-    return _voice(text)
 
 
-@lru_cache(maxsize=100)
+_recent: OrderedDict[str, bytes] = OrderedDict()  # audio of recent lines, so repeats are free
+
+
+def is_free(text: str) -> bool:
+    return text in _recent
+
+
+def speak(text: str, signature: str) -> bytes:
+    """Return MP3 audio for a line this server wrote."""
+    check_line(text, signature)
+    if text not in _recent:
+        audio = _voice(text)
+        _recent[text] = audio
+        if len(_recent) > 100:
+            _recent.popitem(last=False)
+        return audio
+    return _recent[text]
+
+
 def _voice(text: str) -> bytes:
     from sarvamai import SarvamAI
 

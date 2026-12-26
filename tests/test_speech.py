@@ -15,13 +15,13 @@ WEBM = {"Content-Type": "audio/webm;codecs=opus"}
 @pytest.fixture
 def saaras(monkeypatch):
     """Records each call and returns `transcript`, or raises `error` if it is set."""
-    fake = SimpleNamespace(calls=[], transcript="Add a Redis cache", error=None)
+    fake = SimpleNamespace(calls=[], transcript="Add a Redis cache", error=None, segments=None)
 
     def transcribe(**kwargs):
         fake.calls.append(kwargs)
         if fake.error:
             raise fake.error
-        return SimpleNamespace(transcript=fake.transcript)
+        return SimpleNamespace(transcript=fake.transcript, segments=fake.segments)
 
     monkeypatch.setenv("SARVAM_API_KEY", "test-key")
     monkeypatch.setattr(sarvamai, "SarvamAI",
