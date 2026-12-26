@@ -196,8 +196,8 @@ def ask_sarvam(messages: list[dict]) -> str:
                              "json_schema": {"name": "diagram_change", "strict": True, "schema": SCHEMA}},
         )
     except Exception as error:
-        print(f"Sarvam call failed: {type(error).__name__} status={getattr(error, 'status_code', None)} "
-              f"body={getattr(error, 'body', '')}")
+        # Log no response body: it could contain the learner's words.
+        print(f"Sarvam call failed: {type(error).__name__} status={getattr(error, 'status_code', None)}")
         raise InterpreterError(sarvam_failure(error)) from error
     return response.choices[0].message.content or ""
 

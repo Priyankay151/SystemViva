@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
 from .interpreter import InterpreterError, interpret, mode
+from .judge import JudgeError, Verdict, judge
 from .lessons import lesson_for
 from .problems import DEFAULT, PROBLEMS, Problem, ProblemId
 from .simulate import SimResult, simulate
@@ -43,6 +44,10 @@ class AttackRequest(BaseModel):
     problem: ProblemId = DEFAULT
     traffic: float = Field(default=1, ge=1, le=100)
     killed: list[str] = Field(default_factory=list, max_length=30)
+
+
+class JudgeRequest(AttackRequest):
+    answer: str = Field(min_length=1, max_length=1000)
 
 
 class AttackResponse(SimResult):
@@ -114,13 +119,26 @@ def speak_reply(request: SpeakRequest) -> Response:
         raise HTTPException(error.status, str(error)) from error
 
 
-@app.post("/api/attack")
-def attack(request: AttackRequest) -> AttackResponse:
+def run(request: AttackRequest) -> SimResult:
     try:
-        result = simulate(request.graph, base_rps=PROBLEMS[request.problem].normal_rps, traffic=request.traffic,
-                          killed=request.killed)
+        return simulate(request.graph, base_rps=PROBLEMS[request.problem].normal_rps, traffic=request.traffic,
+                        killed=request.killed)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+@app.post("/api/judge")
+def judge_answer(request: JudgeRequest) -> Verdict:
+    """Runs the simulator again, so the facts never come from the browser."""
+    try:
+        return judge(request.answer, request.graph, run(request), request.traffic, request.killed)
+    except JudgeError as error:
+        raise HTTPException(error.status, str(error)) from error
+
+
+@app.post("/api/attack")
+def attack(request: AttackRequest) -> AttackResponse:
+    result = run(request)
     lesson = lesson_for(request.graph, result, request.killed)
     return AttackResponse(**result.model_dump(), held=result.success_rate >= HOLDS, lesson=lesson,
                           signature=sign(lesson))

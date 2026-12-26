@@ -17,6 +17,7 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 - [x] Two problems: URL shortener and Twitter app
 - [x] Attack picker: answer first, then see the result
 - [x] Lessons
+- [x] Prism checks each answer: right outcome, right cause
 - [x] Fix and retry the same attack, with before and after
 - Done when: one problem can be finished from start to end
 

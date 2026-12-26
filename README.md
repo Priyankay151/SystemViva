@@ -2,9 +2,71 @@
 
 **Explain it. Defend it. Learn it.**
 
-Learn system design through a spoken exam. Explain an architecture, watch it draw itself, defend it while parts fail and traffic grows, then learn why it broke and fix it.
+*"Your cache just died. What happens to your users, and why?"*
 
-Built for the Sarvam Year-End Hackathon 2026, track: Learn a New Skill.
+Most people prepare for system design interviews by reading. Then someone asks what happens when a part breaks, and the memorised diagram doesn't help. **SystemViva is a spoken exam (a viva) that teaches you to answer.** You explain a design aloud and it draws itself. Then the app attacks the design where it is weakest, checks your answer, teaches you why it failed, and lets you fix it and face the same attack again.
+
+![SystemViva after an attack: the diagram with the failed part, the learner's answer, the verdict and the lesson](docs/images/verdict.png)
+
+*Built for the Sarvam Year-End Hackathon 2026. Track: Learn a New Skill.*
+
+## One round, start to finish
+
+| Step | What happens |
+|---|---|
+| 1. **Explain** | You say: "Clients hit a load balancer, then two app servers, a Redis cache and a database." The diagram appears. |
+| 2. **Defend** | The app finds the attack that hurts *your* design most and asks: "One copy of your Load Balancer just died. What happens to your users, and why?" You answer **before** you see the result. |
+| 3. **See** | The simulator runs it: 0% of requests succeed. |
+| 4. **Get checked** | "Partly right: you saw what users would face, but missed the real cause." |
+| 5. **Learn** | "One copy means one failure stops everything. Run at least two." |
+| 6. **Fix and retry** | You say: "Add a second load balancer." The same attack runs again: **0% before, 100% now.** |
+
+There are two problems to practise: a **URL shortener** and a **Twitter app** with three times the traffic. Everything works by voice or by typing.
+
+## Four Sarvam products, one job each
+
+| Product | Job | How we use it |
+|---|---|---|
+| **Saaras v4** | Listen | Transcribes the learner, with 35 technical terms as `keyterms` so "Redis" and "Kafka" survive. The learner can edit the text before it counts. |
+| **Sarvam 105B** | Understand | Turns natural speech, including Hindi mixed with English, into structured diagram changes, and asks a follow-up question. |
+| **Prism** | Judge | Answers two yes/no questions about each answer: right outcome? right cause? It returns probabilities, so there is no generated text to trust or parse. |
+| **Bulbul v4 Flash** | Speak | Reads the questions and lessons aloud in a calm interviewer's voice. Repeated lines are cached, so they are paid for once. |
+
+## The AI never decides what is true
+
+A tutor that confidently teaches something wrong is worse than no tutor. So each model has a narrow job, and our own code has the final say.
+
+```mermaid
+flowchart LR
+    V([Your voice]) --> S[Saaras<br/>speech to text]
+    S --> E[You check the text]
+    E -->|design or fix| M[Sarvam 105B<br/>proposes changes]
+    M --> C{Our checks}
+    C --> D[Diagram]
+    D --> X[Simulator<br/>finds the worst attack]
+    X -->|question| B[Bulbul<br/>speaks]
+    E -->|answer| P[Prism<br/>compares with the facts]
+    X -->|what really failed| P
+    P --> F[Feedback]
+    X --> L[Prewritten lesson]
+    L --> B
+```
+
+- **Diagram changes are checked.** Loops, missing parts and unknown types are refused. If a part is left unconnected, the app asks the model once more.
+- **The simulator decides what fails.** It is plain Python: repeatable, tested and free to run.
+- **Lessons are written by us**, not generated.
+- **Prism gets the simulator's facts from the server**, never from the browser.
+
+## What we measured
+
+Our first version looked finished and passed its tests, but with the real Sarvam 105B it connected the parts in **0 of 3** tries. We gave connections their own field in the answer format, added worked examples, and made our code check the result.
+
+| Check with the real API | Result |
+|---|---|
+| Diagrams, 10 sentences x 5 runs, English and mixed Hindi | **41 of 43** correct (7 more hit the rate limit) |
+| Prism answer check, final wording, English and mixed Hindi | **5 of 5** correct (4 of 5 before we tightened one rule) |
+
+These are small tests that we wrote ourselves, not a benchmark.
 
 ## Run it
 
@@ -23,19 +85,28 @@ Put your key in `.env` as `SARVAM_API_KEY=...`, then:
 uvicorn app.main:app --reload
 ```
 
-Open http://localhost:8000. Restart the server after changing `.env`. With no key, the app runs in offline mode using a simple keyword parser.
+Open http://localhost:8000 in Chrome. **No key?** It still runs in a typed offline mode with a simple keyword parser, and the attacks, lessons and retry all work.
 
 Run the tests, which use no credits: `pytest`
 
-## Status
+## Privacy and cost
 
-| Feature | State |
-|---|---|
-| Typed text to diagram, with Sarvam 105B | Working |
-| Failure and traffic simulator | Working |
-| Voice input (Saaras) | Working in Chrome |
-| Interviewer voice (Bulbul) | Working in English |
-| Scorecard (Prism) | Planned |
-| Choice of Indian languages | Planned |
+- The API key stays on the server. Audio and text go to Sarvam, and the page says so.
+- We don't store or log audio, and transcripts are not saved. There are no accounts and no database.
+- The server only speaks lines it wrote itself, so nobody can spend the credits on their own text.
+- Silent and oversized recordings are refused before they cost anything.
+
+## Honest limits
+
+- The simulator is simplified for teaching. For example, extra database copies add capacity even for writes, which real systems don't do. The page says this too.
+- Voice input is confirmed with a real microphone in Chrome only.
+- Feedback is for practice. It does not predict interview results.
+
+## Next
+
+- [ ] Usage limits, then a public live link
+- [ ] Scorecard with quotes from the learner's own answers
+- [ ] Lessons in Hindi and other Indian languages with Sarvam Translate
+- [ ] Demo video, and tests with real learners
 
 More: [project brief](docs/PROJECT.md), [pitch](docs/PITCH.md), [architecture](docs/ARCHITECTURE.md), [build plan](docs/PLAN.md)

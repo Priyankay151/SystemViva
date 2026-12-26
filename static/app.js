@@ -7,8 +7,9 @@ let problem = null;
 const saved = {}; // each problem keeps its own diagram and answers while the page is open
 let pending = null; // the attack waiting for an answer
 let fixing = null; // the attack the learner's next change has to survive
-let faced = []; // attacks already answered: { id, question, traffic, killed, answer, before, fixes: [{ said, after }] }
+let faced = []; // attacks already answered: { id, question, traffic, killed, answer, before, verdict, fixes: [{ said, after }] }
 let busy = false;
+let checking = 0; // goes up whenever an answer check is out of date
 const STEPS = { // what the text box is for: label, hint, button
   design: ["Your design", $("text").placeholder, "Update diagram"],
   answer: ["Your answer", "What fails, and why?", "See what happens"],
@@ -19,6 +20,7 @@ const MAX_SECONDS = 28; // Saaras accepts at most 30 seconds per request
 const SILENT = 0.002; // peak level below which a recording holds nothing worth sending
 let recorder = null;
 let voiceReady = false;
+let online = false; // a Sarvam key is set
 const voice = new Audio();
 let lastLine = null; // the reply that "Hear it again" repeats
 let speaking = 0; // goes up whenever speech should stop, so late audio is dropped
@@ -62,6 +64,33 @@ function apply({ traffic, killed: down }) {
 }
 
 const percent = (rate) => `${(rate * 100).toFixed(1)}%`;
+
+function showVerdict(text, kind = "") {
+  $("verdict").textContent = text;
+  $("verdict").className = kind;
+  $("verdict").hidden = !text;
+}
+
+// Prism compares the answer with what the simulator found. The result and lesson never wait for it.
+async function checkAnswer(entry) {
+  if (!online) return;
+  const run = ++checking;
+  showVerdict("Checking your answer…");
+  const { traffic, killed: down, answer } = entry;
+  try {
+    const { verdict, feedback } = await post("/api/judge", { graph, problem: problem?.id, traffic, killed: down, answer });
+    entry.verdict = verdict;
+    if (run === checking) showVerdict(feedback, verdict);
+  } catch (error) {
+    if (run === checking) showVerdict(`Your answer couldn't be checked. ${error.message}`);
+  }
+}
+
+function clearFeedback() {
+  checking++; // drops a verdict that is still on its way
+  showVerdict("");
+  compare(null);
+}
 
 function compare(entry, result) {
   $("compare").hidden = !entry;
@@ -202,7 +231,7 @@ $("say").addEventListener("submit", async (event) => {
   setBusy(true);
   hush();
   message("Thinking…");
-  compare(null);
+  clearFeedback();
   const said = $("text").value.trim(), entry = fixing;
   try {
     const data = await post("/api/say", { text: said, graph, problem: problem?.id });
@@ -231,7 +260,7 @@ async function challenge() {
     if (next) {
       apply({ traffic: 1, killed: [] });
       $("text").value = "";
-      compare(null);
+      clearFeedback();
       setStep("answer", next);
       await attack(); // back to a healthy diagram, with no hint of what is coming
       message("Answer first, then see what happens.");
@@ -254,6 +283,7 @@ async function reveal() {
   if (result) {
     const entry = { ...asked, answer, before: result.success_rate, fixes: [] };
     faced.push(entry);
+    checkAnswer(entry); // not awaited
     $("text").value = "";
     if (!result.held) setStep("fix", entry);
     interviewerSays(result.lesson, result.signature);
@@ -356,7 +386,7 @@ function choose(id) {
   problem = problems.find((p) => p.id === id);
   ({ graph, faced } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [] });
   setStep("design");
-  compare(null);
+  clearFeedback();
   setLine(null);
   message("");
   $("brief").textContent = problem.brief;
@@ -378,10 +408,11 @@ $("problem").addEventListener("change", () => choose($("problem").value));
 $("traffic").addEventListener("change", attack);
 $("reset").addEventListener("click", () => { apply({ traffic: 1, killed: [] }); attack(); });
 $("clear").addEventListener("click", () => {
-  graph = { nodes: [], edges: [] }; faced = []; apply({ traffic: 1, killed: [] }); setStep("design"); compare(null); message(""); setLine(null); attack();
+  graph = { nodes: [], edges: [] }; faced = []; apply({ traffic: 1, killed: [] }); setStep("design"); clearFeedback(); message(""); setLine(null); attack();
 });
 fetch("/api/status").then((r) => r.json()).then(({ mode }) => {
   $("mode").textContent = mode === "sarvam" ? "Using Sarvam 105B" : "Offline mode: no Sarvam key found";
+  online = mode === "sarvam";
   const canRecord = Boolean(navigator.mediaDevices && window.MediaRecorder);
   voiceReady = mode === "sarvam" && canRecord;
   $("speak").disabled = !voiceReady;

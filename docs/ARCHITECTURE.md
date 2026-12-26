@@ -12,7 +12,7 @@ After each reply, the browser asks `POST /api/speak` to say it aloud. `app/speec
 
 The browser holds the diagram. The server keeps only the audio of recent interviewer lines, in memory, so repeats are free.
 
-**Automatic attacks.** `POST /api/next-attack` runs every attack through the simulator and picks the one that hurts most (`app/attacks.py`). It returns only the question. The browser shows the result after the learner answers. Answers stay in the browser. `app/lessons.py` turns the result into one of seven prewritten lessons. The next change the learner makes faces the same attack, and the browser shows the success rate before and after.
+**Automatic attacks.** `POST /api/next-attack` runs every attack through the simulator and picks the one that hurts most (`app/attacks.py`). It returns only the question. The browser shows the result after the learner answers. The browser keeps the answers. `POST /api/judge` runs the simulator again and asks Prism two yes/no questions: did the learner get the outcome right, and the cause? `app/judge.py` turns the two probabilities into feedback. `app/lessons.py` turns the result into one of seven prewritten lessons. The next change the learner makes faces the same attack, and the browser shows the success rate before and after.
 
 ## Simulator assumptions
 - Normal traffic depends on the problem: 500 requests/s for the URL shortener, 1,500 for the Twitter app. One app server or database replica handles 1,000.

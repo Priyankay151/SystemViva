@@ -6,7 +6,7 @@ This is the source of truth for the build. If code and this file disagree, fix o
 
 ## 1. Summary
 
-SystemViva teaches system design through a spoken exam (a viva). The learner explains an architecture aloud, sees it drawn, defends it while it is attacked, learns why it failed, fixes it and tries again.
+SystemViva teaches system design through a spoken exam (a viva). The learner explains an architecture aloud and sees it drawn. The app then attacks it where it is weakest, checks the learner's answer, teaches the idea behind the failure, and runs the same attack again on the fix.
 
 - **Event:** Sarvam Year-End Hackathon, Dec 25 to 30, 2026
 - **Track:** Learn a New Skill ("a tutor or practice app for learning something new")
@@ -23,13 +23,20 @@ People read about system design but rarely practise explaining it. They memorise
 
 **Positioning.** Voice interviewers, speech-to-diagram tools and architecture simulators already exist separately. Do not claim to be the first. The claim is the full learning loop: explain, get attacked, learn why, fix, retry, in English or the learner's own language.
 
+**What makes it stand out**
+1. **Answer before you see.** The learner commits to an answer first, so they find out what they don't know.
+2. **The attack fits the design.** It comes from simulating the learner's own diagram, not from a list of stock questions.
+3. **Progress is visible.** The same attack runs before and after the fix, for example 0% then 100%.
+4. **The AI never decides what is true.** The simulator finds the failure, we write the lessons, and Prism only compares the answer with those facts.
+5. **Four Sarvam products, one job each:** Saaras listens, Sarvam 105B understands, Prism judges, Bulbul speaks. Translate is planned.
+
 ## 3. The learning loop
 
 1. **Choose** a problem: URL shortener or Twitter app.
 2. **Explain** the design by voice or text. The diagram updates after each turn.
 3. **Defend.** SystemViva picks the attack that hurts this design most and asks what happens. The learner answers *before* seeing the result.
 4. **See** the simulation: what failed and how many requests still succeed.
-5. **Learn** the idea behind the failure in one or two sentences.
+5. **Learn** whether the answer was right, then the idea behind the failure in one or two sentences.
 6. **Fix** the design aloud and run the same attack again. Show before and after.
 7. **Review** a scorecard with quotes from the learner's own answers.
 
@@ -57,10 +64,11 @@ People read about system design but rarely practise explaining it. They memorise
 | Text to changes with Sarvam 105B | `app/interpreter.py` | Tested with the real API |
 | Offline keyword parser (no key) | `app/interpreter.py` | Tested |
 | Voice input with Saaras | `app/speech.py` | Works with the real API in Chrome. Firefox still to confirm |
-| Interviewer's voice with Bulbul | `app/speech.py` | One real call made, playback tested in Chrome and Firefox |
+| Interviewer's voice with Bulbul | `app/speech.py` | Works with the real API in English, playback tested in Chrome and Firefox |
 | Two problems, easy to extend | `app/problems.py` | Tested |
 | Automatic attacks | `app/attacks.py` | Tested |
 | Lessons, then fix and retry | `app/lessons.py`, `static/app.js` | Tested |
+| Answer check with Prism | `app/judge.py` | Tested with the real API on ten answers |
 | Web API and page | `app/main.py`, `static/` | Tested in a browser |
 
 ## 6. Architecture
@@ -91,7 +99,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | Saaras | Speech to text | `client.speech_to_text.transcribe(file=..., model="saaras:v4", mode="transcribe", language_code="en-IN", keyterms=[...])` |
 | Sarvam 105B | Speech into diagram changes, follow-up questions | `client.chat.completions_v2(model="sarvam-105b", response_format=...)` |
 | Bulbul | Interviewer's voice | `client.text_to_speech.convert(text=..., model="bulbul:v4-flash", language_code="en-IN", speaker="simran_en_therapist")` |
-| Prism | Rubric scores | `client.decisions.create(model="sarvam-prism", state=..., questions={...})` |
+| Prism | Checks each answer (yes/no questions), then rubric scores | `client.decisions.create(model="sarvam-prism", state=..., questions={...})` |
 | Sarvam Translate | Lessons in other languages | `client.text.translate(...)`: check parameters before use |
 
 **Limits that shape the design**
@@ -111,6 +119,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | `POST /api/attack` | `graph`, `problem`, `traffic`, `killed` | `success_rate`, `held`, `nodes`, `events`, `lesson`, `signature` | Built |
 | `GET /api/problems` | none | list of problems | Built |
 | `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
+| `POST /api/judge` | `graph`, `problem`, `traffic`, `killed`, `answer` | `verdict`, `feedback` | Built |
 | `POST /api/speak` | `text`, `signature` | MP3 audio | Built |
 | `POST /api/next-attack` | `graph`, `problem`, `used` | `attack` (with its question), `signature` | Built |
 | `POST /api/score` | `problem`, `transcript`, `results` | `scores`, `quotes` | To do |
