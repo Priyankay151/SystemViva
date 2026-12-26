@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from .graph import Graph, apply_ops
 from .interpreter import InterpreterError, interpret, mode
+from .problems import DEFAULT, PROBLEMS, Problem, ProblemId
 from .simulate import SimResult, simulate
 from .speech import MAX_AUDIO_BYTES, MAX_SPOKEN, Language, SpeechError, shorten, sign, speak, transcribe
 
@@ -20,6 +21,7 @@ app = FastAPI(title="SystemViva")
 class SayRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     graph: Graph = Field(default_factory=Graph)
+    problem: ProblemId = DEFAULT
 
 
 class SayResponse(BaseModel):
@@ -36,6 +38,7 @@ class SpeakRequest(BaseModel):
 
 class AttackRequest(BaseModel):
     graph: Graph
+    problem: ProblemId = DEFAULT
     traffic: float = Field(default=1, ge=1, le=100)
     killed: list[str] = Field(default_factory=list, max_length=30)
 
@@ -53,10 +56,15 @@ def status() -> dict:
     return {"mode": mode()}
 
 
+@app.get("/api/problems")
+def problems() -> list[Problem]:
+    return list(PROBLEMS.values())
+
+
 @app.post("/api/say")
 def say(request: SayRequest) -> SayResponse:
     try:
-        result = interpret(request.text, request.graph)
+        result = interpret(request.text, request.graph, PROBLEMS[request.problem].brief)
     except InterpreterError as error:
         raise HTTPException(502, str(error)) from error
     graph, skipped = apply_ops(request.graph, result.ops)
@@ -90,7 +98,8 @@ def speak_reply(request: SpeakRequest) -> Response:
 @app.post("/api/attack")
 def attack(request: AttackRequest) -> SimResult:
     try:
-        return simulate(request.graph, traffic=request.traffic, killed=request.killed)
+        return simulate(request.graph, base_rps=PROBLEMS[request.problem].normal_rps, traffic=request.traffic,
+                        killed=request.killed)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

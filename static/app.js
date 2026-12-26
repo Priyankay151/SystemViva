@@ -2,6 +2,9 @@ const $ = (id) => document.getElementById(id);
 let graph = { nodes: [], edges: [] };
 let killed = new Set();
 let latest = 0;
+let problems = [];
+let problem = null;
+const saved = {}; // each problem keeps its own diagram while the page is open
 const MAX_SECONDS = 28; // Saaras accepts at most 30 seconds per request
 const SILENT = 0.002; // peak level below which a recording holds nothing worth sending
 let recorder = null;
@@ -26,7 +29,7 @@ function message(text, isError = false) {
 
 // Only one thing at a time: recording, transcribing or updating the diagram.
 function setBusy(busy) {
-  $("send").disabled = $("clear").disabled = busy;
+  $("send").disabled = $("clear").disabled = $("problem").disabled = busy;
   $("speak").disabled = busy || !voiceReady;
 }
 
@@ -129,7 +132,7 @@ function draw(result) {
 async function attack() {
   const run = ++latest;
   try {
-    const result = await post("/api/attack", { graph, traffic: Number($("traffic").value), killed: [...killed] });
+    const result = await post("/api/attack", { graph, problem: problem?.id, traffic: Number($("traffic").value), killed: [...killed] });
     if (run !== latest) return;
     draw(result);
     const any = graph.nodes.length > 0;
@@ -149,7 +152,7 @@ $("say").addEventListener("submit", async (event) => {
   hush();
   message("Thinking…");
   try {
-    const data = await post("/api/say", { text: $("text").value, graph });
+    const data = await post("/api/say", { text: $("text").value, graph, problem: problem?.id });
     graph = data.graph;
     killed = new Set([...killed].filter((id) => graph.nodes.some((n) => n.id === id)));
     message([data.reply, ...data.skipped].join(" "));
@@ -250,6 +253,28 @@ $("voice-on").addEventListener("change", () => {
   if (!$("voice-on").checked) hush();
   localStorage.setItem("voice", $("voice-on").checked ? "on" : "off");
 });
+function choose(id) {
+  if (problem) saved[problem.id] = graph;
+  problem = problems.find((p) => p.id === id);
+  graph = saved[id] ?? { nodes: [], edges: [] };
+  killed.clear();
+  setLine(null);
+  message("");
+  $("brief").textContent = problem.brief;
+  $("needs").replaceChildren(...problem.needs.map((text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+  $("traffic").value = "1";
+  for (const option of $("traffic").options) {
+    const rate = `${(problem.normal_rps * option.value).toLocaleString()} requests/s`;
+    option.textContent = `${option.value === "1" ? "Normal" : `${option.value}x`} (${rate})`;
+  }
+  attack();
+}
+
+$("problem").addEventListener("change", () => choose($("problem").value));
 $("traffic").addEventListener("change", attack);
 $("reset").addEventListener("click", () => { killed.clear(); $("traffic").value = "1"; attack(); });
 $("clear").addEventListener("click", () => {
@@ -265,4 +290,8 @@ fetch("/api/status").then((r) => r.json()).then(({ mode }) => {
   $("voice-hint").textContent = mode !== "sarvam" ? "Voice needs a Sarvam key. Typing works without one."
     : `${canRecord ? "Speak for up to 28 seconds at a time." : "This browser can't record here, so type instead."} Your audio and text are sent to Sarvam. We don't store them.`;
 });
-attack();
+fetch("/api/problems").then((r) => r.json()).then((list) => {
+  problems = list;
+  $("problem").replaceChildren(...list.map((p) => new Option(p.title, p.id)));
+  choose(list[0].id);
+}).catch(() => message("The problems didn't load. Refresh the page to try again.", true));

@@ -102,8 +102,10 @@ def _turn(text: str, graph: Graph) -> str:
     return f"Current diagram:\n{graph.model_dump_json()}\n\nCandidate said:\n{text}"
 
 
-def build_messages(text: str, graph: Graph) -> list[dict]:
-    messages = [{"role": "system", "content": PROMPT}]
+def build_messages(text: str, graph: Graph, problem: str = "") -> list[dict]:
+    about = (f"\n\nThe candidate was asked to: {problem}\nUse this only to make your question relevant. "
+             "It is not something the candidate said, so never add parts because of it.") if problem else ""
+    messages = [{"role": "system", "content": PROMPT + about}]
     for said, before, answer in _EXAMPLES:
         messages += [{"role": "user", "content": _turn(said, before)},
                      {"role": "assistant", "content": answer.model_dump_json()}]
@@ -144,8 +146,8 @@ def sarvam_failure(error: Exception) -> str:
     return f"Sarvam request failed ({status or type(error).__name__}). {hint}".strip()
 
 
-def interpret(text: str, graph: Graph) -> Interpretation:
-    return with_sarvam(text, graph) if mode() == "sarvam" else offline(text, graph)
+def interpret(text: str, graph: Graph, problem: str = "") -> Interpretation:
+    return with_sarvam(text, graph, problem) if mode() == "sarvam" else offline(text, graph)
 
 
 def problem_with(result: Interpretation, graph: Graph) -> str:
@@ -163,9 +165,9 @@ def problem_with(result: Interpretation, graph: Graph) -> str:
     return ""
 
 
-def with_sarvam(text: str, graph: Graph) -> Interpretation:
+def with_sarvam(text: str, graph: Graph, problem: str = "") -> Interpretation:
     """Ask once, check the answer, and ask once more if it looks incomplete."""
-    messages = build_messages(text, graph)
+    messages = build_messages(text, graph, problem)
     content = ask_sarvam(messages)
     first = parse_reply(content)
     problem = problem_with(first, graph)

@@ -25,7 +25,7 @@ People read about system design but rarely practise explaining it. They memorise
 
 ## 3. The learning loop
 
-1. **Choose** a problem: URL shortener or chat app.
+1. **Choose** a problem: URL shortener or Twitter app.
 2. **Explain** the design by voice or text. The diagram updates after each turn.
 3. **Defend.** SystemViva picks the attack that hurts this design most and asks what happens. The learner answers *before* seeing the result.
 4. **See** the simulation: what failed and how many requests still succeed.
@@ -46,7 +46,7 @@ People read about system design but rarely practise explaining it. They memorise
 - Language menu: English, Hindi and two or three more, each tested by someone who speaks it
 - Editing the last transcript before sending it
 
-**Not doing:** coding rounds, accounts, a database, live interruption, more than two problems, drag-and-drop editing.
+**Not doing:** coding rounds, accounts, a database, live interruption, more than two problems before the deadline, drag-and-drop editing.
 
 ## 5. Already built
 
@@ -58,6 +58,7 @@ People read about system design but rarely practise explaining it. They memorise
 | Offline keyword parser (no key) | `app/interpreter.py` | Tested |
 | Voice input with Saaras | `app/speech.py` | Works with the real API in Chrome. Firefox still to confirm |
 | Interviewer's voice with Bulbul | `app/speech.py` | One real call made, playback tested in Chrome and Firefox |
+| Two problems, easy to extend | `app/problems.py` | Tested |
 | Web API and page | `app/main.py`, `static/` | Tested in a browser |
 
 ## 6. Architecture
@@ -76,7 +77,7 @@ Browser (mic, diagram, text) -> FastAPI -> Sarvam APIs. The simulator, attack pi
 | File | Purpose |
 |---|---|
 | `app/attacks.py` | Pick the next attack from the diagram |
-| `app/problems.py` | The two problems: brief, normal traffic, rubric |
+| `app/problems.py` | Rubric for each problem (brief and normal traffic are built) |
 | `app/lessons.py` | One short lesson per failure type |
 | `app/scoring.py` | Prism rubric scoring |
 | `app/limits.py` | Usage limits |
@@ -106,9 +107,9 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | Endpoint | In | Out | State |
 |---|---|---|---|
 | `GET /api/status` | none | `mode` | Built |
-| `POST /api/say` | `text`, `graph` | `graph`, `reply`, `signature`, `skipped` | Built |
-| `POST /api/attack` | `graph`, `traffic`, `killed` | `success_rate`, `nodes`, `events` | Built |
-| `GET /api/problems` | none | list of problems | To do |
+| `POST /api/say` | `text`, `graph`, `problem` | `graph`, `reply`, `signature`, `skipped` | Built |
+| `POST /api/attack` | `graph`, `problem`, `traffic`, `killed` | `success_rate`, `nodes`, `events` | Built |
+| `GET /api/problems` | none | list of problems | Built |
 | `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
 | `POST /api/speak` | `text`, `signature` | MP3 audio | Built |
 | `POST /api/next-attack` | `graph`, `problem`, `used` | `attack`, `question` | To do |

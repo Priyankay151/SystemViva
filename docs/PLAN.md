@@ -14,7 +14,8 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 - Done when: a spoken sentence updates the diagram and the interviewer answers aloud
 
 **Dec 27: the learning loop**
-- [ ] Two problems, attack picker, lessons
+- [x] Two problems: URL shortener and Twitter app
+- [ ] Attack picker, lessons
 - [ ] Answer first, then see the result, fix and retry
 - Done when: one problem can be finished from start to end
 

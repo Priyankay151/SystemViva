@@ -23,7 +23,7 @@ def bulbul(monkeypatch):
         return SimpleNamespace(audios=fake.audios)
 
     monkeypatch.setenv("SARVAM_API_KEY", "test-key")
-    monkeypatch.setattr(interpreter, "with_sarvam", interpreter.offline)
+    monkeypatch.setattr(interpreter, "with_sarvam", lambda text, graph, problem: interpreter.offline(text, graph))
     monkeypatch.setattr(sarvamai, "SarvamAI",
                         lambda **_: SimpleNamespace(text_to_speech=SimpleNamespace(convert=convert)))
     speech._voice.cache_clear()
