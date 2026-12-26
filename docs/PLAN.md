@@ -24,13 +24,14 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 **Dec 28: score, languages, launch**
 - [ ] Prism scorecard with checked quotes
 - [x] Usage limits
-- [ ] Live link
+- [x] First walkthrough video ([docs/demo/walkthrough.mp4](demo/walkthrough.mp4))
+- [ ] Live link (`render.yaml` is ready)
 - [x] Language menu: English and ten Indian languages, still to be checked by native speakers
 - Done when: a stranger can use the live link without help
 
 **Dec 29: polish and submit**
 - [ ] Tests with 3 to 5 people
-- [ ] Demo video, README, feedback form
+- [ ] Final demo video, README, feedback form
 - [ ] Final submission, well before midnight IST
 
 **If time runs short, cut in this order:** extra languages, second problem, spoken lessons. Never cut: usage limits, the attack-lesson-fix loop, the demo video.

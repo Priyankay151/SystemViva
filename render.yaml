@@ -1,0 +1,14 @@
+# Render reads this file, so setting up the site only needs the Sarvam key.
+services:
+  - type: web
+    name: systemviva
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/status
+    envVars:
+      - key: DAILY_CREDITS
+        value: "100"
+      - key: SARVAM_API_KEY
+        sync: false # Render asks for this once. Never write the key here.

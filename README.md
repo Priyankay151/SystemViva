@@ -2,6 +2,8 @@
 
 **Explain it. Defend it. Learn it.**
 
+**[Watch the first walkthrough](docs/demo/walkthrough.mp4)** (1 minute, with sound). It shows the app as it is today; the full demo comes later.
+
 *"Your cache just died. What happens to your users, and why?"*
 
 Most people prepare for system design interviews by reading. Then someone asks what happens when a part breaks, and the memorised diagram doesn't help. **SystemViva is a spoken exam (a viva) that teaches you to answer.** You explain a design aloud and it draws itself. Then the app attacks the design where it is weakest, checks your answer, teaches you why it failed, and lets you fix it and face the same attack again.
@@ -26,6 +28,8 @@ There are two problems to practise: a **URL shortener** and a **Twitter app** wi
 ## Learn in your language, interview in English
 
 Choose English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu. You speak and listen in that language, mixing in English terms as people really do. Each translated question and lesson keeps its **English version underneath**, because that is the language of most interviews. Buttons and simulator results stay in English.
+
+![A real round in Hindi, with the English underneath each line](docs/images/hindi.png)
 
 ## Five Sarvam products, one job each
 
@@ -115,9 +119,9 @@ Run the tests, which use no credits: `pytest`
 
 ## Next
 
-- [ ] A public live link
+- [ ] A public live link (`render.yaml` is ready for Render)
 - [ ] Scorecard with quotes from the learner's own answers
 - [ ] Native speakers checking each language
-- [ ] Demo video, and tests with real learners
+- [ ] The full demo video, and tests with real learners
 
 More: [project brief](docs/PROJECT.md), [pitch](docs/PITCH.md), [architecture](docs/ARCHITECTURE.md), [build plan](docs/PLAN.md)
