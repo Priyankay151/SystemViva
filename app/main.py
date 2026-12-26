@@ -11,13 +11,14 @@ from pydantic import BaseModel, Field
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
 from .interpreter import InterpreterError, interpret, mode, offline
+from .languages import NAMES, Language, TranslationError, is_translated, translate
 from .judge import JudgeError, Verdict, judge
 from .lessons import lesson_for
 from .limits import PER_CHECK, PER_DESIGN, LimitReached, limits
-from .problems import DEFAULT, PROBLEMS, Problem, ProblemId
+from .problems import DEFAULT, LINES, PROBLEMS, Problem, ProblemId
 from .simulate import SimResult, simulate
-from .speech import (MAX_AUDIO_BYTES, MAX_SECONDS, MAX_SPOKEN, Language, SpeechError, check_line, check_recording,
-                     is_free, shorten, sign, speak, transcribe)
+from .speech import (MAX_AUDIO_BYTES, MAX_SECONDS, MAX_SPOKEN, SpeechError, check_line, check_recording,
+                     is_free, language_of, shorten, sign, speak, transcribe)
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -28,6 +29,7 @@ class SayRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     graph: Graph = Field(default_factory=Graph)
     problem: ProblemId = DEFAULT
+    language: Language = "en-IN"
 
 
 class SayResponse(BaseModel):
@@ -41,6 +43,20 @@ class SayResponse(BaseModel):
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_SPOKEN)
     signature: str = Field(max_length=64)
+    language: Language = "en-IN"
+
+
+class TranslateRequest(SpeakRequest):
+    signature: str = Field(default="", max_length=64)  # not needed for the fixed problem text
+
+
+class TranslateResponse(BaseModel):
+    text: str
+    signature: str  # lets the browser ask /api/speak to say the translation
+
+
+class JudgeResponse(Verdict):
+    signature: str
 
 
 class AttackRequest(BaseModel):
@@ -98,12 +114,25 @@ def limit_reached(request: Request, error: LimitReached) -> JSONResponse:
 
 @app.get("/api/status")
 def status() -> dict:
-    return {"mode": mode()}
+    return {"mode": mode(), "languages": [
+        {"id": i, "name": own if own == name else f"{own} ({name})"} for i, (name, own) in NAMES.items()]}
 
 
 @app.get("/api/problems")
 def problems() -> list[Problem]:
     return list(PROBLEMS.values())
+
+
+def in_language(reply: str, language: Language, session: str) -> str:
+    """The model sometimes answers in English when asked not to, so translate the reply if it did."""
+    if not reply or language == "en-IN" or language_of(reply) != "en-IN":
+        return reply
+    try:
+        if mode() == "sarvam" and not is_translated(reply, language):
+            limits.spend(session, translated=len(reply))
+        return translate(reply, language)
+    except (LimitReached, TranslationError):
+        return reply  # English is better than nothing
 
 
 @app.post("/api/say")
@@ -112,14 +141,15 @@ def say(request: SayRequest, http: Request) -> SayResponse:
     try:
         if mode() == "sarvam":
             limits.spend(http.state.session, turns=1, credits=PER_DESIGN)
-        result = interpret(request.text, request.graph, PROBLEMS[request.problem].brief)
+        result = interpret(request.text, request.graph, PROBLEMS[request.problem].brief,
+                           NAMES[request.language][0])
     except LimitReached as error:
         result = offline(request.text, request.graph)
         notice = f"{error} You can keep going in basic mode, which understands simple sentences that name the parts."
     except InterpreterError as error:
         raise HTTPException(502, str(error)) from error
     graph, skipped = apply_ops(request.graph, result.ops)
-    reply = shorten(result.reply)
+    reply = shorten(in_language(shorten(result.reply), request.language, http.state.session))
     return SayResponse(graph=graph, reply=reply, signature=sign(reply), notice=notice, skipped=skipped)
 
 
@@ -146,11 +176,25 @@ async def transcribe_audio(request: Request, language: Language = "en-IN") -> di
 def speak_reply(request: SpeakRequest, http: Request) -> Response:
     try:
         check_line(request.text, request.signature)
-        if not is_free(request.text):
+        if not is_free(request.text, request.language):
             limits.spend(http.state.session, chars=len(request.text))
-        return Response(speak(request.text, request.signature), media_type="audio/mpeg")
+        return Response(speak(request.text, request.signature, request.language), media_type="audio/mpeg")
     except SpeechError as error:
         raise HTTPException(error.status, str(error)) from error
+
+
+@app.post("/api/translate")
+def translate_line(request: TranslateRequest, http: Request) -> TranslateResponse:
+    """Translates only lines this server wrote, for the same reason /api/speak checks signatures."""
+    try:
+        if request.text not in LINES:
+            check_line(request.text, request.signature)
+        if mode() == "sarvam" and not is_translated(request.text, request.language):
+            limits.spend(http.state.session, translated=len(request.text))
+        text = shorten(translate(request.text, request.language))
+    except (SpeechError, TranslationError) as error:
+        raise HTTPException(error.status, str(error)) from error
+    return TranslateResponse(text=text, signature=sign(text))
 
 
 def run(request: AttackRequest) -> SimResult:
@@ -162,15 +206,16 @@ def run(request: AttackRequest) -> SimResult:
 
 
 @app.post("/api/judge")
-def judge_answer(request: JudgeRequest, http: Request) -> Verdict:
+def judge_answer(request: JudgeRequest, http: Request) -> JudgeResponse:
     """Runs the simulator again, so the facts never come from the browser."""
     result = run(request)
     if mode() == "sarvam":
         limits.spend(http.state.session, turns=1, credits=PER_CHECK)
     try:
-        return judge(request.answer, request.graph, result, request.traffic, request.killed)
+        verdict = judge(request.answer, request.graph, result, request.traffic, request.killed)
     except JudgeError as error:
         raise HTTPException(error.status, str(error)) from error
+    return JudgeResponse(**verdict.model_dump(), signature=sign(verdict.feedback))
 
 
 @app.post("/api/attack")

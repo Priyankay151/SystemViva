@@ -25,3 +25,6 @@ The numbers are simplified for teaching. They are at the top of `app/simulate.py
 
 ## Usage limits
 `app/limits.py` counts usage before each Sarvam call and refuses it if a session or the day would go over. Costs come from Sarvam's price list. A recording is counted at the full 30 seconds first, then corrected to the length Saaras reports. When turns run out, `/api/say` uses the offline parser and says so.
+
+## Languages
+Our own lines are written in English and signed. The browser shows the English at once, then asks `POST /api/translate` for the learner's language and shows both. `app/languages.py` only translates lines this server wrote and keeps them in memory, so each is paid for once. Sarvam 105B is asked to reply in the chosen language; if it answers in English, the server translates the reply. Diagram labels stay in English.

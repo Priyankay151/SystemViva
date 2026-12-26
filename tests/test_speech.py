@@ -34,7 +34,7 @@ def test_recording_becomes_text(saaras):
     assert response.json() == {"text": "Add a Redis cache"}
     call = saaras.calls[0]
     assert call["file"] == ("speech.webm", b"audio", "audio/webm")
-    assert (call["model"], call["mode"], call["language_code"]) == ("saaras:v4", "transcribe", "hi-IN")
+    assert (call["model"], call["mode"], call["language_code"]) == ("saaras:v4", "codemix", "hi-IN")
 
 
 @pytest.mark.parametrize("header, sent", [

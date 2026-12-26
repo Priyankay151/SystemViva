@@ -9,14 +9,12 @@ import hmac
 import os
 import secrets
 from collections import OrderedDict
-from typing import Literal
 
 from .interpreter import mode, sarvam_failure
 
 MODEL = "saaras:v4"
 MAX_AUDIO_BYTES = 5 * 1024 * 1024
 MAX_SECONDS = 30  # Saaras refuses anything longer
-Language = Literal["en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"]
 # What browsers record: Chrome and Firefox use WebM or Ogg, Safari uses MP4.
 AUDIO_TYPES = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg"}
 # Saaras allows up to 50 terms of up to 64 characters. They help but guarantee nothing.
@@ -57,7 +55,9 @@ def transcribe(audio: bytes, content_type: str, language: str = "en-IN") -> tupl
     try:
         response = client.speech_to_text.transcribe(
             file=(f"speech.{AUDIO_TYPES[kind]}", audio, kind),
-            model=MODEL, mode="transcribe", language_code=language, keyterms=KEYTERMS,
+            # codemix keeps English terms in English letters, as people write them.
+            model=MODEL, mode="transcribe" if language == "en-IN" else "codemix", language_code=language,
+            keyterms=KEYTERMS,
             timestamp_granularity="segment",  # tells us the length, which the browser could lie about
         )
     except Exception as error:
@@ -74,6 +74,10 @@ def transcribe(audio: bytes, content_type: str, language: str = "en-IN") -> tupl
 
 VOICE_MODEL = "bulbul:v4-flash"
 SPEAKER = "simran_en_therapist"  # a softer voice than simran_en_edtech
+# Voices made for each language. Malayalam and Odia have none in v4 Flash, so they use SPEAKER.
+SPEAKERS = {"hi-IN": "simran_hi_conversation", "bn-IN": "roopa_bn_conversational", "gu-IN": "pooja_gu_conversational",
+            "kn-IN": "chaitra_kn_conversation", "mr-IN": "ishita_mr_conversational", "pa-IN": "anand_pa_conversation",
+            "ta-IN": "gokul_ta_narration", "te-IN": "kavitha_te_conversation"}
 MAX_SPOKEN = 300  # characters
 _SECRET = secrets.token_bytes(32)  # new on every start, so old signatures stop working
 # First letter of each Indian script. Every block is 128 letters long. Marathi shares Devanagari with Hindi.
@@ -92,11 +96,12 @@ def sign(text: str) -> str:
     return hmac.new(_SECRET, text.encode(), hashlib.sha256).hexdigest()
 
 
-def language_of(text: str) -> str:
-    """The Indian script used most, or English if there is none."""
+def language_of(text: str, chosen: str = "en-IN") -> str:
+    """The Indian script used most, or English if there is none. The chosen language separates Marathi from Hindi."""
     blocks = [ord(c) // 128 * 128 for c in text]
     found = [b for b in blocks if b in _SCRIPTS]
-    return _SCRIPTS[max(set(found), key=found.count)] if found else "en-IN"
+    language = _SCRIPTS[max(set(found), key=found.count)] if found else "en-IN"
+    return "mr-IN" if (language, chosen) == ("hi-IN", "mr-IN") else language
 
 
 def check_line(text: str, signature: str) -> None:
@@ -107,32 +112,34 @@ def check_line(text: str, signature: str) -> None:
         raise SpeechError("This line can't be spoken any more. Send your design again.", 403)
 
 
-_recent: OrderedDict[str, bytes] = OrderedDict()  # audio of recent lines, so repeats are free
+_recent: OrderedDict[tuple[str, str], bytes] = OrderedDict()  # audio of recent lines, so repeats are free
 
 
-def is_free(text: str) -> bool:
-    return text in _recent
+def is_free(text: str, chosen: str = "en-IN") -> bool:
+    return (text, language_of(text, chosen)) in _recent
 
 
-def speak(text: str, signature: str) -> bytes:
+def speak(text: str, signature: str, chosen: str = "en-IN") -> bytes:
     """Return MP3 audio for a line this server wrote."""
     check_line(text, signature)
-    if text not in _recent:
-        audio = _voice(text)
-        _recent[text] = audio
+    line = (text, language_of(text, chosen))
+    if line not in _recent:
+        audio = _voice(*line)
+        _recent[line] = audio
         if len(_recent) > 100:
             _recent.popitem(last=False)
         return audio
-    return _recent[text]
+    return _recent[line]
 
 
-def _voice(text: str) -> bytes:
+def _voice(text: str, language: str) -> bytes:
     from sarvamai import SarvamAI
 
     client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=60)
     try:
         response = client.text_to_speech.convert(
-            text=text, model=VOICE_MODEL, speaker=SPEAKER, language_code=language_of(text), output_audio_codec="mp3")
+            text=text, model=VOICE_MODEL, speaker=SPEAKERS.get(language, SPEAKER), language_code=language,
+            output_audio_codec="mp3")
         audio = b"".join(base64.b64decode(part) for part in response.audios)
     except Exception as error:
         print(f"Bulbul call failed: {type(error).__name__} status={getattr(error, 'status_code', None)}")

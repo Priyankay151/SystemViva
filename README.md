@@ -23,14 +23,19 @@ Most people prepare for system design interviews by reading. Then someone asks w
 
 There are two problems to practise: a **URL shortener** and a **Twitter app** with three times the traffic. Everything works by voice or by typing.
 
-## Four Sarvam products, one job each
+## Learn in your language, interview in English
+
+Choose English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu. You speak and listen in that language, mixing in English terms as people really do. Each translated question and lesson keeps its **English version underneath**, because that is the language of most interviews. Buttons and simulator results stay in English.
+
+## Five Sarvam products, one job each
 
 | Product | Job | How we use it |
 |---|---|---|
 | **Saaras v4** | Listen | Transcribes the learner, with 35 technical terms as `keyterms` so "Redis" and "Kafka" survive. The learner can edit the text before it counts. |
 | **Sarvam 105B** | Understand | Turns natural speech, including Hindi mixed with English, into structured diagram changes, and asks a follow-up question. |
 | **Prism** | Judge | Answers two yes/no questions about each answer: right outcome? right cause? It returns probabilities, so there is no generated text to trust or parse. |
-| **Bulbul v4 Flash** | Speak | Reads the questions and lessons aloud in a calm interviewer's voice. Repeated lines are cached, so they are paid for once. |
+| **Sarvam Translate** | Localise | Puts the problem, questions, feedback and lessons into the learner's language, with the English underneath. |
+| **Bulbul v4 Flash** | Speak | Reads the questions and lessons aloud, with voices made for eight of the ten Indian languages. Repeated lines are cached, so they are paid for once. |
 
 ## The AI never decides what is true
 
@@ -44,12 +49,14 @@ flowchart LR
     M --> C{Our checks}
     C --> D[Diagram]
     D --> X[Simulator<br/>finds the worst attack]
-    X -->|question| B[Bulbul<br/>speaks]
+    X -->|question| T
+    B[Bulbul<br/>speaks]
     E -->|answer| P[Prism<br/>compares with the facts]
     X -->|what really failed| P
     P --> F[Feedback]
     X --> L[Prewritten lesson]
-    L --> B
+    L --> T[Sarvam Translate<br/>your language]
+    T --> B
 ```
 
 - **Diagram changes are checked.** Loops, missing parts and unknown types are refused. If a part is left unconnected, the app asks the model once more.
@@ -64,6 +71,7 @@ Our first version looked finished and passed its tests, but with the real Sarvam
 | Check with the real API | Result |
 |---|---|
 | Diagrams, 10 sentences x 5 runs, English and mixed Hindi | **41 of 43** correct (7 more hit the rate limit) |
+| Whole chain in all 10 Indian languages: Translate writes a design, Bulbul speaks it, Saaras hears it, Sarvam 105B draws it | **10 of 10** diagrams correct |
 | Prism answer check, final wording, English and mixed Hindi | **5 of 5** correct (4 of 5 before we tightened one rule) |
 
 These are small tests that we wrote ourselves, not a benchmark.
@@ -101,6 +109,7 @@ Run the tests, which use no credits: `pytest`
 ## Honest limits
 
 - The simulator is simplified for teaching. For example, extra database copies add capacity even for writes, which real systems don't do. The page says this too.
+- The languages were tested with Sarvam's own voices, not yet with native speakers.
 - Voice input is confirmed with a real microphone in Chrome only.
 - Feedback is for practice. It does not predict interview results.
 
@@ -108,7 +117,7 @@ Run the tests, which use no credits: `pytest`
 
 - [ ] A public live link
 - [ ] Scorecard with quotes from the learner's own answers
-- [ ] Lessons in Hindi and other Indian languages with Sarvam Translate
+- [ ] Native speakers checking each language
 - [ ] Demo video, and tests with real learners
 
 More: [project brief](docs/PROJECT.md), [pitch](docs/PITCH.md), [architecture](docs/ARCHITECTURE.md), [build plan](docs/PLAN.md)

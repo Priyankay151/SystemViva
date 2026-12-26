@@ -11,7 +11,7 @@ SystemViva teaches system design through a spoken exam (a viva). The learner exp
 - **Event:** Sarvam Year-End Hackathon, Dec 25 to 30, 2026
 - **Track:** Learn a New Skill ("a tutor or practice app for learning something new")
 - **Cutoff:** 12 AM IST on Dec 30. Dec 29 is the last full day.
-- **Language:** English first, with Indian languages as an option
+- **Language:** English and ten Indian languages
 - **Budget:** 1,100 Sarvam credits
 
 ## 2. Problem and users
@@ -28,7 +28,8 @@ People read about system design but rarely practise explaining it. They memorise
 2. **The attack fits the design.** It comes from simulating the learner's own diagram, not from a list of stock questions.
 3. **Progress is visible.** The same attack runs before and after the fix, for example 0% then 100%.
 4. **The AI never decides what is true.** The simulator finds the failure, we write the lessons, and Prism only compares the answer with those facts.
-5. **Four Sarvam products, one job each:** Saaras listens, Sarvam 105B understands, Prism judges, Bulbul speaks. Translate is planned.
+5. **Five Sarvam products, one job each:** Saaras listens, Sarvam 105B understands, Prism judges, Translate localises, Bulbul speaks.
+6. **Learn in your language, interview in English.** Translated lines keep the English underneath.
 
 ## 3. The learning loop
 
@@ -69,6 +70,7 @@ People read about system design but rarely practise explaining it. They memorise
 | Automatic attacks | `app/attacks.py` | Tested |
 | Lessons, then fix and retry | `app/lessons.py`, `static/app.js` | Tested |
 | Answer check with Prism | `app/judge.py` | Tested with the real API on ten answers |
+| Ten Indian languages | `app/languages.py`, `app/speech.py` | Full chain checked with the real API; native speakers still to check |
 | Usage limits | `app/limits.py` | Tested |
 | Web API and page | `app/main.py`, `static/` | Tested in a browser |
 
@@ -100,7 +102,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | Sarvam 105B | Speech into diagram changes, follow-up questions | `client.chat.completions_v2(model="sarvam-105b", response_format=...)` |
 | Bulbul | Interviewer's voice | `client.text_to_speech.convert(text=..., model="bulbul:v4-flash", language_code="en-IN", speaker="simran_en_therapist")` |
 | Prism | Checks each answer (yes/no questions), then rubric scores | `client.decisions.create(model="sarvam-prism", state=..., questions={...})` |
-| Sarvam Translate | Lessons in other languages | `client.text.translate(...)`: check parameters before use |
+| Sarvam Translate | Problems, questions, feedback and lessons in ten Indian languages | `client.text.translate(input=..., source_language_code="en-IN", target_language_code=..., model="mayura:v1", mode="modern-colloquial")` |
 
 **Limits that shape the design**
 - Saaras accepts **30 seconds per request**. Stop recording at 28 seconds and show a countdown.
@@ -120,7 +122,8 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | `GET /api/problems` | none | list of problems | Built |
 | `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
 | `POST /api/judge` | `graph`, `problem`, `traffic`, `killed`, `answer` | `verdict`, `feedback` | Built |
-| `POST /api/speak` | `text`, `signature` | MP3 audio | Built |
+| `POST /api/translate` | `text`, `signature`, `language` | `text`, `signature` | Built |
+| `POST /api/speak` | `text`, `signature`, `language` | MP3 audio | Built |
 | `POST /api/next-attack` | `graph`, `problem`, `used` | `attack` (with its question), `signature` | Built |
 | `POST /api/score` | `problem`, `transcript`, `results` | `scores`, `quotes` | To do |
 
@@ -153,7 +156,7 @@ Five scores from 0 to 4: requirements, structure, scaling, failure handling, exp
 
 ## 11. Limits, safety and privacy
 
-- Per session: 25 turns (designs, fixes and checked answers), 5 minutes of audio and 5,000 spoken characters, counted with a random cookie. Per day: a total credit cap set in `.env` as `DAILY_CREDITS`, 100 by default. Counts live in memory, so a server restart resets them.
+- Per session: 25 turns (designs, fixes and checked answers), 5 minutes of audio, 5,000 spoken and 10,000 translated characters, counted with a random cookie. Per day: a total credit cap set in `.env` as `DAILY_CREDITS`, 100 by default. Counts live in memory, so a server restart resets them.
 - At a limit, show a clear message and keep typed offline mode working.
 - Reject audio over 5 MB before sending it to Sarvam.
 - Do not store audio. Do not log transcripts. Tell users that audio and text go to Sarvam.

@@ -31,6 +31,7 @@ PROBLEMS = {p.id: p for p in [
     ),
 ]}
 DEFAULT = "url-shortener"
+LINES = {line for p in PROBLEMS.values() for line in (p.brief, *p.needs)}  # may be translated without a signature
 
 
 def _known(problem_id: str) -> str:

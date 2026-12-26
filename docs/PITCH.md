@@ -21,9 +21,8 @@ A spoken exam that teaches. You explain, it draws. It attacks your weakest point
 | Saaras | Listens, with technical terms as hints |
 | Sarvam 105B | Understands the design, even in mixed Hindi and English |
 | Prism | Judges the answer against the simulator's facts |
+| Translate | Puts questions and lessons into ten Indian languages, with the English underneath |
 | Bulbul | Speaks as the interviewer |
-
-Next: Sarvam Translate, so lessons can be heard in more Indian languages.
 
 ## Intended impact
 | Before | After |

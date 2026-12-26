@@ -50,11 +50,54 @@ function setBusy(value) {
   $("traffic").disabled = $("reset").disabled = Boolean(pending);
 }
 
+const language = () => $("language").value || "en-IN";
+const translations = new Map(); // so switching back and forth asks the server only once
+
+function translated(text, signature) {
+  const key = `${language()} ${text}`;
+  if (!translations.has(key)) {
+    translations.set(key, post("/api/translate", { text, signature, language: language() }).catch(() => {
+      translations.delete(key);
+      return { text, signature }; // English is always good enough to carry on
+    }));
+  }
+  return translations.get(key);
+}
+
+// Shows one of our lines in English at once, then in the learner's language with the English underneath.
+// Returns the line to say aloud.
+async function show(element, text, signature = "") {
+  const run = element.run = (element.run ?? 0) + 1;
+  element.line = [text, signature];
+  element.dataset.line = "";
+  element.textContent = text;
+  if (!text || !online || language() === "en-IN") return { text, signature };
+  const id = language(), line = await translated(text, signature);
+  if (run === element.run && line.text !== text) {
+    const own = document.createElement("span"), english = document.createElement("span");
+    own.lang = id;
+    own.textContent = line.text;
+    english.className = "english";
+    english.textContent = text;
+    element.replaceChildren(own, english);
+  }
+  return line;
+}
+
+function showPlain(element, text) {
+  element.run = (element.run ?? 0) + 1; // drops a translation that is still on its way
+  delete element.dataset.line;
+  element.textContent = text;
+}
+
+let questionLine = null, lessonLine = null; // what the interviewer will say, once translated
+
 function setStep(step, attack = null) {
   pending = step === "answer" ? attack : null;
   fixing = step === "fix" ? attack : null;
   $("question").hidden = !attack;
-  $("question").textContent = pending ? attack.question : fixing ? FIX_IT : "";
+  if (pending) questionLine = show($("question"), attack.question, attack.signature);
+  else showPlain($("question"), fixing ? FIX_IT : "");
   [$("text-label").textContent, $("text").placeholder, $("send").textContent] = STEPS[step];
   setBusy(busy);
 }
@@ -66,8 +109,9 @@ function apply({ traffic, killed: down }) {
 
 const percent = (rate) => `${(rate * 100).toFixed(1)}%`;
 
-function showVerdict(text, kind = "") {
-  $("verdict").textContent = text;
+function showVerdict(text, kind = "", signature = null) {
+  if (signature === null) showPlain($("verdict"), text);
+  else show($("verdict"), text, signature);
   $("verdict").className = kind;
   $("verdict").hidden = !text;
 }
@@ -79,9 +123,9 @@ async function checkAnswer(entry) {
   showVerdict("Checking your answer…");
   const { traffic, killed: down, answer } = entry;
   try {
-    const { verdict, feedback } = await post("/api/judge", { graph, problem: problem?.id, traffic, killed: down, answer });
+    const { verdict, feedback, signature } = await post("/api/judge", { graph, problem: problem?.id, traffic, killed: down, answer });
     entry.verdict = verdict;
-    if (run === checking) showVerdict(feedback, verdict);
+    if (run === checking) showVerdict(feedback, verdict, signature);
   } catch (error) {
     if (run === checking) showVerdict(`Your answer couldn't be checked. ${error.message}`);
   }
@@ -115,7 +159,7 @@ async function speakLine() {
   try {
     if (!line.url) {
       const response = await fetch("/api/speak", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: line.text, signature: line.signature }) });
+        body: JSON.stringify({ text: line.text, signature: line.signature, language: language() }) });
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail);
       line.url = URL.createObjectURL(await response.blob());
     }
@@ -216,8 +260,8 @@ async function attack() {
       item.textContent = text;
       return item;
     }));
-    $("lesson").textContent = any ? result.lesson : "";
-    $("lesson").hidden = !$("lesson").textContent;
+    lessonLine = show($("lesson"), any ? result.lesson : "", result.signature);
+    $("lesson").hidden = !any || !result.lesson;
     return result;
   } catch (error) {
     message(error.message, true);
@@ -235,7 +279,7 @@ $("say").addEventListener("submit", async (event) => {
   clearFeedback();
   const said = $("text").value.trim(), entry = fixing;
   try {
-    const data = await post("/api/say", { text: said, graph, problem: problem?.id });
+    const data = await post("/api/say", { text: said, graph, problem: problem?.id, language: language() });
     graph = data.graph;
     apply(entry ?? { traffic: $("traffic").value, killed: [...killed] });
     message([data.notice, data.reply, ...data.skipped].filter(Boolean).join(" "));
@@ -251,6 +295,12 @@ $("say").addEventListener("submit", async (event) => {
   setBusy(false);
 });
 
+// Speaks a line once its translation has arrived, unless the learner has moved on.
+async function sayWhenReady(promise, latestOne) {
+  const run = speaking, line = await promise;
+  if (promise === latestOne() && run === speaking) interviewerSays(line.text, line.signature);
+}
+
 // The server picks the attack and sends only the question.
 async function challenge() {
   setBusy(true);
@@ -259,13 +309,14 @@ async function challenge() {
     const { attack: next, signature } = await post("/api/next-attack",
       { graph, problem: problem?.id, used: faced.map((f) => f.id) });
     if (next) {
+      next.signature = signature;
       apply({ traffic: 1, killed: [] });
       $("text").value = "";
       clearFeedback();
       setStep("answer", next);
       await attack(); // back to a healthy diagram, with no hint of what is coming
       message("Answer first, then see what happens.");
-      interviewerSays(next.question, signature);
+      sayWhenReady(questionLine, () => questionLine);
     } else message("You've faced every attack I have for this design. Change it, or try your own attack.");
   } catch (error) { message(error.message, true); }
   setBusy(false);
@@ -287,7 +338,8 @@ async function reveal() {
     checkAnswer(entry); // not awaited
     $("text").value = "";
     if (!result.held) setStep("fix", entry);
-    interviewerSays(result.lesson, result.signature);
+    setLine(null);
+    sayWhenReady(lessonLine, () => lessonLine);
   } else setStep("answer", asked); // keep the answer so it can be sent again
   setBusy(false);
   $(result?.lesson ? "lesson" : "score").scrollIntoView({ block: "nearest" });
@@ -353,7 +405,7 @@ async function record() {
     message("Writing down what you said…");
     // Firefox leaves recorder.mimeType empty and puts the type on the recorded data.
     const audio = new Blob(chunks, { type: chunks[0]?.type || recorder.mimeType });
-    const { text } = await post("/api/transcribe?language=en-IN", audio, audio.type).catch((error) => {
+    const { text } = await post(`/api/transcribe?language=${language()}`, audio, audio.type).catch((error) => {
       if (error.status !== 422) throw error; // only "no words heard" is about the microphone
       const loudest = level.peak === null ? "unknown" : `${(level.peak * 100).toFixed(1)}%`;
       throw new Error(`${error.message} (${microphone}, loudest sound ${loudest})`);
@@ -391,10 +443,10 @@ function choose(id) {
   clearFeedback();
   setLine(null);
   message("");
-  $("brief").textContent = problem.brief;
+  show($("brief"), problem.brief);
   $("needs").replaceChildren(...problem.needs.map((text) => {
     const item = document.createElement("li");
-    item.textContent = text;
+    show(item, text);
     return item;
   }));
   apply({ traffic: 1, killed: [] });
@@ -412,9 +464,28 @@ $("reset").addEventListener("click", () => { apply({ traffic: 1, killed: [] }); 
 $("clear").addEventListener("click", () => {
   graph = { nodes: [], edges: [] }; faced = []; apply({ traffic: 1, killed: [] }); setStep("design"); clearFeedback(); message(""); setLine(null); attack();
 });
-fetch("/api/status").then((r) => r.json()).then(({ mode }) => {
+$("language").addEventListener("change", () => {
+  hush();
+  localStorage.setItem("language", language());
+  redraw();
+});
+
+// Shows every line on the page again in the chosen language.
+function redraw() {
+  for (const element of document.querySelectorAll("[data-line]")) {
+    const line = show(element, ...element.line);
+    if (element === $("question")) questionLine = line;
+    if (element === $("lesson")) lessonLine = line;
+  }
+}
+
+fetch("/api/status").then((r) => r.json()).then(({ mode, languages }) => {
   $("mode").textContent = mode === "sarvam" ? "Using Sarvam 105B" : "Offline mode: no Sarvam key found";
   online = mode === "sarvam";
+  $("language").replaceChildren(...languages.map((l) => new Option(l.name, l.id)));
+  if (online && languages.some((l) => l.id === localStorage.getItem("language"))) $("language").value = localStorage.getItem("language");
+  $("language-box").hidden = !online;
+  redraw();
   const canRecord = Boolean(navigator.mediaDevices && window.MediaRecorder);
   voiceReady = mode === "sarvam" && canRecord;
   $("speak").disabled = !voiceReady;

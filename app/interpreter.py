@@ -66,7 +66,12 @@ Rules:
 - More copies of a part already in the diagram ("a second X", "three copies of X", "a backup X") means set_replicas with the new total. Never add_parts for them, and leave the connections alone.
 - An app that uses a cache and a database connects to both.
 - Speech recognition may mangle terms: "radius" can mean Redis, "cough ka" can mean Kafka.
-- reply: at most 30 words, in English, unless the candidate spoke mainly in another language; then use that one. Do not give away the answer."""
+- Write every id and label in English, whatever language the candidate speaks.
+- reply: at most 30 words. Do not give away the answer. {reply_language}"""
+_REPLY_IN_ENGLISH = "Write it in English, unless the candidate spoke mainly in another language; then use that one."
+_REPLY_IN = ("Write it in everyday {0}, using the {1} script and never {0} words in English letters. "
+             "Only technical terms such as cache stay in English.")
+_SCRIPTS = {"Hindi": "Devanagari", "Marathi": "Devanagari", "Punjabi": "Gurmukhi"}  # others share the language's name
 
 # Worked examples: without them the model tends to list parts and forget the connections.
 _EXAMPLES = [
@@ -102,10 +107,11 @@ def _turn(text: str, graph: Graph) -> str:
     return f"Current diagram:\n{graph.model_dump_json()}\n\nCandidate said:\n{text}"
 
 
-def build_messages(text: str, graph: Graph, problem: str = "") -> list[dict]:
+def build_messages(text: str, graph: Graph, problem: str = "", language: str = "English") -> list[dict]:
     about = (f"\n\nThe candidate was asked to: {problem}\nUse this only to make your question relevant. "
              "It is not something the candidate said, so never add parts because of it.") if problem else ""
-    messages = [{"role": "system", "content": PROMPT + about}]
+    reply_language = _REPLY_IN_ENGLISH if language == "English" else _REPLY_IN.format(language, _SCRIPTS.get(language, language))
+    messages = [{"role": "system", "content": PROMPT.format(reply_language=reply_language) + about}]
     for said, before, answer in _EXAMPLES:
         messages += [{"role": "user", "content": _turn(said, before)},
                      {"role": "assistant", "content": answer.model_dump_json()}]
@@ -146,8 +152,8 @@ def sarvam_failure(error: Exception) -> str:
     return f"Sarvam request failed ({status or type(error).__name__}). {hint}".strip()
 
 
-def interpret(text: str, graph: Graph, problem: str = "") -> Interpretation:
-    return with_sarvam(text, graph, problem) if mode() == "sarvam" else offline(text, graph)
+def interpret(text: str, graph: Graph, problem: str = "", language: str = "English") -> Interpretation:
+    return with_sarvam(text, graph, problem, language) if mode() == "sarvam" else offline(text, graph)
 
 
 def problem_with(result: Interpretation, graph: Graph) -> str:
@@ -165,9 +171,9 @@ def problem_with(result: Interpretation, graph: Graph) -> str:
     return ""
 
 
-def with_sarvam(text: str, graph: Graph, problem: str = "") -> Interpretation:
+def with_sarvam(text: str, graph: Graph, problem: str = "", language: str = "English") -> Interpretation:
     """Ask once, check the answer, and ask once more if it looks incomplete."""
-    messages = build_messages(text, graph, problem)
+    messages = build_messages(text, graph, problem, language)
     content = ask_sarvam(messages)
     first = parse_reply(content)
     problem = problem_with(first, graph)
