@@ -135,13 +135,13 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 
 | Failure | Lesson |
 |---|---|
-| Part down, no spare | One copy means one failure stops everything. Run at least two. |
-| Database overloaded after cache loss | A cache hides load. Plan for what the database faces without it. |
-| Too few copies left after losing one | A spare only helps if the copies left can carry all the traffic. Plan for one being gone. |
-| App servers overloaded | Stateless servers scale by adding copies behind a load balancer. |
-| Database overloaded by traffic | Read copies help reads. Writes need sharding, batching or a queue. |
-| Workers overloaded behind a queue | The queue protects users, but work is delayed. Watch the backlog. |
-| Any other part overloaded | Every part has a limit. Add copies of the busiest part, or send it less work. |
+| Part down, no spare | If you have only one copy and it fails, everything stops. Keep at least two copies. |
+| Database overloaded after cache loss | The cache answers most requests, so the database gets only a few. If the cache fails, all of them go to the database. Make sure it can handle that. |
+| Too few copies left after losing one | When one copy fails, the other copies must handle all the traffic. Keep enough copies for that. |
+| App servers overloaded | Do not store data on the app servers. Then you can add more app servers behind a load balancer and handle more traffic. |
+| Database overloaded by traffic | Extra copies of the database help with reading data. For writing data, use sharding, batching or a queue. |
+| Workers overloaded behind a queue | The queue keeps requests safe, but the work is done later. Check how much work is waiting in the queue. |
+| Any other part overloaded | Every part has a limit. Add more copies of the busiest part, or send it less work. |
 
 The simulator treats replicas as extra capacity for everything, including writes. Say so in the app.
 

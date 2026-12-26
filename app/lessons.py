@@ -1,15 +1,23 @@
-"""Short lessons, written by us rather than generated, so they are correct and free to show."""
+"""Short lessons, written by us rather than generated, so they are correct and free to show.
+
+Keep the sentences plain and complete: they are also translated, and clever short ones change meaning.
+"""
 from .attacks import HOLDS
 from .graph import Graph
 from .simulate import SimResult
 
-NO_SPARE = "One copy means one failure stops everything. Run at least two."
-SPARE_TOO_SMALL = "A spare only helps if the copies left can carry all the traffic. Plan for one being gone."
-CACHE_LOST = "A cache hides load. Plan for what the database faces without it."
-APP_LIMIT = "Stateless servers scale by adding copies behind a load balancer."
-DATABASE_LIMIT = "Read copies help reads. Writes need sharding, batching or a queue."
-BACKLOG = "The queue protects users, but work is delayed. Watch the backlog."
-OTHER_LIMIT = "Every part has a limit. Add copies of the busiest part, or send it less work."
+NO_SPARE = "If you have only one copy and it fails, everything stops. Keep at least two copies."
+SPARE_TOO_SMALL = ("When one copy fails, the other copies must handle all the traffic. Keep enough copies for "
+                   "that.")
+CACHE_LOST = ("The cache answers most requests, so the database gets only a few. If the cache fails, all of "
+              "them go to the database. Make sure it can handle that.")
+APP_LIMIT = ("Do not store data on the app servers. Then you can add more app servers behind a load balancer "
+             "and handle more traffic.")
+DATABASE_LIMIT = ("Extra copies of the database help with reading data. For writing data, use sharding, batching "
+                  "or a queue.")
+BACKLOG = ("The queue keeps requests safe, but the work is done later. Check how much work is waiting in "
+           "the queue.")
+OTHER_LIMIT = "Every part has a limit. Add more copies of the busiest part, or send it less work."
 LESSONS = [NO_SPARE, SPARE_TOO_SMALL, CACHE_LOST, APP_LIMIT, DATABASE_LIMIT, BACKLOG, OTHER_LIMIT]
 
 

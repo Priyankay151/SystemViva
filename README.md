@@ -21,8 +21,8 @@ Most people prepare for system design interviews by reading. Then someone asks w
 | 1. **Explain** | You say: "Clients hit a load balancer, then two app servers, a Redis cache and a database." The diagram appears. |
 | 2. **Defend** | The app finds the attack that hurts *your* design most and asks: "One copy of your Load Balancer just died. What happens to your users, and why?" You answer **before** you see the result. |
 | 3. **See** | The simulator runs it: 0% of requests succeed. |
-| 4. **Get checked** | "Partly right: you saw what users would face, but missed the real cause." |
-| 5. **Learn** | "One copy means one failure stops everything. Run at least two." |
+| 4. **Get checked** | "That is partly correct. You know what happens to users, but you missed the real cause." |
+| 5. **Learn** | "If you have only one copy and it fails, everything stops. Keep at least two copies." |
 | 6. **Fix and retry** | You say: "Add a second load balancer." The same attack runs again: **0% before, 100% now.** |
 
 There are two problems to practise: a **URL shortener** and a **Twitter app** with three times the traffic. Everything works by voice or by typing.

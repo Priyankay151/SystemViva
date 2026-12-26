@@ -31,8 +31,8 @@ def prism(monkeypatch):
 
 
 @pytest.mark.parametrize("effect, cause, verdict, words", [
-    (0.9, 0.8, "right", "You got it"), (0.9, 0.2, "partly", "missed the real cause"),
-    (0.1, 0.8, "partly", "found the cause"), (0.1, 0.2, "wrong", "Not quite")])
+    (0.9, 0.8, "right", "both right"), (0.9, 0.2, "partly", "missed the real cause"),
+    (0.1, 0.8, "partly", "found the cause"), (0.1, 0.2, "wrong", "not correct yet")])
 def test_our_code_turns_probabilities_into_feedback(prism, effect, cause, verdict, words):
     prism.effect, prism.cause = effect, cause
     said = client.post("/api/judge", json=BODY).json()

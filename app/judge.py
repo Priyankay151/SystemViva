@@ -35,10 +35,10 @@ QUESTIONS = {
     },
 }
 FEEDBACK = {  # (effect, cause)
-    (True, True): ("right", "You got it: the right outcome, for the right reason."),
-    (True, False): ("partly", "Partly right: you saw what users would face, but missed the real cause."),
-    (False, True): ("partly", "Partly right: you found the cause, but not what it means for users."),
-    (False, False): ("wrong", "Not quite. Compare your answer with what happened."),
+    (True, True): ("right", "That is correct. Your answer and your reason are both right."),
+    (True, False): ("partly", "That is partly correct. You know what happens to users, but you missed the real cause."),
+    (False, True): ("partly", "That is partly correct. You found the cause, but not what happens to users."),
+    (False, False): ("wrong", "That is not correct yet. Compare your answer with what really happened."),
 }
 
 

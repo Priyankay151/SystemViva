@@ -47,6 +47,52 @@ class ModelReply(BaseModel):
         ])
 
 
+_COPY_WORDS = {"second", "secondary", "backup", "standby", "spare", "extra", "copy", "replica"}
+
+
+def _without_copy_words(text: str) -> str:
+    return "_".join(w for w in slug(text).split("_") if w not in _COPY_WORDS and not w.isdigit())
+
+
+def merge_copies(result: Interpretation, graph: Graph) -> Interpretation:
+    """Turn "Load Balancer 2" into one more copy of Load Balancer: a copy is a replica, not a new part."""
+    removed = {slug(op.id) for op in result.ops if op.op == "remove_node"}
+    parts = {n.id: (n.type, n.label, n.replicas) for n in graph.nodes if n.id not in removed}
+    asked = {slug(op.id): op.replicas for op in result.ops if op.op == "set_replicas"}  # totals the model gave
+    same: dict[str, str] = {}  # id of a copy -> id of the part it is a copy of
+    extra: dict[str, int] = {}
+    kept: list[Op] = []
+    for op in result.ops:
+        node_id = slug(op.id)
+        if op.op == "add_node" and node_id not in parts:
+            names = {_without_copy_words(op.id), _without_copy_words(op.label)}
+            alike = [i for i, (kind, _, _) in parts.items() if kind == op.type]
+            match = next((i for i in alike if names & {_without_copy_words(i), _without_copy_words(parts[i][1])} - {""}), None)
+            marked = _without_copy_words(op.id) != node_id or _without_copy_words(op.label) != slug(op.label)
+            if marked and not match and len(alike) == 1:
+                match = alike[0]  # "a backup cache" when the only cache is called Redis
+            if marked and match:
+                same[node_id] = match
+                extra[match] = extra.get(match, 0) + max(op.replicas, 1)
+                continue
+            parts[node_id] = (op.type, op.label, op.replicas)
+        kept.append(op)
+    if not same:
+        return result
+    ops: list[Op] = []
+    for op in kept:
+        if op.op == "set_replicas" and slug(op.id) in same or op.op == "disconnect" and {slug(op.source), slug(op.target)} & {*same}:
+            continue
+        if op.op == "connect":
+            source, target = (same.get(slug(i), slug(i)) for i in (op.source, op.target))
+            if source == target:
+                continue
+            op = op.model_copy(update={"source": source, "target": target})
+        ops.append(op)
+    totals = [Op(op="set_replicas", id=i, replicas=max(parts[i][2], 1) + n) for i, n in extra.items() if asked.get(i, 0) <= parts[i][2]]  # a total that adds nothing is a mistake
+    return Interpretation(ops=ops + totals, reply=result.reply)
+
+
 class InterpreterError(Exception):
     pass
 
@@ -63,7 +109,7 @@ Rules:
 - Workers read from a queue, so connect the queue to the worker.
 - To put a new part between two connected parts, disconnect only those two, then connect through the new part. Every other connection stays.
 - "two app servers" or "2 replicas" means one part with replicas 2.
-- More copies of a part already in the diagram ("a second X", "three copies of X", "a backup X") means set_replicas with the new total. Never add_parts for them, and leave the connections alone.
+- More copies of a part already in the diagram ("a second X", "one more X", "एक और X", "three copies of X", "a backup X") means set_replicas with the new total. Never add_parts for them, and leave the connections alone.
 - An app that uses a cache and a database connects to both.
 - Speech recognition may mangle terms: "radius" can mean Redis, "cough ka" can mean Kafka.
 - Write every id and label in English, whatever language the candidate speaks.
@@ -161,6 +207,9 @@ def problem_with(result: Interpretation, graph: Graph) -> str:
     after, _ = apply_ops(graph, result.ops)
     if not after.nodes:
         return "The diagram is still empty. If the candidate named any parts, add and connect them."
+    if result.ops and after == graph:
+        return ("Those changes leave the diagram exactly as it was. If the candidate asked for one more copy of a "
+                "part, set_replicas needs the new total. If nothing should change, return empty lists.")
     joined = {i for e in after.edges for i in (e.source, e.target)}
     already_loose = {n.id for n in graph.nodes} - {i for e in graph.edges for i in (e.source, e.target)}
     loose = [n.id for n in after.nodes if n.id not in joined | already_loose]
@@ -175,13 +224,13 @@ def with_sarvam(text: str, graph: Graph, problem: str = "", language: str = "Eng
     """Ask once, check the answer, and ask once more if it looks incomplete."""
     messages = build_messages(text, graph, problem, language)
     content = ask_sarvam(messages)
-    first = parse_reply(content)
+    first = merge_copies(parse_reply(content), graph)
     problem = problem_with(first, graph)
     if not problem:
         return first
     try:
-        second = parse_reply(ask_sarvam([*messages, {"role": "assistant", "content": content},
-                                         {"role": "user", "content": problem}]))
+        second = merge_copies(parse_reply(ask_sarvam([*messages, {"role": "assistant", "content": content},
+                                                      {"role": "user", "content": problem}])), graph)
     except InterpreterError:
         return first  # incomplete is still more useful than an error
     return first if first.ops and not second.ops else second
