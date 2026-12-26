@@ -59,6 +59,7 @@ People read about system design but rarely practise explaining it. They memorise
 | Voice input with Saaras | `app/speech.py` | Works with the real API in Chrome. Firefox still to confirm |
 | Interviewer's voice with Bulbul | `app/speech.py` | One real call made, playback tested in Chrome and Firefox |
 | Two problems, easy to extend | `app/problems.py` | Tested |
+| Automatic attacks | `app/attacks.py` | Tested |
 | Web API and page | `app/main.py`, `static/` | Tested in a browser |
 
 ## 6. Architecture
@@ -76,7 +77,6 @@ Browser (mic, diagram, text) -> FastAPI -> Sarvam APIs. The simulator, attack pi
 
 | File | Purpose |
 |---|---|
-| `app/attacks.py` | Pick the next attack from the diagram |
 | `app/problems.py` | Rubric for each problem (brief and normal traffic are built) |
 | `app/lessons.py` | One short lesson per failure type |
 | `app/scoring.py` | Prism rubric scoring |
@@ -112,14 +112,14 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | `GET /api/problems` | none | list of problems | Built |
 | `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
 | `POST /api/speak` | `text`, `signature` | MP3 audio | Built |
-| `POST /api/next-attack` | `graph`, `problem`, `used` | `attack`, `question` | To do |
+| `POST /api/next-attack` | `graph`, `problem`, `used` | `attack` (with its question), `signature` | Built |
 | `POST /api/score` | `problem`, `transcript`, `results` | `scores`, `quotes` | To do |
 
 `/api/speak` must only speak text this server produced, so each reply comes with a signature that the browser sends back. Otherwise anyone could spend the credits on their own text.
 
 ## 9. Attacks and lessons
 
-**Picking an attack:** simulate killing one replica of each part, and 3x and 10x traffic. Choose the unused attack with the lowest success rate. If nothing drops below 99%, praise the design and use 50x.
+**Picking an attack:** simulate killing one replica of each part, and 3x and 10x traffic. Choose the unused attack with the lowest success rate. If nothing drops below 99%, praise the design and use 50x. A design that already fails at normal traffic is asked about that first.
 
 | Failure | Lesson |
 |---|---|

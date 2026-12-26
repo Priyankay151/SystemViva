@@ -4,7 +4,11 @@ let killed = new Set();
 let latest = 0;
 let problems = [];
 let problem = null;
-const saved = {}; // each problem keeps its own diagram while the page is open
+const saved = {}; // each problem keeps its own diagram and answers while the page is open
+let pending = null; // the attack waiting for an answer
+let faced = []; // attacks already answered: { id, question, answer }
+let busy = false;
+const DESIGN_HINT = $("text").placeholder;
 const MAX_SECONDS = 28; // Saaras accepts at most 30 seconds per request
 const SILENT = 0.002; // peak level below which a recording holds nothing worth sending
 let recorder = null;
@@ -28,9 +32,24 @@ function message(text, isError = false) {
 }
 
 // Only one thing at a time: recording, transcribing or updating the diagram.
-function setBusy(busy) {
+function setBusy(value) {
+  busy = value;
   $("send").disabled = $("clear").disabled = $("problem").disabled = busy;
   $("speak").disabled = busy || !voiceReady;
+  $("challenge").disabled = busy || Boolean(pending) || !graph.nodes.length;
+  // Trying things out would give away the answer.
+  $("traffic").disabled = $("reset").disabled = Boolean(pending);
+}
+
+// While an attack waits for an answer, the text box takes the answer instead of the design.
+function setPending(attack) {
+  pending = attack;
+  $("question").hidden = !attack;
+  $("question").textContent = attack?.question ?? "";
+  $("text-label").textContent = attack ? "Your answer" : "Your design";
+  $("text").placeholder = attack ? "What fails, and why?" : DESIGN_HINT;
+  $("send").textContent = attack ? "See what happens" : "Update diagram";
+  setBusy(busy);
 }
 
 function hush() {
@@ -67,6 +86,11 @@ function setLine(line) {
   lastLine = line;
   $("again").disabled = !line;
   $("voice-problem").textContent = "";
+}
+
+function interviewerSays(text, signature) {
+  setLine(text ? { text, signature } : null);
+  if (lastLine && !$("voice").hidden && $("voice-on").checked) speakLine();
 }
 
 function svg(tag, attributes, text) {
@@ -110,7 +134,7 @@ function draw(result) {
   }
   for (const n of graph.nodes) {
     const state = result.nodes[n.id], { x, y } = at[n.id];
-    const canKill = n.type !== "client";
+    const canKill = n.type !== "client" && !pending;
     const group = svg("g", { class: `node ${state.status}`, ...(canKill && {
       tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. Kill one replica` }) });
     group.append(svg("rect", { x: x - 75, y: y - 34, width: 150, height: 68, rx: 8 }));
@@ -148,6 +172,7 @@ async function attack() {
 $("say").addEventListener("submit", async (event) => {
   event.preventDefault();
   if ($("send").disabled) return;
+  if (pending) return reveal();
   setBusy(true);
   hush();
   message("Thinking…");
@@ -156,13 +181,50 @@ $("say").addEventListener("submit", async (event) => {
     graph = data.graph;
     killed = new Set([...killed].filter((id) => graph.nodes.some((n) => n.id === id)));
     message([data.reply, ...data.skipped].join(" "));
-    setLine(data.reply ? { text: data.reply, signature: data.signature } : null);
-    if (lastLine && !$("voice").hidden && $("voice-on").checked) speakLine(); // not awaited: the diagram comes first
+    interviewerSays(data.reply, data.signature); // not awaited: the diagram comes first
     $("text").value = "";
     await attack();
   } catch (error) { message(error.message, true); }
   setBusy(false);
 });
+
+// The server picks the attack and sends only the question.
+async function challenge() {
+  setBusy(true);
+  hush();
+  try {
+    const { attack: next, signature } = await post("/api/next-attack",
+      { graph, problem: problem?.id, used: faced.map((f) => f.id) });
+    if (next) {
+      killed.clear();
+      $("traffic").value = "1";
+      $("text").value = "";
+      setPending(next);
+      await attack(); // back to a healthy diagram, with no hint of what is coming
+      message("Answer first, then see what happens.");
+      interviewerSays(next.question, signature);
+    } else message("You've faced every attack I have for this design. Change it, or try your own attack.");
+  } catch (error) { message(error.message, true); }
+  setBusy(false);
+  if (pending) $("text").focus();
+}
+
+async function reveal() {
+  const { id, question, killed: down, traffic } = pending;
+  const answer = $("text").value.trim();
+  if (!answer) return;
+  hush();
+  faced.push({ id, question, answer });
+  killed = new Set(down);
+  $("traffic").value = String(traffic);
+  $("text").value = "";
+  setPending(null);
+  setBusy(true);
+  message(`You said: “${answer}” Here is what happened:`);
+  await attack();
+  setBusy(false);
+  $("score").scrollIntoView({ block: "nearest" });
+}
 
 // Tracks the loudest sound so far, so a dead or wrong microphone is easy to spot.
 function listenToLevel(stream) {
@@ -231,7 +293,7 @@ async function record() {
     const box = $("text");
     box.value = `${box.value.trim()} ${text}`.trim().slice(0, box.maxLength);
     box.focus();
-    message("Check the text, fix any mistakes, then press Update diagram.");
+    message(`Check the text, fix any mistakes, then press ${$("send").textContent}.`);
   } catch (error) {
     const blocked = { NotAllowedError: "Microphone access is blocked. Allow it in the browser, or type instead.",
       NotFoundError: "No microphone was found. You can type instead." };
@@ -254,10 +316,11 @@ $("voice-on").addEventListener("change", () => {
   localStorage.setItem("voice", $("voice-on").checked ? "on" : "off");
 });
 function choose(id) {
-  if (problem) saved[problem.id] = graph;
+  if (problem) saved[problem.id] = { graph, faced };
   problem = problems.find((p) => p.id === id);
-  graph = saved[id] ?? { nodes: [], edges: [] };
+  ({ graph, faced } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [] });
   killed.clear();
+  setPending(null);
   setLine(null);
   message("");
   $("brief").textContent = problem.brief;
@@ -274,11 +337,12 @@ function choose(id) {
   attack();
 }
 
+$("challenge").addEventListener("click", challenge);
 $("problem").addEventListener("change", () => choose($("problem").value));
 $("traffic").addEventListener("change", attack);
 $("reset").addEventListener("click", () => { killed.clear(); $("traffic").value = "1"; attack(); });
 $("clear").addEventListener("click", () => {
-  graph = { nodes: [], edges: [] }; killed.clear(); $("traffic").value = "1"; message(""); setLine(null); attack();
+  graph = { nodes: [], edges: [] }; faced = []; killed.clear(); setPending(null); $("traffic").value = "1"; message(""); setLine(null); attack();
 });
 fetch("/api/status").then((r) => r.json()).then(({ mode }) => {
   $("mode").textContent = mode === "sarvam" ? "Using Sarvam 105B" : "Offline mode: no Sarvam key found";

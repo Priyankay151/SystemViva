@@ -19,7 +19,8 @@
       <ul id="needs"></ul>
     </section>
     <form id="say">
-      <label for="text">Your design</label>
+      <p id="question" hidden></p>
+      <label for="text" id="text-label">Your design</label>
       <textarea id="text" rows="4" maxlength="1000" required placeholder="Clients hit a load balancer, then two app servers, a Redis cache and a database"></textarea>
       <button type="button" id="speak" disabled>Speak</button>
       <meter id="level" min="0" max="1" low="0.05" aria-label="Microphone level" hidden></meter>
@@ -27,6 +28,8 @@
       <p class="hint" id="voice-hint"></p>
     </form>
     <p id="reply" aria-live="polite"></p>
+    <p id="score"></p>
+    <ul id="events" aria-live="polite"></ul>
     <div id="voice" hidden>
       <label><input type="checkbox" id="voice-on" checked> Interviewer speaks</label>
       <button type="button" id="again" disabled>Hear it again</button>
@@ -34,13 +37,13 @@
     </div>
     <fieldset>
       <legend>Attack it</legend>
+      <button type="button" id="challenge" disabled>Attack my design</button>
+      <p class="hint">You'll be asked what happens before you see it. Or try your own attack:</p>
       <label for="traffic">Traffic</label>
       <select id="traffic"><option value="1">Normal (500 requests/s)</option><option value="3">3x</option><option value="10">10x</option><option value="50">50x</option></select>
       <p class="hint">Click a part in the diagram to kill one replica. Click again to restore it.</p>
       <button type="button" id="reset">Restore everything</button>
     </fieldset>
-    <p id="score"></p>
-    <ul id="events" aria-live="polite"></ul>
     <button type="button" id="clear">Start over</button>
   </aside>
 </main>

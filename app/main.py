@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .attacks import Attack, next_attack
 from .graph import Graph, apply_ops
 from .interpreter import InterpreterError, interpret, mode
 from .problems import DEFAULT, PROBLEMS, Problem, ProblemId
@@ -41,6 +42,17 @@ class AttackRequest(BaseModel):
     problem: ProblemId = DEFAULT
     traffic: float = Field(default=1, ge=1, le=100)
     killed: list[str] = Field(default_factory=list, max_length=30)
+
+
+class NextAttackRequest(BaseModel):
+    graph: Graph
+    problem: ProblemId = DEFAULT
+    used: list[str] = Field(default_factory=list, max_length=200)  # ids of attacks already faced
+
+
+class NextAttackResponse(BaseModel):
+    attack: Attack | None  # None when every attack that hurts has been faced
+    signature: str = ""  # lets the browser ask /api/speak to say the question
 
 
 @app.middleware("http")
@@ -102,6 +114,18 @@ def attack(request: AttackRequest) -> SimResult:
                         killed=request.killed)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+@app.post("/api/next-attack")
+def choose_attack(request: NextAttackRequest) -> NextAttackResponse:
+    """Sends the question but not the result, so the learner has to answer first."""
+    if not request.graph.nodes:
+        raise HTTPException(422, "Describe your design first, then I'll attack it.")
+    try:
+        attack = next_attack(request.graph, PROBLEMS[request.problem].normal_rps, request.used)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    return NextAttackResponse(attack=attack, signature=sign(attack.question) if attack else "")
 
 
 @app.get("/")

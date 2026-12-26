@@ -12,6 +12,8 @@ After each reply, the browser asks `POST /api/speak` to say it aloud. `app/speec
 
 The browser holds the diagram. The server keeps only the audio of recent interviewer lines, in memory, so repeats are free.
 
+**Automatic attacks.** `POST /api/next-attack` runs every attack through the simulator and picks the one that hurts most (`app/attacks.py`). It returns only the question. The browser shows the result after the learner answers. Answers stay in the browser.
+
 ## Simulator assumptions
 - Normal traffic depends on the problem: 500 requests/s for the URL shortener, 1,500 for the Twitter app. One app server or database replica handles 1,000.
 - A healthy cache answers 80% of reads.
