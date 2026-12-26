@@ -25,7 +25,7 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 - [ ] Prism scorecard with checked quotes
 - [x] Usage limits
 - [x] First walkthrough video ([docs/demo/walkthrough.mp4](demo/walkthrough.mp4))
-- [ ] Live link (`render.yaml` is ready)
+- [x] Live link: https://systemviva.onrender.com
 - [x] Language menu: English and ten Indian languages, still to be checked by native speakers
 - Done when: a stranger can use the live link without help
 

@@ -2,6 +2,8 @@
 
 **Explain it. Defend it. Learn it.**
 
+**[Try it live](https://systemviva.onrender.com)** in Chrome. After a quiet spell, the first load can take about a minute.
+
 **[Watch the first walkthrough](docs/demo/walkthrough.mp4)** (1 minute, with sound). It shows the app as it is today; the full demo comes later.
 
 *"Your cache just died. What happens to your users, and why?"*
@@ -119,7 +121,6 @@ Run the tests, which use no credits: `pytest`
 
 ## Next
 
-- [ ] A public live link (`render.yaml` is ready for Render)
 - [ ] Scorecard with quotes from the learner's own answers
 - [ ] Native speakers checking each language
 - [ ] The full demo video, and tests with real learners
