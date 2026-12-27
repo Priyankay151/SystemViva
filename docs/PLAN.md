@@ -22,7 +22,7 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 - Done when: one problem can be finished from start to end
 
 **Dec 28: score, languages, launch**
-- [ ] Prism scorecard with checked quotes
+- [x] Prism scorecard with checked quotes
 - [x] Usage limits
 - [x] First walkthrough video ([docs/demo/walkthrough.mp4](demo/walkthrough.mp4))
 - [x] Live link: https://systemviva.onrender.com

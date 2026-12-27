@@ -9,6 +9,7 @@ MAX_TURNS = 25  # designs, fixes and checked answers
 MAX_AUDIO_SECONDS = 5 * 60
 MAX_SPOKEN_CHARS = 5_000
 MAX_TRANSLATED_CHARS = 10_000
+MAX_SCORECARDS = 10
 MAX_SESSIONS = 10_000  # oldest are forgotten first; the daily cap still holds
 DEFAULT_DAILY_CREDITS = 100
 
@@ -18,6 +19,7 @@ PER_SPOKEN_CHAR = 2 / 1000
 PER_TRANSLATED_CHAR = 2 / 1000
 PER_DESIGN = 0.1
 PER_CHECK = 0.01
+PER_SCORECARD = 0.1
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SESSION_USED_UP = "You've used this session's share of AI help."
@@ -34,6 +36,7 @@ class Session:
     audio: float = 0
     chars: int = 0
     translated: int = 0
+    scorecards: int = 0
 
 
 def daily_cap() -> float:
@@ -55,7 +58,7 @@ class Limits:
         self.sessions: OrderedDict[str, Session] = OrderedDict()
 
     def spend(self, session_id: str, turns: int = 0, audio: float = 0, chars: int = 0, translated: int = 0,
-              credits: float = 0) -> None:
+              scorecards: int = 0, credits: float = 0) -> None:
         """Count something before it is paid for. Raises LimitReached, and counts nothing, if it would go over."""
         cost = credits + audio * PER_AUDIO_SECOND + chars * PER_SPOKEN_CHAR + translated * PER_TRANSLATED_CHAR
         with self._lock:
@@ -71,12 +74,15 @@ class Limits:
                 raise LimitReached("The interviewer has used up its voice for this session. You can keep reading.")
             if translated and session.translated + translated > MAX_TRANSLATED_CHARS:
                 raise LimitReached("This session's translations are used up. You can keep going in English.")
+            if scorecards and session.scorecards + scorecards > MAX_SCORECARDS:
+                raise LimitReached("You've used all the scorecards for this session.")
             if self.spent + cost > daily_cap():
                 raise LimitReached(DAY_USED_UP)
             session.turns += turns
             session.audio += audio
             session.chars += chars
             session.translated += translated
+            session.scorecards += scorecards
             self.spent += cost
             self.sessions[session_id] = session
             self.sessions.move_to_end(session_id)

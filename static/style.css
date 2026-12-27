@@ -23,3 +23,8 @@ fieldset{margin:16px 0;padding:12px 16px;border:1px solid var(--line);border-rad
 .ok rect{stroke:var(--ok)}.hot rect{stroke:var(--hot)}.overloaded rect{stroke:var(--bad);stroke-width:4}.down rect{stroke:var(--bad);stroke-dasharray:6 4}
 .hot .small{fill:var(--hot)}.overloaded .small,.down .small{fill:var(--bad)}
 @media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:16px}.board{position:relative;top:0;height:auto;min-height:320px}}
+#finish{width:100%;color:var(--accent);border-color:var(--accent);font-weight:600}
+#card{margin:0 24px 24px;padding:24px;scroll-margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:8px}#card h2{margin:0;font-size:22px}#card h3{margin:24px 0 4px;font-size:16px}
+#skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;margin:16px 0 0;padding:0;list-style:none}#skills p{margin:4px 0}.skill-head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+.points{display:flex;gap:4px;margin:6px 0}.points i{flex:1;height:8px;border:1px solid var(--dim);border-radius:4px}.points i.on{background:var(--accent);border-color:var(--accent)}
+#skills blockquote{margin:8px 0 0;padding-left:12px;border-left:3px solid var(--line);color:var(--dim);overflow-wrap:anywhere}#tip{margin:0;font-size:18px}#rounds{margin:0;padding-left:20px}#rounds li{margin:8px 0}.outcome{display:block;font-weight:600}.outcome.held{color:var(--ok)}

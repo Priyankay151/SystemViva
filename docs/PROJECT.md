@@ -125,7 +125,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | `POST /api/translate` | `text`, `signature`, `language` | `text`, `signature` | Built |
 | `POST /api/speak` | `text`, `signature`, `language` | MP3 audio | Built |
 | `POST /api/next-attack` | `graph`, `problem`, `used` | `attack` (with its question), `signature` | Built |
-| `POST /api/score` | `problem`, `transcript`, `results` | `scores`, `quotes` | To do |
+| `POST /api/score` | `problem`, `graph`, `said`, `rounds` | `skills` (score, level, quote), `tip`, `signature` | Built |
 
 `/api/speak` must only speak text this server produced, so each reply comes with a signature that the browser sends back. Otherwise anyone could spend the credits on their own text.
 
@@ -149,14 +149,15 @@ The simulator treats replicas as extra capacity for everything, including writes
 
 Five scores from 0 to 4: requirements, structure, scaling, failure handling, explanation.
 
-- Prism scores the answers against a written rubric for each problem.
+- Prism scores the answers against one written rubric (`app/scorecard.py`), using each problem's list of needs.
+- Scaling and failure handling say "Not tested yet" until an attack of that kind is faced, and stay at 2 or below while one still breaks the design.
 - The simulator supplies the facts: success rate before and after each fix.
-- Quotes must be exact matches from the transcript. Check this in code.
+- Prism picks a quote by its number, so a quote is always the learner's exact words. Our code ignores unknown numbers.
 - Call it practice feedback, not a hiring prediction.
 
 ## 11. Limits, safety and privacy
 
-- Per session: 25 turns (designs, fixes and checked answers), 5 minutes of audio, 5,000 spoken and 10,000 translated characters, counted with a random cookie. Per day: a total credit cap set in `.env` as `DAILY_CREDITS`, 100 by default. Counts live in memory, so a server restart resets them.
+- Per session: 25 turns (designs, fixes and checked answers), 5 minutes of audio, 5,000 spoken and 10,000 translated characters and 10 scorecards, counted with a random cookie. Per day: a total credit cap set in `.env` as `DAILY_CREDITS`, 100 by default. Counts live in memory, so a server restart resets them.
 - At a limit, show a clear message and keep typed offline mode working.
 - Reject audio over 5 MB before sending it to Sarvam.
 - Do not store audio. Do not log transcripts. Tell users that audio and text go to Sarvam.

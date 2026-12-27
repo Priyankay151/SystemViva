@@ -1,5 +1,6 @@
 import secrets
 from pathlib import Path
+from typing import Annotated
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -8,13 +9,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
 from .interpreter import InterpreterError, interpret, mode, offline
 from .languages import NAMES, Language, TranslationError, is_translated, translate
 from .judge import JudgeError, Verdict, judge
 from .lessons import lesson_for
-from .limits import PER_CHECK, PER_DESIGN, LimitReached, limits
+from .limits import PER_CHECK, PER_DESIGN, PER_SCORECARD, LimitReached, limits
 from .problems import DEFAULT, LINES, PROBLEMS, Problem, ProblemId
 from .simulate import SimResult, simulate
 from .speech import (MAX_AUDIO_BYTES, MAX_SECONDS, MAX_SPOKEN, SpeechError, check_line, check_recording,
@@ -68,6 +70,17 @@ class AttackRequest(BaseModel):
 
 class JudgeRequest(AttackRequest):
     answer: str = Field(min_length=1, max_length=1000)
+
+
+class ScoreRequest(BaseModel):
+    problem: ProblemId = DEFAULT
+    graph: Graph
+    said: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=10)
+    rounds: list[scorecard.Round] = Field(min_length=1, max_length=10)
+
+
+class ScoreResponse(scorecard.Scorecard):
+    signature: str  # lets the browser ask /api/speak to say the tip
 
 
 class AttackResponse(SimResult):
@@ -187,7 +200,7 @@ def speak_reply(request: SpeakRequest, http: Request) -> Response:
 def translate_line(request: TranslateRequest, http: Request) -> TranslateResponse:
     """Translates only lines this server wrote, for the same reason /api/speak checks signatures."""
     try:
-        if request.text not in LINES:
+        if request.text not in LINES and request.text not in scorecard.LINES:
             check_line(request.text, request.signature)
         if mode() == "sarvam" and not is_translated(request.text, request.language):
             limits.spend(http.state.session, translated=len(request.text))
@@ -216,6 +229,20 @@ def judge_answer(request: JudgeRequest, http: Request) -> JudgeResponse:
     except JudgeError as error:
         raise HTTPException(error.status, str(error)) from error
     return JudgeResponse(**verdict.model_dump(), signature=sign(verdict.feedback))
+
+
+@app.post("/api/score")
+def score_session(request: ScoreRequest, http: Request) -> ScoreResponse:
+    """Every success rate is worked out again here, so the facts never come from the browser."""
+    if mode() == "sarvam":
+        limits.spend(http.state.session, scorecards=1, credits=PER_SCORECARD)
+    try:
+        card = scorecard.score(PROBLEMS[request.problem], request.graph, request.said, request.rounds)
+    except JudgeError as error:
+        raise HTTPException(error.status, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    return ScoreResponse(**card.model_dump(), signature=sign(card.tip))
 
 
 @app.post("/api/attack")

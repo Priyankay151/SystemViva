@@ -48,9 +48,19 @@
       <p class="hint">This is a simplified model: extra copies add capacity for everything, even database writes.</p>
       <button type="button" id="reset">Restore everything</button>
     </fieldset>
+    <button type="button" id="finish" disabled>See my scorecard</button>
     <button type="button" id="clear">Start over</button>
   </aside>
 </main>
+<section id="card" aria-labelledby="card-title" tabindex="-1" hidden>
+  <h2 id="card-title">Your scorecard</h2>
+  <p class="hint">Practice feedback on this session. It doesn't predict an interview result.</p>
+  <p id="card-status" role="status"></p>
+  <ul id="skills"></ul>
+  <div id="next" hidden><h3>Practise next</h3><p id="tip"></p></div>
+  <h3>Attacks you faced</h3>
+  <ol id="rounds"></ol>
+</section>
 <script src="/static/app.js"></script>
 </body>
 </html>

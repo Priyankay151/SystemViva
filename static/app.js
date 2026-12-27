@@ -7,7 +7,8 @@ let problem = null;
 const saved = {}; // each problem keeps its own diagram and answers while the page is open
 let pending = null; // the attack waiting for an answer
 let fixing = null; // the attack the learner's next change has to survive
-let faced = []; // attacks already answered: { id, question, traffic, killed, answer, before, verdict, fixes: [{ said, after }] }
+let faced = []; // attacks already answered: { id, question, traffic, killed, graph, answer, before, verdict, fixes: [{ said, graph, after }] }
+let said = []; // designs described outside an attack
 let busy = false;
 let checking = 0; // goes up whenever an answer check is out of date
 const STEPS = { // what the text box is for: label, hint, button
@@ -16,6 +17,7 @@ const STEPS = { // what the text box is for: label, hint, button
   fix: ["Your fix", "What would you change so this no longer fails?", "Fix and retry"],
 };
 const FIX_IT = "Now fix it. Change your design, and it will face the same attack again.";
+const HOLDS = 0.99; // the same share of requests as in attacks.py
 const MAX_SECONDS = 28; // Saaras accepts at most 30 seconds per request
 const SILENT = 0.002; // peak level below which a recording holds nothing worth sending
 let recorder = null;
@@ -46,6 +48,7 @@ function setBusy(value) {
   $("send").disabled = $("clear").disabled = $("problem").disabled = busy;
   $("speak").disabled = busy || !voiceReady;
   $("challenge").disabled = busy || Boolean(pending) || !graph.nodes.length;
+  $("finish").disabled = busy || Boolean(pending) || !faced.length;
   // Trying things out would give away the answer.
   $("traffic").disabled = $("reset").disabled = Boolean(pending);
 }
@@ -90,7 +93,7 @@ function showPlain(element, text) {
   element.textContent = text;
 }
 
-let questionLine = null, lessonLine = null; // what the interviewer will say, once translated
+let questionLine = null, lessonLine = null, tipLine = null; // what the interviewer will say, once translated
 
 function setStep(step, attack = null) {
   pending = step === "answer" ? attack : null;
@@ -135,6 +138,7 @@ function clearFeedback() {
   checking++; // drops a verdict that is still on its way
   showVerdict("");
   compare(null);
+  $("card").hidden = true;
 }
 
 function compare(entry, result) {
@@ -277,17 +281,18 @@ $("say").addEventListener("submit", async (event) => {
   hush();
   message("Thinking…");
   clearFeedback();
-  const said = $("text").value.trim(), entry = fixing;
+  const words = $("text").value.trim(), entry = fixing;
   try {
-    const data = await post("/api/say", { text: said, graph, problem: problem?.id, language: language() });
+    const data = await post("/api/say", { text: words, graph, problem: problem?.id, language: language() });
     graph = data.graph;
+    if (!entry) said.push(words);
     apply(entry ?? { traffic: $("traffic").value, killed: [...killed] });
     message([data.notice, data.reply, ...data.skipped].filter(Boolean).join(" "));
     interviewerSays(data.reply, data.signature); // not awaited: the diagram comes first
     $("text").value = "";
     const result = await attack();
     if (entry && result) {
-      entry.fixes.push({ said, after: result.success_rate });
+      entry.fixes.push({ said: words, graph, after: result.success_rate });
       compare(entry, result);
       if (result.held) setStep("design");
     }
@@ -333,7 +338,7 @@ async function reveal() {
   message(`You said: “${answer}” Here is what happened:`);
   const result = await attack();
   if (result) {
-    const entry = { ...asked, answer, before: result.success_rate, fixes: [] };
+    const entry = { ...asked, graph, answer, before: result.success_rate, fixes: [] };
     faced.push(entry);
     checkAnswer(entry); // not awaited
     $("text").value = "";
@@ -343,6 +348,68 @@ async function reveal() {
   } else setStep("answer", asked); // keep the answer so it can be sent again
   setBusy(false);
   $(result?.lesson ? "lesson" : "score").scrollIntoView({ block: "nearest" });
+}
+
+function element(tag, className, text = "") {
+  const made = document.createElement(tag);
+  made.className = className;
+  made.textContent = text;
+  return made;
+}
+
+function skillItem({ name, score, level, quote }) {
+  const item = document.createElement("li"), head = element("p", "skill-head"), meaning = document.createElement("p");
+  head.append(element("span", "", name), element("span", "", score === null ? "" : `${score} of 4`));
+  item.append(head);
+  if (score !== null) {
+    const bar = element("div", "points");
+    bar.setAttribute("aria-hidden", "true"); // the number is already in the heading
+    for (let i = 0; i < 4; i++) bar.append(element("i", i < score ? "on" : ""));
+    item.append(bar);
+  }
+  show(meaning, level);
+  item.append(meaning);
+  if (quote) item.append(element("blockquote", "", `You said: “${quote}”`));
+  return item;
+}
+
+function roundItem({ question, signature, before, fixes }) {
+  const item = document.createElement("li"), asked = document.createElement("span");
+  const after = fixes.length ? fixes[fixes.length - 1].after : before, held = after >= HOLDS;
+  show(asked, question, signature);
+  item.append(asked, element("span", held ? "outcome held" : "outcome",
+    !fixes.length ? `${percent(before)} of requests succeeded. ${held ? "Your design held." : "Not fixed yet."}`
+      : `${percent(before)} before, ${percent(after)} after your fix. ${held ? "Fixed." : "Not fixed yet."}`));
+  return item;
+}
+
+// The attacks are always listed. Only the scores need Prism.
+async function finish() {
+  setBusy(true);
+  hush();
+  $("rounds").replaceChildren(...faced.map(roundItem));
+  $("skills").replaceChildren();
+  $("next").hidden = true;
+  $("card").hidden = false;
+  $("card-status").textContent = online ? "Reading your answers…" : "Scores need a Sarvam key. Here is what happened to your design.";
+  $("card").focus({ preventScroll: true });
+  $("card").scrollIntoView({ block: "start" });
+  if (online) {
+    try {
+      const rounds = faced.slice(-10).map(({ traffic, killed: down, graph: attacked, answer, fixes }) => ({
+        traffic, killed: down, graph: attacked, answer, fixes: fixes.slice(-3).map((f) => ({ said: f.said, graph: f.graph })) }));
+      const { skills, tip, signature } = await post("/api/score", { problem: problem?.id, graph, said: said.slice(-10), rounds });
+      $("card-status").textContent = "";
+      $("skills").replaceChildren(...skills.map(skillItem));
+      tipLine = show($("tip"), tip, signature);
+      $("next").hidden = false;
+      setLine(null);
+      sayWhenReady(tipLine, () => tipLine);
+    } catch (error) {
+      $("card-status").textContent = `The scores didn't work. ${error.message} Here is what happened to your design.`;
+    }
+  }
+  setBusy(false);
 }
 
 // Tracks the loudest sound so far, so a dead or wrong microphone is easy to spot.
@@ -436,9 +503,9 @@ $("voice-on").addEventListener("change", () => {
   localStorage.setItem("voice", $("voice-on").checked ? "on" : "off");
 });
 function choose(id) {
-  if (problem) saved[problem.id] = { graph, faced };
+  if (problem) saved[problem.id] = { graph, faced, said };
   problem = problems.find((p) => p.id === id);
-  ({ graph, faced } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [] });
+  ({ graph, faced, said } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [], said: [] });
   setStep("design");
   clearFeedback();
   setLine(null);
@@ -458,11 +525,12 @@ function choose(id) {
 }
 
 $("challenge").addEventListener("click", challenge);
+$("finish").addEventListener("click", finish);
 $("problem").addEventListener("change", () => choose($("problem").value));
 $("traffic").addEventListener("change", attack);
 $("reset").addEventListener("click", () => { apply({ traffic: 1, killed: [] }); attack(); });
 $("clear").addEventListener("click", () => {
-  graph = { nodes: [], edges: [] }; faced = []; apply({ traffic: 1, killed: [] }); setStep("design"); clearFeedback(); message(""); setLine(null); attack();
+  graph = { nodes: [], edges: [] }; faced = []; said = []; apply({ traffic: 1, killed: [] }); setStep("design"); clearFeedback(); message(""); setLine(null); attack();
 });
 $("language").addEventListener("change", () => {
   hush();
@@ -476,6 +544,7 @@ function redraw() {
     const line = show(element, ...element.line);
     if (element === $("question")) questionLine = line;
     if (element === $("lesson")) lessonLine = line;
+    if (element === $("tip")) tipLine = line;
   }
 }
 

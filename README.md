@@ -24,6 +24,7 @@ Most people prepare for system design interviews by reading. Then someone asks w
 | 4. **Get checked** | "That is partly correct. You know what happens to users, but you missed the real cause." |
 | 5. **Learn** | "If you have only one copy and it fails, everything stops. Keep at least two copies." |
 | 6. **Fix and retry** | You say: "Add a second load balancer." The same attack runs again: **0% before, 100% now.** |
+| 7. **Review** | A scorecard rates five skills from 0 to 4, quotes your own words, and says what to practise next. |
 
 There are two problems to practise: a **URL shortener** and a **Twitter app** with three times the traffic. Everything works by voice or by typing.
 
@@ -39,7 +40,7 @@ Choose English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Pun
 |---|---|---|
 | **Saaras v4** | Listen | Transcribes the learner, with 35 technical terms as `keyterms` so "Redis" and "Kafka" survive. The learner can edit the text before it counts. |
 | **Sarvam 105B** | Understand | Turns natural speech, including Hindi mixed with English, into structured diagram changes, and asks a follow-up question. |
-| **Prism** | Judge | Answers two yes/no questions about each answer: right outcome? right cause? It returns probabilities, so there is no generated text to trust or parse. |
+| **Prism** | Judge | Answers two yes/no questions about each answer: right outcome? right cause? Then it scores five skills and picks the sentence that shows each one best. It returns probabilities, so there is no generated text to trust or parse. |
 | **Sarvam Translate** | Localise | Puts the problem, questions, feedback and lessons into the learner's language, with the English underneath. |
 | **Bulbul v4 Flash** | Speak | Reads the questions and lessons aloud, with voices made for eight of the ten Indian languages. Repeated lines are cached, so they are paid for once. |
 
@@ -69,6 +70,7 @@ flowchart LR
 - **The simulator decides what fails.** It is plain Python: repeatable, tested and free to run.
 - **Lessons are written by us**, not generated.
 - **Prism gets the simulator's facts from the server**, never from the browser.
+- **Scorecard quotes are always real.** Prism returns the number of a sentence, never text, so it can't invent a quote.
 
 ## What we measured
 
@@ -121,7 +123,6 @@ Run the tests, which use no credits: `pytest`
 
 ## Next
 
-- [ ] Scorecard with quotes from the learner's own answers
 - [ ] Native speakers checking each language
 - [ ] The full demo video, and tests with real learners
 
