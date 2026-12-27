@@ -4,7 +4,9 @@
 
 **[Try it live](https://systemviva.onrender.com)** in Chrome. After a quiet spell, the first load can take about a minute.
 
-**[Watch the first walkthrough](docs/demo/walkthrough.mp4)** (1 minute, with sound). It shows the app as it is today; the full demo comes later.
+**Watch it work** (about 1 minute each, with sound):
+- **[The learning loop](docs/demo/learning-loop.mp4)**: two attacks, two fixes and a scorecard
+- **[Your own language](docs/demo/languages.mp4)**: a spoken design and a full round in Hindi, then a question in Tamil. The learner's voice is computer-made.
 
 *"Your cache just died. What happens to your users, and why?"*
 

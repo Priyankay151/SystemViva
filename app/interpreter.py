@@ -93,6 +93,34 @@ def merge_copies(result: Interpretation, graph: Graph) -> Interpretation:
     return Interpretation(ops=ops + totals, reply=result.reply)
 
 
+_PRODUCTS = re.compile(r"nginx|haproxy|redis|memcached|kafka|rabbitmq|sqs|s3|postgres(?:ql)?|mysql|mongo(?:db)?|cassandra|dynamodb",
+                       re.IGNORECASE)
+_PLAIN = {"load_balancer": "Load Balancer", "cache": "Cache", "queue": "Queue", "database": "Database", "storage": "Storage"}
+
+
+def plain_names(result: Interpretation, text: str, graph: Graph) -> Interpretation:
+    """If the learner said "load balancer" and the model wrote "Nginx", use the learner's word."""
+    said, taken = text.lower(), {n.id for n in graph.nodes} | {slug(op.id) for op in result.ops if op.op == "add_node"}
+    ids, words = {}, {}  # model's id -> plain id, product -> plain name
+    for op in result.ops:
+        plain, product = _PLAIN.get(op.type or ""), _PRODUCTS.search(f"{op.id} {op.label}")
+        if (op.op == "add_node" and plain and product and product[0].lower() not in said
+                and plain.lower() in said and slug(plain) not in taken):
+            ids[slug(op.id)], words[product[0].lower()] = plain, plain.lower()
+            taken.add(slug(plain))
+    if not ids:
+        return result
+
+    def rename(op: Op) -> Op:
+        changed = {f: slug(ids[slug(getattr(op, f))]) for f in ("id", "source", "target") if slug(getattr(op, f)) in ids}
+        if op.op == "add_node" and slug(op.id) in ids:
+            changed["label"] = ids[slug(op.id)]
+        return op.model_copy(update=changed)
+
+    reply = _PRODUCTS.sub(lambda m: words.get(m[0].lower(), m[0]), result.reply)
+    return Interpretation(ops=[rename(op) for op in result.ops], reply=reply[:1].upper() + reply[1:])
+
+
 class InterpreterError(Exception):
     pass
 
@@ -102,6 +130,7 @@ Convert ONLY what the candidate said into changes to the architecture diagram, a
 
 Rules:
 - Never add parts the candidate did not mention. If nothing should change, return empty lists.
+- Use a product name such as Nginx or MySQL only if the candidate said it. If they said "load balancer" or "database", the label is Load Balancer or Database.
 - Ids are lowercase_with_underscores. Reuse ids that are already in the diagram.
 - Connections point in the direction requests travel.
 - Types: a CDN is always cdn, never cache. Nginx is load_balancer. Redis and Memcached are cache. Kafka and RabbitMQ are queue. S3 and anything that keeps files, images or videos are storage. Postgres, MySQL, MongoDB and Cassandra are database. Users, apps on phones and browsers are client.
@@ -224,13 +253,17 @@ def with_sarvam(text: str, graph: Graph, problem: str = "", language: str = "Eng
     """Ask once, check the answer, and ask once more if it looks incomplete."""
     messages = build_messages(text, graph, problem, language)
     content = ask_sarvam(messages)
-    first = merge_copies(parse_reply(content), graph)
+
+    def checked(answer: str) -> Interpretation:
+        return merge_copies(plain_names(parse_reply(answer), text, graph), graph)
+
+    first = checked(content)
     problem = problem_with(first, graph)
     if not problem:
         return first
     try:
-        second = merge_copies(parse_reply(ask_sarvam([*messages, {"role": "assistant", "content": content},
-                                                      {"role": "user", "content": problem}])), graph)
+        second = checked(ask_sarvam([*messages, {"role": "assistant", "content": content},
+                                     {"role": "user", "content": problem}]))
     except InterpreterError:
         return first  # incomplete is still more useful than an error
     return first if first.ops and not second.ops else second
