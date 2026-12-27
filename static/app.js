@@ -47,6 +47,8 @@ function setBusy(value) {
   busy = value;
   $("send").disabled = $("clear").disabled = $("problem").disabled = busy;
   $("speak").disabled = busy || !voiceReady;
+  $("photo").disabled = busy;
+  $("photo-box").hidden = !online || Boolean(pending); // answers have to be the learner's own words
   $("challenge").disabled = busy || Boolean(pending) || !graph.nodes.length;
   $("finish").disabled = busy || Boolean(pending) || !faced.length;
   // Trying things out would give away the answer.
@@ -493,6 +495,39 @@ async function record() {
   }
 }
 
+// Draws the photo again as a smaller JPEG. That also drops hidden details, such as where it was taken.
+async function cleanPhoto(file) {
+  const image = await createImageBitmap(file).catch(() => { throw new Error("This file isn't a photo I can read. Try a JPEG or PNG."); });
+  const scale = Math.min(1, 2000 / Math.max(image.width, image.height)), canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "white"; // or see-through images would turn black
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("The photo couldn't be opened.")), "image/jpeg", 0.85));
+}
+
+async function readPhoto(file) {
+  hush();
+  setBusy(true);
+  message("Reading your notes…");
+  try {
+    const { text } = await post(`/api/read-notes?language=${language()}`, await cleanPhoto(file), "image/jpeg");
+    const box = $("text");
+    box.value = `${box.value.trim()}\n${text}`.trim().slice(0, box.maxLength);
+    box.focus();
+    message(`Check the text. Drawn arrows are missed, so add how the parts connect if needed, then press ${$("send").textContent}.`);
+  } catch (error) { message(error.message, true); }
+  setBusy(false);
+}
+
+$("photo").addEventListener("click", () => $("photo-file").click());
+$("photo-file").addEventListener("change", () => {
+  const [file] = $("photo-file").files;
+  $("photo-file").value = ""; // so the same photo can be chosen again
+  if (file && !busy) readPhoto(file);
+});
 $("speak").addEventListener("click", () => {
   if (recorder?.state === "recording") recorder.stop();
   else if (!recorder) record();
@@ -557,7 +592,7 @@ fetch("/api/status").then((r) => r.json()).then(({ mode, languages }) => {
   redraw();
   const canRecord = Boolean(navigator.mediaDevices && window.MediaRecorder);
   voiceReady = mode === "sarvam" && canRecord;
-  $("speak").disabled = !voiceReady;
+  setBusy(busy);
   $("voice").hidden = mode !== "sarvam";
   $("voice-on").checked = localStorage.getItem("voice") !== "off";
   $("voice-hint").textContent = mode !== "sarvam" ? "Voice needs a Sarvam key. Typing works without one."

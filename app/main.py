@@ -16,7 +16,8 @@ from .interpreter import InterpreterError, interpret, mode, offline
 from .languages import NAMES, Language, TranslationError, is_translated, translate
 from .judge import JudgeError, Verdict, judge
 from .lessons import lesson_for
-from .limits import PER_CHECK, PER_DESIGN, PER_SCORECARD, LimitReached, limits
+from .limits import PER_CHECK, PER_DESIGN, PER_PHOTO, PER_SCORECARD, LimitReached, limits
+from .notes import MAX_PHOTO_BYTES, NotesError, check_photo, read_notes
 from .problems import DEFAULT, LINES, PROBLEMS, Problem, ProblemId
 from .simulate import SimResult, simulate
 from .speech import (MAX_AUDIO_BYTES, MAX_SECONDS, MAX_SPOKEN, SpeechError, check_line, check_recording,
@@ -166,19 +167,35 @@ def say(request: SayRequest, http: Request) -> SayResponse:
     return SayResponse(graph=graph, reply=reply, signature=sign(reply), notice=notice, skipped=skipped)
 
 
+async def read_body(request: Request, most: int) -> bytes:
+    """The raw file, so no form-parsing dependency is needed. Stops just past the limit; the checks then refuse it."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > most:
+            break
+    return bytes(body)
+
+
+@app.post("/api/read-notes")
+async def read_photo(request: Request, language: Language = "en-IN") -> dict:
+    photo = await read_body(request, MAX_PHOTO_BYTES)
+    try:
+        check_photo(photo)
+        limits.spend(request.state.session, photos=1, credits=PER_PHOTO)
+        return {"text": await run_in_threadpool(read_notes, photo, language)}
+    except NotesError as error:
+        raise HTTPException(error.status, str(error)) from error
+
+
 @app.post("/api/transcribe")
 async def transcribe_audio(request: Request, language: Language = "en-IN") -> dict:
-    """The body is the raw recording, so no form-parsing dependency is needed."""
-    audio = bytearray()
-    async for chunk in request.stream():
-        audio += chunk
-        if len(audio) > MAX_AUDIO_BYTES:  # stop reading; transcribe() rejects it before Sarvam is called
-            break
+    audio = await read_body(request, MAX_AUDIO_BYTES)
     kind, session = request.headers.get("content-type", ""), request.state.session
     try:
-        check_recording(bytes(audio), kind)
+        check_recording(audio, kind)
         limits.spend(session, audio=MAX_SECONDS)
-        text, seconds = await run_in_threadpool(transcribe, bytes(audio), kind, language)
+        text, seconds = await run_in_threadpool(transcribe, audio, kind, language)
         limits.give_back_audio(session, MAX_SECONDS - seconds)
     except SpeechError as error:
         raise HTTPException(error.status, str(error)) from error

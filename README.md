@@ -36,11 +36,12 @@ Choose English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Pun
 
 ![A real round in Hindi, with the English underneath each line](docs/images/hindi.png)
 
-## Five Sarvam products, one job each
+## Six Sarvam products, one job each
 
 | Product | Job | How we use it |
 |---|---|---|
 | **Saaras v4** | Listen | Transcribes the learner, with 35 technical terms as `keyterms` so "Redis" and "Kafka" survive. The learner can edit the text before it counts. |
+| **Document AI** | Read | Turns a photo of handwritten notes into text, which the learner checks before it is used. It reads words, not drawn arrows. |
 | **Sarvam 105B** | Understand | Turns natural speech, including Hindi mixed with English, into structured diagram changes, and asks a follow-up question. |
 | **Prism** | Judge | Answers two yes/no questions about each answer: right outcome? right cause? Then it scores five skills and picks the sentence that shows each one best. It returns probabilities, so there is no generated text to trust or parse. |
 | **Sarvam Translate** | Localise | Puts the problem, questions, feedback and lessons into the learner's language, with the English underneath. |
@@ -111,6 +112,7 @@ Run the tests, which use no credits: `pytest`
 
 - The API key stays on the server. Audio and text go to Sarvam, and the page says so.
 - We don't store or log audio, and transcripts are not saved. There are no accounts and no database.
+- We don't store photos either, but Sarvam Document AI keeps them for up to 8 days, and the page says so next to the button. Location and other hidden photo details are removed before a photo leaves the browser.
 - The server only speaks lines it wrote itself, so nobody can spend the credits on their own text.
 - Silent and oversized recordings are refused before they cost anything.
 - Each session gets 25 AI turns and 5 minutes of voice, and the whole app has a daily credit cap (`DAILY_CREDITS` in `.env`). After that, typing still works in basic mode, along with the attacks, lessons and retry.

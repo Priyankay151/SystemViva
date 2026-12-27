@@ -24,6 +24,11 @@
       <textarea id="text" rows="4" maxlength="1000" required placeholder="Clients hit a load balancer, then two app servers, a Redis cache and a database"></textarea>
       <button type="button" id="speak" disabled>Speak</button>
       <meter id="level" min="0" max="1" low="0.05" aria-label="Microphone level" hidden></meter>
+      <div id="photo-box" hidden>
+        <button type="button" id="photo">Use a photo of my notes</button>
+        <input type="file" id="photo-file" accept="image/*" aria-label="Photo of your notes" hidden>
+        <p class="hint">Sarvam reads the photo and keeps it for up to 8 days, so leave out anything private.</p>
+      </div>
       <button id="send">Update diagram</button>
       <p class="hint" id="voice-hint"></p>
     </form>

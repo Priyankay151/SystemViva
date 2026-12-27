@@ -28,7 +28,7 @@ People read about system design but rarely practise explaining it. They memorise
 2. **The attack fits the design.** It comes from simulating the learner's own diagram, not from a list of stock questions.
 3. **Progress is visible.** The same attack runs before and after the fix, for example 0% then 100%.
 4. **The AI never decides what is true.** The simulator finds the failure, we write the lessons, and Prism only compares the answer with those facts.
-5. **Five Sarvam products, one job each:** Saaras listens, Sarvam 105B understands, Prism judges, Translate localises, Bulbul speaks.
+5. **Six Sarvam products, one job each:** Saaras listens, Document AI reads, Sarvam 105B understands, Prism judges, Translate localises, Bulbul speaks.
 6. **Learn in your language, interview in English.** Translated lines keep the English underneath.
 
 ## 3. The learning loop
@@ -99,6 +99,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | Product | Job | Call |
 |---|---|---|
 | Saaras | Speech to text | `client.speech_to_text.transcribe(file=..., model="saaras:v4", mode="transcribe", language_code="en-IN", keyterms=[...])` |
+| Document AI | Photo of handwritten notes into text | `client.doc_ai.parse(file=[...], language=..., content_type="mixed")`, then `get_status`, `get_results` |
 | Sarvam 105B | Speech into diagram changes, follow-up questions | `client.chat.completions_v2(model="sarvam-105b", response_format=...)` |
 | Bulbul | Interviewer's voice | `client.text_to_speech.convert(text=..., model="bulbul:v4-flash", language_code="en-IN", speaker="simran_en_therapist")` |
 | Prism | Checks each answer (yes/no questions), then rubric scores | `client.decisions.create(model="sarvam-prism", state=..., questions={...})` |
@@ -121,6 +122,7 @@ Checked against the Python SDK, `sarvamai==0.1.52`, on Dec 25, 2026.
 | `POST /api/attack` | `graph`, `problem`, `traffic`, `killed` | `success_rate`, `held`, `nodes`, `events`, `lesson`, `signature` | Built |
 | `GET /api/problems` | none | list of problems | Built |
 | `POST /api/transcribe` | raw audio body, `?language=` | `text` | Built |
+| `POST /api/read-notes` | JPEG body, `?language=` | `text` | Built |
 | `POST /api/judge` | `graph`, `problem`, `traffic`, `killed`, `answer` | `verdict`, `feedback` | Built |
 | `POST /api/translate` | `text`, `signature`, `language` | `text`, `signature` | Built |
 | `POST /api/speak` | `text`, `signature`, `language` | MP3 audio | Built |
@@ -157,9 +159,10 @@ Five scores from 0 to 4: requirements, structure, scaling, failure handling, exp
 
 ## 11. Limits, safety and privacy
 
-- Per session: 25 turns (designs, fixes and checked answers), 5 minutes of audio, 5,000 spoken and 10,000 translated characters and 10 scorecards, counted with a random cookie. Per day: a total credit cap set in `.env` as `DAILY_CREDITS`, 100 by default. Counts live in memory, so a server restart resets them.
+- Per session: 25 turns (designs, fixes and checked answers), 5 minutes of audio, 5,000 spoken and 10,000 translated characters 10 scorecards and 5 photos, counted with a random cookie. Per day: a total credit cap set in `.env` as `DAILY_CREDITS`, 100 by default. Counts live in memory, so a server restart resets them.
 - At a limit, show a clear message and keep typed offline mode working.
 - Reject audio over 5 MB before sending it to Sarvam.
+- Do not store photos. Sarvam Document AI keeps them for 8 days, so say so next to the button.
 - Do not store audio. Do not log transcripts. Tell users that audio and text go to Sarvam.
 - Show model and user text as plain text only, never as HTML.
 - `.env` and `trial.py` stay out of Git.
