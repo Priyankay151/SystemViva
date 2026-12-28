@@ -1,0 +1,546 @@
+{
+  "id": "caching",
+  "title": "Caching",
+  "meaning": "A cache keeps a copy of an answer somewhere quick to reach, so you don't do the slow work again.",
+  "example": "You keep a friend's phone number on a note by the phone instead of opening the phone book each time. It's faster, until your friend changes their number.",
+  "paths": [
+    {
+      "name": "The answer is in the cache",
+      "steps": [
+        "App server",
+        "Cache",
+        "Answer"
+      ],
+      "ms": "hit_ms"
+    },
+    {
+      "name": "The answer isn't there",
+      "steps": [
+        "App server",
+        "Cache (not found)",
+        "Database",
+        "Save it in the cache",
+        "Answer"
+      ],
+      "ms": "miss_ms"
+    }
+  ],
+  "signs": [
+    "The same data is read many times between changes.",
+    "The database is close to its limit, and most of its work is reading.",
+    "A slow answer is needed often, such as a total over many records.",
+    "It is acceptable to show a slightly old answer for a short time."
+  ],
+  "try_first": [
+    "Check that the lookup uses a key or an index.",
+    "Ask for less data, or make fewer calls.",
+    "Measure which step is really slow."
+  ],
+  "skip_when": [
+    "The database already meets your targets.",
+    "Most requests are writes.",
+    "An old answer would do harm, such as an old bank balance used to approve a payment.",
+    "Almost every request asks for something different."
+  ],
+  "maths": {
+    "intro": "This example has twice the reads of our URL shortener at its busiest time. The limits and times are for teaching. Measure your own.",
+    "assumptions": [
+      {
+        "id": "reads",
+        "name": "Reads a second",
+        "value": 7000,
+        "unit": "a second",
+        "why": "About twice our URL shortener's busiest time."
+      },
+      {
+        "id": "database_limit",
+        "name": "Reads one database can answer",
+        "value": 5000,
+        "unit": "a second",
+        "why": "The limit our simulator uses."
+      },
+      {
+        "id": "hit_ms",
+        "name": "Wait when the cache has it",
+        "value": 11,
+        "unit": "ms",
+        "why": "From the URL shortener's speed estimate."
+      },
+      {
+        "id": "plain_ms",
+        "name": "Wait with no cache at all",
+        "value": 24,
+        "unit": "ms",
+        "why": "From the same estimate."
+      },
+      {
+        "id": "miss_ms",
+        "name": "Wait when the cache doesn't have it",
+        "value": 27,
+        "unit": "ms",
+        "why": "24 ms, plus 3 ms spent asking the cache first."
+      },
+      {
+        "id": "popular_items",
+        "name": "Items worth keeping",
+        "value": 20000000,
+        "unit": "items",
+        "why": "A guess. Count how many different items are read in a day."
+      },
+      {
+        "id": "item_bytes",
+        "name": "Size of one item",
+        "value": 500,
+        "unit": "bytes",
+        "why": "The same as one link."
+      }
+    ],
+    "calculations": [
+      {
+        "id": "enough_hits",
+        "name": "Share the cache must answer to protect the database",
+        "formula": "1 - database_limit / reads",
+        "unit": "of reads",
+        "decision": "Below this, the database is still overloaded."
+      },
+      {
+        "id": "faster_from",
+        "name": "Share the cache must answer before the average gets faster",
+        "formula": "(miss_ms - plain_ms) / (miss_ms - hit_ms)",
+        "unit": "of reads",
+        "decision": "Below this, the cache makes the average slower, because every miss costs extra."
+      },
+      {
+        "id": "memory_gb",
+        "name": "Memory needed",
+        "formula": "popular_items * item_bytes / 1000000000",
+        "unit": "GB",
+        "decision": "Fits on one server. Leave room for the cache's own overhead."
+      }
+    ],
+    "table": {
+      "varies": "hits",
+      "name": "Cache answers",
+      "values": [
+        0,
+        0.5,
+        0.8,
+        0.95,
+        0.99
+      ],
+      "columns": [
+        {
+          "id": "to_database",
+          "name": "Database must answer",
+          "formula": "reads * (1 - hits)",
+          "unit": "a second",
+          "decision": ""
+        },
+        {
+          "id": "average_ms",
+          "name": "Average wait",
+          "formula": "hits * hit_ms + (1 - hits) * miss_ms",
+          "unit": "ms",
+          "decision": ""
+        },
+        {
+          "id": "slow_ones",
+          "name": "Slow answers in every 100",
+          "formula": "(1 - hits) * 100",
+          "unit": "",
+          "decision": ""
+        }
+      ]
+    },
+    "lesson": "The average can hide slow answers. At 80%, the average falls to about 14 ms, but 20 of every 100 people still wait 27 ms. A target such as \"95 of every 100 are fast\" improves only when the cache answers more than 95%."
+  },
+  "choices": [
+    {
+      "question": "Where should the copy live?",
+      "note": "The closer to the user, the faster it is, and the harder it is to remove.",
+      "options": [
+        {
+          "name": "In the user's browser",
+          "how": "The browser keeps the answer and doesn't ask again.",
+          "choose_when": "The answer rarely changes, or a file's name changes with every version.",
+          "problem": "You can't remove it from someone's browser.",
+          "sources": [
+            "rfc-9111"
+          ]
+        },
+        {
+          "name": "In a CDN, near users",
+          "how": "Many people nearby share one copy.",
+          "choose_when": "Many people want the same file or page.",
+          "problem": "Never keep personal answers here, or one person may see another's.",
+          "sources": [
+            "mdn-cache"
+          ]
+        },
+        {
+          "name": "In each app server's memory",
+          "how": "No network trip at all.",
+          "choose_when": "A few items are extremely popular.",
+          "problem": "Each server has its own copy, so they can disagree. A restarted server starts empty.",
+          "sources": [
+            "aws-challenges"
+          ]
+        },
+        {
+          "name": "In a shared cache, such as Redis",
+          "how": "All app servers use the same copies.",
+          "choose_when": "The usual choice when many servers need the same data.",
+          "problem": "One more part to run, pay for and watch.",
+          "sources": [
+            "aws-challenges"
+          ]
+        }
+      ]
+    },
+    {
+      "question": "How does data get into it?",
+      "note": "Start with the first one unless you have a reason not to.",
+      "options": [
+        {
+          "name": "When someone asks",
+          "how": "Look in the cache. If it isn't there, read the database and save a copy.",
+          "choose_when": "A good starting point. Only data people want is kept, and an empty cache still works.",
+          "problem": "The first person waits longer, and a copy can become old.",
+          "sources": [
+            "aws-ways"
+          ]
+        },
+        {
+          "name": "When data is saved",
+          "how": "Save to the database and to the cache each time.",
+          "choose_when": "People read things soon after they are saved.",
+          "problem": "Saving takes longer, and many copies are never read.",
+          "sources": [
+            "aws-ways"
+          ]
+        },
+        {
+          "name": "Built ahead",
+          "how": "Work out the answer before anyone asks.",
+          "choose_when": "The answer takes long to put together, such as a feed.",
+          "problem": "You also do the work for people who never look.",
+          "sources": []
+        },
+        {
+          "name": "Cache first, database later",
+          "how": "Save only to the cache, and copy to the database afterwards.",
+          "choose_when": "Losing the newest data is acceptable, such as view counts.",
+          "problem": "If the cache breaks first, that data is gone. Never use it for data you promised to keep.",
+          "sources": []
+        }
+      ]
+    },
+    {
+      "question": "How do we stop it from being old?",
+      "note": "The first two work well together: one is quick, and the other catches what it misses.",
+      "options": [
+        {
+          "name": "Give each copy a time limit",
+          "how": "The copy is thrown away after, say, 60 seconds.",
+          "choose_when": "Always. It limits how long any mistake can last.",
+          "problem": "People may see the old answer until the time is up.",
+          "sources": [
+            "aws-ways"
+          ]
+        },
+        {
+          "name": "Remove the copy when data changes",
+          "how": "Save to the database first, then delete the copy.",
+          "choose_when": "People must see changes soon.",
+          "problem": "A slow reader can put the old answer back just after you delete it. The time limit then cleans up.",
+          "sources": []
+        },
+        {
+          "name": "Use a new name for each version",
+          "how": "For example, photo-v2.jpg instead of photo.jpg.",
+          "choose_when": "Files that never change once made.",
+          "problem": "Whatever points to the file must be updated.",
+          "sources": []
+        },
+        {
+          "name": "Don't cache it",
+          "how": "Ask the database every time.",
+          "choose_when": "An old answer would do harm.",
+          "problem": "The database does all the work.",
+          "sources": []
+        }
+      ]
+    },
+    {
+      "question": "What goes when it is full?",
+      "note": "A cache is smaller than the database, so something has to go.",
+      "options": [
+        {
+          "name": "Whatever wasn't used for longest (LRU)",
+          "how": "Keeps what people used recently.",
+          "choose_when": "A good default when some items are much more popular than others.",
+          "problem": "One unusual job that reads everything can push out the popular items.",
+          "sources": [
+            "redis-full"
+          ]
+        },
+        {
+          "name": "Whatever is used least often (LFU)",
+          "how": "Keeps what people use most.",
+          "choose_when": "The same items stay popular for a long time.",
+          "problem": "New popular items take time to earn their place.",
+          "sources": [
+            "redis-full"
+          ]
+        },
+        {
+          "name": "Refuse new copies",
+          "how": "Keeps what it has, and returns an error for new data.",
+          "choose_when": "The store isn't only a cache.",
+          "problem": "For a cache, it means new popular items never get in.",
+          "sources": [
+            "redis-full"
+          ]
+        }
+      ]
+    }
+  ],
+  "by_shape": [
+    {
+      "shape": "lookup",
+      "start_with": "Copy when someone asks, in a shared cache",
+      "because": "The same few items are read again and again.",
+      "careful": "Remove the copy when an item is changed or turned off."
+    },
+    {
+      "shape": "feed",
+      "start_with": "Build each person's list ahead, and keep it in a shared cache",
+      "because": "Putting a feed together takes many reads.",
+      "careful": "People with millions of followers. Build their part when it is read."
+    },
+    {
+      "shape": "realtime",
+      "start_with": "Keep only small, short-lived facts, such as who is online",
+      "because": "Messages are mostly new, so old answers rarely help.",
+      "careful": "Don't keep the only copy of a message in a cache."
+    },
+    {
+      "shape": "transaction",
+      "start_with": "Cache what people browse, such as product details",
+      "because": "Browsing is most of the traffic.",
+      "careful": "Check the price, seat or balance in the database before you act on it."
+    },
+    {
+      "shape": "media",
+      "start_with": "A CDN, with a new name for each version",
+      "because": "Large files, and many people want the same ones.",
+      "careful": "Private files need permission checks, and removing a file everywhere takes time."
+    },
+    {
+      "shape": "search",
+      "start_with": "Keep results of popular searches for a short time",
+      "because": "Many people type the same words.",
+      "careful": "Results can be slightly old. Don't mix results that depend on who is asking."
+    },
+    {
+      "shape": "pipeline",
+      "start_with": "Often none. Save finished totals instead",
+      "because": "Data is read once, in order, and in bulk.",
+      "careful": "A cache here often hides a slow query that should be fixed."
+    },
+    {
+      "shape": "platform",
+      "start_with": "A little, inside each server, for settings and rules",
+      "because": "Every request needs them, and they rarely change.",
+      "careful": "Decide how old a rule may be, above all for permissions."
+    }
+  ],
+  "troubles": [
+    {
+      "what": "The cache breaks",
+      "users_see": "If the database can't carry everything, all users see errors.",
+      "fix": "Know what the database can carry alone. Keep a spare cache, limit how many requests go through, and let the cache fill up slowly.",
+      "sources": [
+        "aws-challenges"
+      ]
+    },
+    {
+      "what": "A popular copy runs out, and thousands ask at once",
+      "users_see": "The database is hit by the same question many times.",
+      "fix": "Let one request fetch the answer while the others wait for it. Also vary the time limits, so copies don't all run out together.",
+      "sources": [
+        "aws-challenges"
+      ]
+    },
+    {
+      "what": "One item is extremely popular",
+      "users_see": "One cache server is full while the others rest.",
+      "fix": "Keep that item in each app server's memory for a few seconds.",
+      "sources": []
+    },
+    {
+      "what": "People ask for things that don't exist",
+      "users_see": "Every request reaches the database.",
+      "fix": "Remember \"not found\" for a few seconds, and remove it when the item is created.",
+      "sources": [
+        "aws-challenges"
+      ]
+    },
+    {
+      "what": "Someone sees another person's data",
+      "users_see": "A serious privacy failure.",
+      "fix": "Put the person's ID in the name of the copy, and never share personal answers.",
+      "sources": [
+        "mdn-cache"
+      ]
+    }
+  ],
+  "prove": [
+    "Measure the share answered by the cache, not only the speed.",
+    "Look at slow answers, such as the slowest 5 in 100, not only the average.",
+    "Switch the cache off in a test at the busiest traffic, and see if the database survives.",
+    "Change an item, then count how long the old answer stays."
+  ],
+  "mistakes": [
+    {
+      "said": "A cache makes everything faster.",
+      "truth": "A miss is slower than having no cache, because you ask twice. It helps only if most answers are found."
+    },
+    {
+      "said": "Every design needs a cache.",
+      "truth": "Our URL shortener doesn't at its planned size. Add one when a number asks for it."
+    },
+    {
+      "said": "The data is safe because it is in the cache.",
+      "truth": "A cache is allowed to forget. The database is the truth."
+    },
+    {
+      "said": "A cache helps with too many writes.",
+      "truth": "Every write still has to reach the database. For writes, look at sharding, batching or a queue."
+    }
+  ],
+  "quiz": [
+    {
+      "ask": "A database is overloaded, and 90 of every 100 requests are writes. Will a cache fix it?",
+      "options": [
+        {
+          "text": "Yes, a cache takes load off any database",
+          "right": false,
+          "why": "A cache mostly answers reads. The writes still reach the database."
+        },
+        {
+          "text": "No, because writes still reach the database",
+          "right": true,
+          "why": "Right. Only 10 of every 100 requests are reads, so there is little to save."
+        },
+        {
+          "text": "Yes, if the cache is large enough",
+          "right": false,
+          "why": "Size doesn't matter here. The writes still have to be stored."
+        }
+      ]
+    },
+    {
+      "ask": "A shop caches product pages for 60 seconds. Which value should it still check in the database before taking payment?",
+      "options": [
+        {
+          "text": "The product description",
+          "right": false,
+          "why": "A description that is a minute old does little harm."
+        },
+        {
+          "text": "The product photo",
+          "right": false,
+          "why": "An old photo does little harm."
+        },
+        {
+          "text": "How many are left",
+          "right": true,
+          "why": "Right. An old number could sell something that is already gone."
+        }
+      ]
+    },
+    {
+      "ask": "A cache answers 95 of every 100 reads. The database can carry only 20 of every 100. What happens if the cache breaks?",
+      "options": [
+        {
+          "text": "Nothing, because the data is still in the database",
+          "right": false,
+          "why": "The data is safe, but the database can't answer everyone."
+        },
+        {
+          "text": "The database is overloaded, and most reads fail",
+          "right": true,
+          "why": "Right. No data is lost, but the service goes down. The cache had become a part it can't live without."
+        },
+        {
+          "text": "All the data is lost",
+          "right": false,
+          "why": "The database still has everything. The problem is too many requests."
+        }
+      ]
+    },
+    {
+      "ask": "The cache answers half of all reads. What happens to the slowest 5 in every 100?",
+      "options": [
+        {
+          "text": "They still wait as long as before, or slightly longer",
+          "right": true,
+          "why": "Right. They are misses, and a miss asks the cache first and then the database."
+        },
+        {
+          "text": "They become twice as fast",
+          "right": false,
+          "why": "The average improves, but the slowest answers are misses."
+        },
+        {
+          "text": "They become as fast as the cache",
+          "right": false,
+          "why": "That would need the cache to answer more than 95 of every 100."
+        }
+      ]
+    }
+  ],
+  "explain": {
+    "ask": "Your friend adds a cache to a design that meets all its targets. What would you ask them?",
+    "good_answer": [
+      "Which number shows it is needed",
+      "How often the same data is read again",
+      "How old an answer may be",
+      "What happens when the cache breaks"
+    ]
+  },
+  "sources": [
+    {
+      "id": "aws-ways",
+      "title": "AWS: ways to fill a cache",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html",
+      "checked": "2026-12-28"
+    },
+    {
+      "id": "aws-challenges",
+      "title": "Amazon Builders' Library: caching challenges",
+      "url": "https://aws.amazon.com/builders-library/caching-challenges-and-strategies/",
+      "checked": "2026-12-28"
+    },
+    {
+      "id": "redis-full",
+      "title": "Redis: what is removed when it is full",
+      "url": "https://redis.io/docs/latest/develop/reference/eviction/",
+      "checked": "2026-12-28"
+    },
+    {
+      "id": "mdn-cache",
+      "title": "MDN: private and shared caches",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching",
+      "checked": "2026-12-28"
+    },
+    {
+      "id": "rfc-9111",
+      "title": "RFC 9111: HTTP caching",
+      "url": "https://www.rfc-editor.org/rfc/rfc9111.txt",
+      "published": "June 2022",
+      "checked": "2026-12-28"
+    }
+  ]
+}

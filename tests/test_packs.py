@@ -22,6 +22,8 @@ def test_every_pack_is_valid_and_its_review_page_is_up_to_date(pack_id):
     assert (packs.CONTENT / pack_id / "REVIEW.md").read_text() == review(pack)
     if pack.designs:
         assert (packs.CONTENT / pack_id / "REVIEW-DESIGNS.md").read_text() == review_designs(pack)
+    if pack.concepts:
+        assert (packs.CONTENT / pack_id / "REVIEW-CONCEPTS.md").read_text() == packs.review_concepts(pack)
 
 
 def test_the_simulator_uses_the_traffic_worked_out_in_the_pack():
@@ -61,6 +63,7 @@ def test_mistakes_in_a_pack_are_refused(raw):
 
 
 def test_a_change_after_approval_needs_approval_again(raw, tmp_path, monkeypatch):
+    raw.pop("concepts")
     raw.pop("designs")  # they would be refused first, because their sizes follow these numbers
     monkeypatch.setattr(packs, "CONTENT", tmp_path)
     (tmp_path / "url-shortener").mkdir()
@@ -120,12 +123,12 @@ def test_designs_need_a_new_look_when_the_requirements_change(raw, tmp_path, mon
     approved()
     for stage in packs.STAGES:
         packs.approve("url-shortener", stage)
-    assert approved() == [True, True]
+    assert approved() == [True, True, True]
     raw["designs"]["growth"][0]["do"] = "Something else."
-    assert approved() == [True, False]
+    assert approved() == [True, False, True]
     packs.approve("url-shortener", "designs")
     raw["requirements"]["goal"] = "Something else."
-    assert approved() == [False, False]
+    assert approved() == [False, False, True]
 
 
 def test_designs_that_no_longer_fit_the_numbers_are_refused(raw):
@@ -185,3 +188,19 @@ def test_url_shortener_sentences_agree_with_its_numbers():
     assert "70%" in d.recap.weakness and round(n["main_load"], 1) == 0.7
     assert n["open_ms"] == 24 and n["open_cache_ms"] == 11 and n["growth_left"] == pytest.approx(1.4, abs=0.05)
     assert n["second_tries"] == pytest.approx(518, abs=1) and n["time_id_size"] == pytest.approx(10.99, abs=0.01)
+
+
+def test_a_problem_uses_only_the_concepts_its_design_needs(raw):
+    def broken(change, reason):
+        copy = json.loads(json.dumps(raw))
+        change({u["concept"]: u for u in copy["concepts"]["uses"]}, copy)
+        with pytest.raises(ValueError, match=reason):
+            Pack.model_validate(copy)
+    broken(lambda u, p: (u["caching"].update(use="now"), u["caching"].pop("when")), "caching is listed as needed now but isn't in our design")
+    broken(lambda u, p: u["copies"].update(use="not needed"), "copies is in our design but isn't listed")
+    broken(lambda u, p: u["caching"].pop("when"), "say when it is needed")
+    broken(lambda u, p: u["caching"].update(concept="magic"), "magic isn't in the catalogue")
+    broken(lambda u, p: u["caching"].update(concept="sharding"), "listed twice")
+    broken(lambda u, p: p["concepts"]["focus"].pop(), "at least 3")
+    n = packs.concept_numbers(load_pack("url-shortener"))
+    assert n["years_to_full"] == pytest.approx(2000 / 1825 * 5)

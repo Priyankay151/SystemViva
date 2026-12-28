@@ -112,15 +112,20 @@ A "problem pack": one folder of data files.
 
 ## 6. Concepts
 
-Each concept page has three levels, and each level is complete and true on its own:
+**One template, and a concept map for each problem.** We don't make a separate template for every problem. All problems use the same ten sections. Each problem then has a short map that says:
 
-- **Basic:** what it is, the problem it solves, an everyday example
-- **Detailed:** how it works, when to use it and when not to
-- **Deep:** failures, limits, numbers and trade-offs
+- **Focus:** the three goals a beginner looks at first
+- **Needed now:** the concepts its design really uses
+- **Needed later:** what would trigger them, with a number when we can work one out
+- **Tempting, but not needed:** at most four, with the reason
+
+Concepts that never come up in a problem aren't shown there. Code compares the map with the design, so a cache can't be listed as needed unless the design has one, and the other way round. The full list of concepts is in `content/guide/topics.json`. The map stays hidden until after an attempt, because it gives away the design.
+
+**"How to" pages.** One page for each goal and tool, used by every problem. Each page goes from basic to deep: what it is, signs you need it, what to try first, when to leave it out, the maths, the options with what each costs, which one suits which type of problem, what goes wrong, how to prove it works, and common mistakes.
 
 Each page has a common misunderstanding with its correction, and a short quiz: three-option questions, then one "explain it in your own words". Every answer is explained. Reviews are suggested after about 2, 7 and 21 days.
 
-**First four pages:** cache, copies (replication), queues, and read and write limits.
+**Order:** caching first, to agree the format. Then speed and growth, then not breaking or losing data, then the rest.
 
 ## 7. Judging
 
@@ -220,7 +225,7 @@ Each item is shown working and approved before the next one starts.
 2. URL shortener pack: requirements, maths, designs
 3. Full answer page and walkthrough
 4. The guided practice, following the ten-section template
-5. Four concept pages with quizzes
+5. "How to" pages with quizzes, caching first
 6. New judging, with "not sure"
 7. Changed retry problem and progress saved in the browser
 8. Test with 3 to 5 people, then fix what confused them

@@ -603,3 +603,14 @@ fetch("/api/problems").then((r) => r.json()).then((list) => {
   $("problem").replaceChildren(...list.map((p) => new Option(p.title, p.id)));
   choose(list[0].id);
 }).catch(() => message("The problems didn't load. Refresh the page to try again.", true));
+
+// How-to pages. Only approved ones are listed, so this stays hidden until there is one.
+fetch("/api/guide").then((r) => (r.ok ? r.json() : [])).then((pages) => {
+  for (const page of pages) {
+    const link = document.createElement("a");
+    link.href = `/guide/${encodeURIComponent(page.id)}`; link.target = "_blank"; link.rel = "noopener"; // keeps the learner's design open
+    link.textContent = `How to: ${page.title}`;
+    $("guide").append(link);
+  }
+  $("guide").hidden = !pages.length;
+}).catch(() => {});

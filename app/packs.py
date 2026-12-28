@@ -25,7 +25,8 @@ from .problems import PROBLEMS
 from .simulate import CAPACITY, SimResult, simulate
 
 CONTENT = Path(__file__).resolve().parent.parent / "content"
-STAGES = ("requirements", "designs")  # lessons are added here when they are built
+CATALOGUE = CONTENT / "guide"
+STAGES = ("requirements", "designs", "concepts")  # lessons are added here when they are built
 
 
 class Strict(BaseModel):
@@ -267,6 +268,34 @@ class Designs(Strict):
     recap: Recap
 
 
+class Topic(Strict):
+    """One concept in the whole catalogue. Being listed here doesn't mean a problem needs it."""
+    id: str = Field(pattern=r"^[a-z-]+$")
+    name: str
+    group: Literal["grow", "fast", "safe", "correct", "work", "protect"]
+    what: str
+    need_when: str
+
+
+class Use(Strict):
+    """Whether this problem needs a concept. Concepts that never come up here are simply not listed."""
+    concept: str
+    use: Literal["now", "later", "not needed"]
+    why: str
+    when: str = ""  # for "later": what triggers it, with worked-out numbers as {names}
+    number: Calculation | None = None
+
+
+class Focus(Strict):
+    goal: Literal[GOALS]
+    why: str
+
+
+class ConceptMap(Strict):
+    focus: list[Focus] = Field(min_length=3, max_length=3)  # the goals a beginner looks at first
+    uses: list[Use]
+
+
 class Pack(Strict):
     id: str
     title: str
@@ -274,6 +303,7 @@ class Pack(Strict):
     load: list[str]
     requirements: Requirements
     designs: Designs | None = None
+    concepts: ConceptMap | None = None
     sources: list[Source]
 
     @model_validator(mode="after")
@@ -288,6 +318,8 @@ class Pack(Strict):
             fill(goal.target, numbers(self.requirements))
         if self.designs:
             check_designs(self)
+        if self.concepts:
+            check_concepts(self)
         return self
 
 
@@ -373,7 +405,8 @@ def fill(text: str, values: dict[str, float]) -> str:
     def number(match: re.Match) -> str:
         if match[1] not in values:
             raise ValueError(f"{match[1]} is used in a sentence but never worked out.")
-        return show(values[match[1]])
+        value = values[match[1]]
+        return f"{value:.2g}" if value < 10 else show(value)  # "about 5.479 years" claims too much
     return re.sub(r"\{([a-z_]+)\}", number, text)
 
 
@@ -417,6 +450,46 @@ def check_designs(pack: Pack) -> None:
         raise ValueError(" ".join(wrong))
 
 
+def topics() -> dict[str, Topic]:
+    return {t["id"]: Topic.model_validate(t) for t in json.loads((CATALOGUE / "topics.json").read_text())}
+
+
+def concept_numbers(pack: Pack) -> dict[str, float]:
+    values = design_numbers(pack)
+    return values | {u.number.id: work_out(u.number.formula, values) for u in pack.concepts.uses if u.number}
+
+
+def check_concepts(pack: Pack) -> None:
+    """Keeps a problem to the concepts it needs, and keeps the list honest about the design we drew."""
+    known, uses, wrong = topics(), pack.concepts.uses, []
+    if not pack.designs:
+        raise ValueError("Concepts need a design to be checked against.")
+    if len({u.concept for u in uses}) != len(uses):
+        wrong.append("A concept is listed twice.")
+    drawn, nodes = {}, pack.designs.reference.graph.nodes
+    drawn["caching"] = any(n.type == "cache" for n in nodes)
+    drawn["cdn"] = any(n.type == "cdn" for n in nodes)
+    drawn["queues"] = any(n.type == "queue" for n in nodes)
+    drawn["load-balancing"] = any(n.type == "load_balancer" for n in nodes)
+    drawn["file-storage"] = any(n.type == "storage" for n in nodes)
+    drawn["sharding"] = any(n.shards > 1 for n in nodes)
+    drawn["copies"] = any(n.type == "database" and n.replicas > 1 for n in nodes)
+    now = {u.concept for u in uses if u.use == "now"}
+    wrong += [f"{i} is in our design but isn't listed as needed now." for i, is_drawn in drawn.items() if is_drawn and i not in now]
+    for u in uses:
+        if u.concept not in known:
+            wrong.append(f"{u.concept} isn't in the catalogue.")
+        if u.use == "now" and drawn.get(u.concept) is False:
+            wrong.append(f"{u.concept} is listed as needed now but isn't in our design.")
+        if bool(u.when) != (u.use == "later"):
+            wrong.append(f"{u.concept}: say when it is needed if, and only if, it is for later.")
+        fill(u.when, concept_numbers(pack))
+    if sum(u.use == "not needed" for u in uses) > 4:
+        wrong.append("List at most 4 concepts as not needed: only the ones people really add by mistake.")
+    if wrong:
+        raise ValueError(" ".join(wrong))
+
+
 def first_limit(pack: Pack, graph: Graph) -> tuple[float, str]:
     """How many times normal traffic the design survives, and the part that fails first."""
     low, high = 1.0, 100.0
@@ -438,6 +511,8 @@ def load_pack(pack_id: str) -> Pack:
 def cited(pack: Pack, stage: str) -> set[str]:
     if stage == "requirements":
         return {f.source for f in pack.requirements.reality_check}
+    if stage == "concepts":
+        return set()
     d = pack.designs
     return {s for item in [*d.alternatives, *d.decisions, *d.failures, *d.security, *(o for c in d.decisions for o in c.options)]
             for s in item.sources} if d else set()
@@ -600,6 +675,21 @@ def review_designs(pack: Pack) -> str:
     return "\n".join([*lines, ""])
 
 
+def review_concepts(pack: Pack) -> str:
+    known, values = topics(), concept_numbers(pack)
+    lines = [f"# {pack.title}: which concepts it needs", "",
+             f"**Status: {'approved' if is_approved(pack, 'concepts') else 'waiting for the owner'}.** "
+             "Made by `python -m app.packs review`. Change `pack.json`, not this file.", "",
+             "**Goals a beginner looks at first**", "", *(f"- **{f.goal.capitalize()}:** {f.why}" for f in pack.concepts.focus)]
+    for use, title in (("now", "Needed now"), ("later", "Needed later"), ("not needed", "Tempting, but not needed")):
+        lines += ["", f"## {title}", "| Concept | Why |" + (" When |" if use == "later" else ""), "|---" * (3 if use == "later" else 2) + "|",
+                  *(f"| {known[u.concept].name} | {u.why} |" + (f" {fill(u.when, values)} |" if u.when else "")
+                    for u in pack.concepts.uses if u.use == use)]
+    listed = {u.concept for u in pack.concepts.uses}
+    return "\n".join([*lines, "", "## Never shown for this problem",
+                      ", ".join(t.name for t in known.values() if t.id not in listed) + ".", ""])
+
+
 def review(pack: Pack) -> str:
     """The page the owner reads before approving."""
     r, values = pack.requirements, numbers(pack.requirements)
@@ -633,6 +723,8 @@ def write_reviews(pack_id: str) -> None:
     (folder / "REVIEW.md").write_text(review(pack))
     if pack.designs:
         (folder / "REVIEW-DESIGNS.md").write_text(review_designs(pack))
+    if pack.concepts:
+        (folder / "REVIEW-CONCEPTS.md").write_text(review_concepts(pack))
 
 
 def main(args: list[str]) -> None:

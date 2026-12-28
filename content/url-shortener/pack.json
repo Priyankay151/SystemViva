@@ -1938,5 +1938,109 @@
       "weakness": "The database is about 70% busy at the busiest time. It is the first part to run out.",
       "next": "Add a cache when opens grow, then shards when storage grows."
     }
+  },
+  "concepts": {
+    "focus": [
+      {
+        "goal": "durability",
+        "why": "A printed link can't be corrected, so a saved link must never be lost."
+      },
+      {
+        "goal": "availability",
+        "why": "A link that doesn't open looks dead, so spare copies matter most here."
+      },
+      {
+        "goal": "performance",
+        "why": "Opens are 99 of every 100 requests, and they decide how many servers we need."
+      }
+    ],
+    "uses": [
+      {
+        "concept": "load-balancing",
+        "use": "now",
+        "why": "Two app servers are needed for the traffic, and a third in case one breaks."
+      },
+      {
+        "concept": "indexes",
+        "use": "now",
+        "why": "Every open finds one link by its code."
+      },
+      {
+        "concept": "unique-ids",
+        "use": "now",
+        "why": "Three app servers make codes at the same time, and no two links may share one."
+      },
+      {
+        "concept": "copies",
+        "use": "now",
+        "why": "A standby keeps every saved link if the main database breaks."
+      },
+      {
+        "concept": "backups",
+        "use": "now",
+        "why": "A standby copies mistakes too, so we also need old versions."
+      },
+      {
+        "concept": "rate-limits",
+        "use": "now",
+        "why": "Anyone can create links, so one person could make millions."
+      },
+      {
+        "concept": "logins",
+        "use": "now",
+        "why": "Only the safety team may turn links off."
+      },
+      {
+        "concept": "monitoring",
+        "use": "now",
+        "why": "We must know when a spare is missing or the database fills up."
+      },
+      {
+        "concept": "caching",
+        "use": "later",
+        "why": "One database can answer every open today.",
+        "when": "Opens near {growth_left} times our busiest traffic."
+      },
+      {
+        "concept": "sharding",
+        "use": "later",
+        "why": "All links fit on one server for the years we plan for.",
+        "when": "After about {years_to_full} years, when storage passes 2,000 GB.",
+        "number": {
+          "id": "years_to_full",
+          "name": "Years until one server is full",
+          "formula": "server_gb / (storage_gb * index_factor / years_kept)",
+          "unit": "years",
+          "decision": "Plan the split before this."
+        }
+      },
+      {
+        "concept": "hot-keys",
+        "use": "later",
+        "why": "The database already copes with all our opens, even if they are for one link.",
+        "when": "One link alone nears what the database can answer."
+      },
+      {
+        "concept": "cdn",
+        "use": "later",
+        "why": "It would answer near users, but a turned-off link could keep working there.",
+        "when": "Many people far away find links slow to open."
+      },
+      {
+        "concept": "queues",
+        "use": "not needed",
+        "why": "There are only 35 creates a second, and a new link must work at once."
+      },
+      {
+        "concept": "search-index",
+        "use": "not needed",
+        "why": "People open a link by its code. Nobody searches by words."
+      },
+      {
+        "concept": "transactions",
+        "use": "not needed",
+        "why": "Creating a link saves one record, and the database already does that as a whole."
+      }
+    ]
   }
 }

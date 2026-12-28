@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from . import scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
+from .guide import available, page_view
 from .interpreter import InterpreterError, interpret, mode, offline
 from .languages import NAMES, Language, TranslationError, is_translated, translate
 from .judge import JudgeError, Verdict, judge
@@ -279,6 +280,24 @@ def choose_attack(request: NextAttackRequest) -> NextAttackResponse:
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     return NextAttackResponse(attack=attack, signature=sign(attack.question) if attack else "")
+
+
+@app.get("/api/guide")
+def guide_pages() -> list[dict]:
+    return available()
+
+
+@app.get("/api/guide/{page_id}")
+def guide_page(page_id: str) -> dict:
+    view = page_view(page_id)
+    if view is None:
+        raise HTTPException(404, "There is no page with that name.")
+    return view
+
+
+@app.get("/guide/{page_id}")
+def guide(page_id: str) -> FileResponse:
+    return FileResponse(ROOT / "static" / "guide.html")
 
 
 @app.get("/")

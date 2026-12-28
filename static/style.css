@@ -28,3 +28,4 @@ fieldset{margin:16px 0;padding:12px 16px;border:1px solid var(--line);border-rad
 #skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;margin:16px 0 0;padding:0;list-style:none}#skills p{margin:4px 0}.skill-head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
 .points{display:flex;gap:4px;margin:6px 0}.points i{flex:1;height:8px;border:1px solid var(--dim);border-radius:4px}.points i.on{background:var(--accent);border-color:var(--accent)}
 #skills blockquote{margin:8px 0 0;padding-left:12px;border-left:3px solid var(--line);color:var(--dim);overflow-wrap:anywhere}#tip{margin:0;font-size:18px}#rounds{margin:0;padding-left:20px}#rounds li{margin:8px 0}.outcome{display:block;font-weight:600}.outcome.held{color:var(--ok)}
+#guide{display:flex;gap:16px;font-size:14px}#guide a{color:var(--accent)}

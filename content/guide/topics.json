@@ -1,0 +1,205 @@
+[
+  {
+    "id": "load-balancing",
+    "name": "Load balancing",
+    "group": "grow",
+    "what": "Spreads requests over several servers.",
+    "need_when": "One server can't do all the work, or must not be the only one."
+  },
+  {
+    "id": "sharding",
+    "name": "Sharding",
+    "group": "grow",
+    "what": "Splits data over several databases.",
+    "need_when": "Storage, writes or restore time outgrow one database."
+  },
+  {
+    "id": "hot-keys",
+    "name": "Very popular items",
+    "group": "grow",
+    "what": "Handles one item that gets far more traffic than the rest.",
+    "need_when": "One link, person or product could fill a whole server alone."
+  },
+  {
+    "id": "auto-scaling",
+    "name": "Adding servers automatically",
+    "group": "grow",
+    "what": "Adds and removes servers as traffic changes.",
+    "need_when": "Traffic rises and falls a lot, and adding servers by hand is too slow."
+  },
+  {
+    "id": "caching",
+    "name": "Caching",
+    "group": "fast",
+    "what": "Keeps ready answers close, so slower work isn't repeated.",
+    "need_when": "The same data is read often, and the database is too busy or too slow."
+  },
+  {
+    "id": "indexes",
+    "name": "Indexes and keys",
+    "group": "fast",
+    "what": "Finds a record without reading all of them.",
+    "need_when": "You look records up by anything, in more than a small table."
+  },
+  {
+    "id": "cdn",
+    "name": "CDN",
+    "group": "fast",
+    "what": "Keeps files or answers in places near users.",
+    "need_when": "Users are far away, or many people want the same file."
+  },
+  {
+    "id": "pages-of-results",
+    "name": "Pages of results",
+    "group": "fast",
+    "what": "Sends a long list in small parts.",
+    "need_when": "A list can grow longer than one screen."
+  },
+  {
+    "id": "building-ahead",
+    "name": "Building answers ahead",
+    "group": "fast",
+    "what": "Does the slow work before anyone asks, such as building a feed.",
+    "need_when": "Reading must be fast, but putting the answer together is slow."
+  },
+  {
+    "id": "copies",
+    "name": "Database copies",
+    "group": "safe",
+    "what": "Keeps the same data on more than one server.",
+    "need_when": "Data must survive a broken server, or reads outgrow one."
+  },
+  {
+    "id": "backups",
+    "name": "Backups and restoring",
+    "group": "safe",
+    "what": "Keeps old versions you can go back to.",
+    "need_when": "You store anything you can't recreate."
+  },
+  {
+    "id": "time-limits",
+    "name": "Time limits and careful retries",
+    "group": "safe",
+    "what": "Stops waiting for a slow part, and tries again without making things worse.",
+    "need_when": "One service calls another over a network."
+  },
+  {
+    "id": "many-regions",
+    "name": "Several regions",
+    "group": "safe",
+    "what": "Runs the service in more than one part of the world.",
+    "need_when": "It must survive losing a whole region, or users far away need it faster."
+  },
+  {
+    "id": "queues",
+    "name": "Queues and background work",
+    "group": "work",
+    "what": "Accepts work now and does it a little later.",
+    "need_when": "Work is slow or comes in bursts, and the user doesn't need the result at once."
+  },
+  {
+    "id": "streams",
+    "name": "Streams of events",
+    "group": "work",
+    "what": "Lets several services read the same list of events.",
+    "need_when": "Many services need to know about each event, or events must be read again."
+  },
+  {
+    "id": "fan-out",
+    "name": "Sending one thing to many people",
+    "group": "work",
+    "what": "Copies one post or message to everyone who should see it.",
+    "need_when": "One action must reach many people."
+  },
+  {
+    "id": "live-connections",
+    "name": "Live connections",
+    "group": "work",
+    "what": "Keeps a line open so the server can send at any time.",
+    "need_when": "Users must see changes at once, as in chat."
+  },
+  {
+    "id": "scheduled-jobs",
+    "name": "Scheduled jobs",
+    "group": "work",
+    "what": "Runs work at a set time, exactly as often as intended.",
+    "need_when": "Something must happen later or regularly."
+  },
+  {
+    "id": "search-index",
+    "name": "Search index",
+    "group": "work",
+    "what": "Finds records by the words inside them.",
+    "need_when": "People search by words, not by an exact key."
+  },
+  {
+    "id": "file-storage",
+    "name": "File storage",
+    "group": "work",
+    "what": "Keeps large files outside the database.",
+    "need_when": "You store photos, videos or documents."
+  },
+  {
+    "id": "unique-ids",
+    "name": "Making unique IDs",
+    "group": "correct",
+    "what": "Gives every record a name that nobody else has.",
+    "need_when": "Several servers create records at the same time."
+  },
+  {
+    "id": "transactions",
+    "name": "Transactions",
+    "group": "correct",
+    "what": "Makes several changes happen together or not at all.",
+    "need_when": "Two changes must never be half done, such as moving money."
+  },
+  {
+    "id": "safe-repeats",
+    "name": "Safe repeats",
+    "group": "correct",
+    "what": "Makes doing the same request twice act like once.",
+    "need_when": "A repeat would do harm, such as paying twice."
+  },
+  {
+    "id": "two-at-once",
+    "name": "Two people, one item",
+    "group": "correct",
+    "what": "Decides who wins when two people want the same thing.",
+    "need_when": "Something can run out, such as a seat."
+  },
+  {
+    "id": "up-to-date-reads",
+    "name": "Up-to-date reads",
+    "group": "correct",
+    "what": "Decides when a copy that is slightly behind is good enough.",
+    "need_when": "You read from more than one copy, or from a cache."
+  },
+  {
+    "id": "agreeing",
+    "name": "Agreeing on one leader",
+    "group": "correct",
+    "what": "Lets servers agree on who is in charge.",
+    "need_when": "Exactly one server must do a job, even when some fail."
+  },
+  {
+    "id": "rate-limits",
+    "name": "Rate limits",
+    "group": "protect",
+    "what": "Limits how often someone can ask.",
+    "need_when": "Anyone can use it, or a single user could take all the capacity."
+  },
+  {
+    "id": "logins",
+    "name": "Logins and permissions",
+    "group": "protect",
+    "what": "Knows who is asking, and what they may do.",
+    "need_when": "Some actions or data aren't for everyone."
+  },
+  {
+    "id": "monitoring",
+    "name": "Monitoring",
+    "group": "protect",
+    "what": "Shows what is happening, and warns you.",
+    "need_when": "Anyone depends on the service."
+  }
+]
