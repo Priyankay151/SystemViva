@@ -1,3 +1,4 @@
+import json
 import secrets
 from pathlib import Path
 from typing import Annotated
@@ -26,6 +27,7 @@ from .speech import (MAX_AUDIO_BYTES, MAX_SECONDS, MAX_SPOKEN, SpeechError, chec
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
+TEMPLATE = json.loads((ROOT / "content" / "template.json").read_text())
 app = FastAPI(title="SystemViva")
 
 
@@ -300,9 +302,20 @@ def guide(page_id: str) -> FileResponse:
     return FileResponse(ROOT / "static" / "guide.html")
 
 
+@app.get("/api/template")
+def template() -> list[dict]:
+    """The steps every problem follows, and how deep each level goes."""
+    return TEMPLATE
+
+
 @app.get("/")
 def home() -> FileResponse:
-    return FileResponse(ROOT / "static" / "index.html")
+    return FileResponse(ROOT / "static" / "welcome.html")
+
+
+@app.get("/interview")
+def interview() -> FileResponse:
+    return FileResponse(ROOT / "static" / "interview.html")
 
 
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")

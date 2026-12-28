@@ -601,7 +601,9 @@ fetch("/api/status").then((r) => r.json()).then(({ mode, languages }) => {
 fetch("/api/problems").then((r) => r.json()).then((list) => {
   problems = list;
   $("problem").replaceChildren(...list.map((p) => new Option(p.title, p.id)));
-  choose(list[0].id);
+  const asked = new URLSearchParams(location.search).get("problem"); // set by the welcome screen
+  if (list.some((p) => p.id === asked)) $("problem").value = asked;
+  choose($("problem").value);
 }).catch(() => message("The problems didn't load. Refresh the page to try again.", true));
 
 // How-to pages. Only approved ones are listed, so this stays hidden until there is one.

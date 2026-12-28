@@ -626,7 +626,7 @@ def review_designs(pack: Pack) -> str:
                for k in ("load_balancer", "service", "cache", "database")), "",
              "These limits are chosen for teaching. Real ones depend on the machine and the work, so a real team measures them.", "",
              "| Other assumptions | Value | Why |", "|---|---|---|",
-             *(f"| {a.name} | {amount(a.value, a.unit)} | {a.why} |" for a in d.assumptions), "", "## 4. Data"]
+             *(f"| {a.name} | {amount(a.value, a.unit)} | {a.why} |" for a in d.assumptions), "", "## 4. Data model"]
     for record in d.data:
         lines += [f"**{record.name}**", "", *(f"- {f}" for f in record.fields), "", record.note, ""]
     lines += ["| What we look up | How often | What makes it fast |", "|---|---|---|",

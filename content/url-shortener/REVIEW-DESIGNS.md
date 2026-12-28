@@ -32,7 +32,7 @@ These limits are chosen for teaching. Real ones depend on the machine and the wo
 | Slow case for a cache lookup | 2 ms | A guess. Everything is in memory. |
 | One trip there and back between our servers | 1 ms | A guess for servers in one region. |
 
-## 4. Data
+## 4. Data model
 **Link**
 
 - code: the short code, and the key we look links up by

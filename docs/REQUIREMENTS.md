@@ -21,7 +21,7 @@ Help people prepare for system design (HLD) by really understanding it, not memo
 
 ## 3. What a learner can do
 
-They choose where to start, and nothing is locked:
+A welcome screen asks three questions: why they came, how much they have done, and which problem. It suggests a level, which they can change. They choose where to start, and nothing is locked:
 
 | Path | What happens |
 |---|---|
@@ -44,7 +44,7 @@ Ten sections, in this order. They sit inside the five steps, so a beginner has o
 | **Need** | 1. Functional requirements | What users can do, what is left out, and questions to ask first |
 | | 2. Non-functional requirements | A target for each goal below that matters here |
 | | 3. Numbers | Traffic and storage, with the working. Each number must decide something |
-| **Data** | 4. Data | What is stored, and how it is looked up |
+| **Data** | 4. Data model | What is stored, and how it is looked up |
 | | 5. API calls | One call for each action, with its errors |
 | **Draw** | 6. High-level design | The simplest design that works, each action traced through it, and the maths behind every count |
 | | 7. Choices | The main choices, such as the database, with options compared against the requirements |
@@ -224,7 +224,7 @@ Each item is shown working and approved before the next one starts.
 1. Fix the simulator, with the cases in section 8 as tests
 2. URL shortener pack: requirements, maths, designs
 3. Full answer page and walkthrough
-4. The guided practice, following the ten-section template
+4. The welcome screen, then guided practice, following the ten-section template
 5. "How to" pages with quizzes, caching first
 6. New judging, with "not sure"
 7. Changed retry problem and progress saved in the browser

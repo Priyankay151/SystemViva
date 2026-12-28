@@ -1,0 +1,17 @@
+[
+  {"step": "Need", "sections": [
+    {"name": "Functional requirements", "beginner": "Say what users can do, and what you leave out.", "experienced": "The same, plus the questions you would ask first."},
+    {"name": "Non-functional requirements", "beginner": "Set targets for the 3 goals that matter most.", "experienced": "Set targets for all 7 goals, and say what each one decides."},
+    {"name": "Numbers", "beginner": "Work out one number, with help.", "experienced": "Work out every number that decides something."}]},
+  {"step": "Data", "sections": [
+    {"name": "Data model", "beginner": "Choose what to store.", "experienced": "Choose what to store, how it is found, and how it could be split."},
+    {"name": "API calls", "beginner": "One call for each thing a user does.", "experienced": "Add errors, and what happens when a call is repeated."}]},
+  {"step": "Draw", "sections": [
+    {"name": "High-level design", "beginner": "Draw the simplest design that works.", "experienced": "Explain why every part is there, and how many you need."},
+    {"name": "Choices", "beginner": "Compare the options for one choice.", "experienced": "Defend at least 3 choices against the other options."}]},
+  {"step": "Stress", "sections": [
+    {"name": "Failures and growth", "beginner": "Break one part, then fix it.", "experienced": "Break several, and say what each fix doesn't solve."}]},
+  {"step": "Judge", "sections": [
+    {"name": "Running it", "beginner": "Say how you would know it broke.", "experienced": "Plan what to watch, how to release, and how to recover data."},
+    {"name": "Security and constraints", "beginner": "Name one way it could be misused, and stop it.", "experienced": "Cover several, and check your design against each limit."}]}
+]

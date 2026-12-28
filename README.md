@@ -104,7 +104,7 @@ Put your key in `.env` as `SARVAM_API_KEY=...`, then:
 uvicorn app.main:app --reload
 ```
 
-Open http://localhost:8000 in Chrome. **No key?** It still runs in a typed offline mode with a simple keyword parser, and the attacks, lessons and retry all work.
+Open http://localhost:8000 in Chrome. The first page asks three questions, and Interview mode is at `/interview`. **No key?** It still runs in a typed offline mode with a simple keyword parser, and the attacks, lessons and retry all work.
 
 Run the tests, which use no credits: `pytest`
 
