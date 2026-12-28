@@ -58,12 +58,12 @@ Design a service that turns a long web address into a short link, and sends anyo
 
 | What | Working | Result | What it tells us |
 |---|---|---|---|
-| Average creates | new links a day ÷ 86400 = 1 million ÷ 86400 | **11.57 a second** | Small. There are 86,400 seconds in a day, and the numbers below build on this one. |
+| Average creates | new links a day ÷ 86,400 = 1 million ÷ 86,400 | **11.57 a second** | Small. There are 86,400 seconds in a day, and the numbers below build on this one. |
 | Creates at the busiest time | average creates × busiest time compared with average = 11.57 × 3 | **34.72 a second** | Very few writes. Writing is not a reason to split the database. |
 | Average opens | average creates × opens for each link = 11.57 × 100 | **1,157 a second** | Reading is the main work, so make looking up one code fast. |
 | Opens at the busiest time | average opens × busiest time compared with average = 1,157 × 3 | **3,472 a second** | One well-indexed database may well handle this, but test it. A cache is a choice here, not a must. |
 | Links after the planned years | new links a day × 365 × years to plan for = 1 million × 365 × 5 | **1.825 billion links** | This is how many different codes we need. |
-| Space for all links | links after the planned years × space for one link ÷ 1000000000 = 1.825 billion × 500 ÷ 1000000000 | **912.5 GB** | Fits on one server, even if indexes double it. Size is not a reason to split the database yet. |
+| Space for all links | links after the planned years × space for one link ÷ 1 billion = 1.825 billion × 500 ÷ 1 billion | **912.5 GB** | Fits on one server, even if indexes double it. Size is not a reason to split the database yet. |
 | Possible codes | symbols in a code to the power of length of a code = 62 to the power of 7 | **3.522 trillion codes** | Far more codes than links, so 7 symbols are enough. |
 | New links for each clash, at the end | possible codes ÷ links after the planned years = 3.522 trillion ÷ 1.825 billion | **1,930 links** | If codes are random, about 1 new link in this many hits a code already in use. Clashes are rare but certain to happen, so the design must handle them. |
 

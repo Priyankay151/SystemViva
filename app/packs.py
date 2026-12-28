@@ -345,22 +345,23 @@ def work_out(formula: str, values: dict[str, float]) -> float:
     return value(ast.parse(formula, mode="eval").body)
 
 
-def numbers(r: Requirements) -> dict[str, float]:
+def numbers(r: Requirements, changes: dict[str, float] | None = None) -> dict[str, float]:
+    """`changes` swaps in a learner's own assumptions, and everything after them follows."""
     values: dict[str, float] = {}
     for item in [*r.assumptions, *r.calculations]:
         if item.id in values:
             raise ValueError(f"{item.id} is defined twice.")
-        values[item.id] = item.value if isinstance(item, Assumption) else work_out(item.formula, values)
+        values[item.id] = (changes or {}).get(item.id, item.value) if isinstance(item, Assumption) else work_out(item.formula, values)
     return values
 
 
-def design_numbers(pack: Pack) -> dict[str, float]:
+def design_numbers(pack: Pack, changes: dict[str, float] | None = None) -> dict[str, float]:
     """Everything a design formula may use: the requirements' numbers, the simulator's limits and its own."""
-    values = numbers(pack.requirements) | {f"limit_{k}": v for k, v in CAPACITY.items() if k != "client"}
+    values = numbers(pack.requirements, changes) | {f"limit_{k}": v for k, v in CAPACITY.items() if k != "client"}
     for item in [*pack.designs.assumptions, *(n for c in pack.designs.decisions for n in c.numbers)]:
         if item.id in values:
             raise ValueError(f"{item.id} is defined twice.")
-        values[item.id] = item.value if isinstance(item, Assumption) else work_out(item.formula, values)
+        values[item.id] = (changes or {}).get(item.id, item.value) if isinstance(item, Assumption) else work_out(item.formula, values)
     return values
 
 
@@ -566,6 +567,7 @@ def _links(pack: Pack) -> dict[str, str]:
 def working(formula: str, values: dict[str, float], name: dict[str, str]) -> str:
     words = "".join(name.get(w, w) for w in _tokens(formula))
     filled = "".join(show(values[w]) if w in values else w for w in _tokens(formula))
+    words, filled = (re.sub(r"(?<![\w.,])\d{4,}(?![\w.])", lambda n: show(float(n[0])), x) for x in (words, filled))  # 1000000000 is hard to read
     return " = ".join(x.replace("**", "to the power of").replace("*", "×").replace("/", "÷") for x in dict.fromkeys((words, filled)))
 
 

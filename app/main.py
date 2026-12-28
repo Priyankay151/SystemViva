@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import scorecard
+from . import practice, scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
 from .guide import available, page_view
@@ -137,7 +137,7 @@ def status() -> dict:
 
 @app.get("/api/problems")
 def problems() -> list[Problem]:
-    return list(PROBLEMS.values())
+    return [p.model_copy(update={"guided": practice.ready(p.id)}) for p in PROBLEMS.values()]
 
 
 def in_language(reply: str, language: Language, session: str) -> str:
@@ -300,6 +300,50 @@ def guide_page(page_id: str) -> dict:
 @app.get("/guide/{page_id}")
 def guide(page_id: str) -> FileResponse:
     return FileResponse(ROOT / "static" / "guide.html")
+
+
+class NumbersRequest(BaseModel):
+    assumptions: dict[str, float] = Field(max_length=10)
+
+
+class CheckRequest(NumbersRequest):
+    task: str = Field(max_length=40)
+    answer: str = Field(max_length=60)
+
+
+def steps_for(problem_id: str) -> practice.Lesson:
+    if not practice.ready(problem_id):
+        raise HTTPException(404, "This problem can't be built step by step yet.")
+    return practice.lesson(problem_id)
+
+
+@app.get("/api/practice/{problem_id}")
+def practice_steps(problem_id: str) -> dict:
+    return practice.view(steps_for(problem_id))
+
+
+@app.post("/api/practice/{problem_id}/numbers")
+def practice_numbers(problem_id: str, request: NumbersRequest) -> list[dict]:
+    """Hints, answers and what they mean, worked out from the learner's own assumptions."""
+    lesson = steps_for(problem_id)
+    try:
+        return practice.tasks(lesson, request.assumptions)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/api/practice/{problem_id}/check")
+def practice_check(problem_id: str, request: CheckRequest) -> practice.Checked:
+    lesson = steps_for(problem_id)
+    try:
+        return practice.check(lesson, request.assumptions, request.task, request.answer)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/build")
+def build() -> FileResponse:
+    return FileResponse(ROOT / "static" / "build.html")
 
 
 @app.get("/api/template")

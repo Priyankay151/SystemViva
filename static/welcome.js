@@ -40,6 +40,10 @@ function remembered() {
   } catch { return {}; }
 }
 
+function started(id) {
+  try { return JSON.parse(localStorage.getItem(`build:${id}`)).at > 0; } catch { return false; }
+}
+
 function suggest({ why, experience }) {
   if (experience === "none") return ["beginner", "You're new to this, so each step comes with more help."];
   if (experience === "lot") return ["experienced", "You've done this before, so each step goes deeper."];
@@ -108,7 +112,7 @@ function plan(focus = true) {
       pick.setAttribute("aria-pressed", String(choices.level === id));
       return pick;
     }));
-    const go = el("a", problem.guided ? "Start step 1" : "Start in Interview mode", "go");
+    const go = el("a", !problem.guided ? "Start in Interview mode" : started(problem.id) ? "Carry on building" : "Start step 1", "go");
     go.href = `/${problem.guided ? "build" : "interview"}?problem=${encodeURIComponent(problem.id)}`;
     return [heading, el("p", problem.brief, "lead"), el("h3", "Your level"), levels,
       el("p", choices.level === suggested ? `We suggest this one. ${reason}` : `You chose this one. We suggested ${LEVELS[suggested]}.`, "why"),

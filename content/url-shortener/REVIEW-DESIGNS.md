@@ -145,7 +145,7 @@ Together, enough parts are running **99.95%** of the time. The target is 99.9%. 
 - What it costs: Splitting it into shards later is work we would have to do ourselves.
 - Storage with a main copy and a standby: space for all links × space with indexes, compared with the links alone × 2 = 912.5 × 2 × 2 = **3,650 GB**. Ordinary disk space on two servers.
 - Memory for one copy, if every link stayed in memory: space for all links × space with indexes, compared with the links alone = 912.5 × 2 = **1,825 GB**. Memory costs far more than disk, and most old links are rarely opened. This counts against an in-memory store.
-- If every open were for the same link, compared with one DynamoDB partition: opens at the busiest time ÷ 3000 = 3,472 ÷ 3000 = **1.157 times its limit**. One partition gives 3,000 up-to-date reads a second. A very popular link could pass that, so a key-value store may still need a cache.
+- If every open were for the same link, compared with one DynamoDB partition: opens at the busiest time ÷ 3,000 = 3,472 ÷ 3,000 = **1.157 times its limit**. One partition gives 3,000 up-to-date reads a second. A very popular link could pass that, so a key-value store may still need a cache.
 - Other options: A key-value store is just as right. Say which need made you choose, not which one is popular.
 
 | Option | Finds a link by its code | Refuses a used code | Keeps a saved link if a server dies | New link works at once | Verdict |
@@ -195,7 +195,7 @@ Together, enough parts are running **99.95%** of the time. The target is 99.9%. 
 
 - Why: Browsers ask us every time, so a link we turn off stops working at once.
 - What it costs: More requests reach us. Our numbers already allow for this, because they count every open.
-- Longest a harmful link could keep working, if browsers remember it for a day: 24 × 60 × 60 ÷ 3600 = **24 hours**. Far too long for a harmful page, so browsers must not remember it.
+- Longest a harmful link could keep working, if browsers remember it for a day: 24 × 60 × 60 ÷ 3,600 = **24 hours**. Far too long for a harmful page, so browsers must not remember it.
 - Other options: The number says what kind of move it is. Cache-Control says whether browsers may remember it. They are two separate choices. ([RFC 9110: HTTP status codes](https://www.rfc-editor.org/rfc/rfc9110.txt), June 2022; [RFC 9111: HTTP caching](https://www.rfc-editor.org/rfc/rfc9111.txt), June 2022)
 
 | Option | What it means | If we send no caching rule | A turned-off link stops at the next open | Verdict |
@@ -240,7 +240,7 @@ Together, enough parts are running **99.95%** of the time. The target is 99.9%. 
 - What it costs: The database does all the work, so watch how busy it is.
 - How much busier before the database is full: what one database handles ÷ (creates at the busiest time + opens at the busiest time) = 5,000 ÷ (34.72 + 3,472) = **1.426 times our busiest traffic**. Plan the cache before traffic grows this much.
 - What the database would do with a cache: creates at the busiest time + opens at the busiest time × (1 - opens the cache answers) = 34.72 + 3,472 × (1 - 0.8) = **729.2 requests a second**. A cache would help a lot, but it solves a problem we don't have yet.
-- Memory it would need, at most: new links a day × opens for each link × part of a day's opens to keep in the cache × space for one link ÷ 1000000000 = 1 million × 100 × 0.2 × 500 ÷ 1000000000 = **10 GB**. Fits on one server. This is a high guess, because it treats every open as a different link.
+- Memory it would need, at most: new links a day × opens for each link × part of a day's opens to keep in the cache × space for one link ÷ 1 billion = 1 million × 100 × 0.2 × 500 ÷ 1 billion = **10 GB**. Fits on one server. This is a high guess, because it treats every open as a different link.
 - Other options: Adding one early is not wrong. It makes opens faster, but a turned-off link must then be removed from two places. ([Amazon Builders' Library: caching challenges](https://aws.amazon.com/builders-library/caching-challenges-and-strategies/))
 
 **Do we need shards?** Not in the five years we plan for.

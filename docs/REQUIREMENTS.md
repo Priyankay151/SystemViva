@@ -81,6 +81,7 @@ Each goal needs a target, a reason, and what it decides in the design.
 | 9. Running it | "How would you know it broke?" | Signals, release, recovery and cost |
 | 10. Security | One misuse and its protection | Several, and each constraint |
 
+- **When building step by step,** beginners choose from options and get hints, and experienced learners answer in their own words first. The answer is always available. Learners may use their own numbers, and our code redoes the maths for them. Each decision stays on screen and is used in later steps.
 - **Security and constraints come last, but we ask about them first.** One opening question is "Are there limits we must work within?", because a late surprise can rule out a whole design. Section 10 checks that the design respects them.
 - Decide what data is needed in section 4. Choose the database in section 7, once the data flow is visible.
 - Never mark someone down for using another order, or for skipping a goal that doesn't matter for the problem, if they say why.

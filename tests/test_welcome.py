@@ -24,5 +24,3 @@ def test_the_path_shows_the_same_sections_as_every_pack():
     assert all(x["beginner"] and x["experienced"] for x in sections)
 
 
-def test_a_problem_is_not_offered_step_by_step_before_it_is_ready():
-    assert not any(p["guided"] for p in client.get("/api/problems").json())

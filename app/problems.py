@@ -10,7 +10,7 @@ class Problem(BaseModel):
     id: str
     title: str
     brief: str  # shown to the learner and given to the interviewer
-    guided: bool = False  # true once it can be built step by step
+    guided: bool = False  # true once the owner has approved its steps; see practice.py
     needs: list[str]  # never name a part here: it would give away the design
     actions: list[Action] = Field(min_length=1)  # what users do, and how often at the busiest time of a normal day
 

@@ -1,0 +1,442 @@
+{
+  "id": "url-shortener",
+  "features": [
+    {
+      "text": "Create a short link.",
+      "kind": "core",
+      "note": "Without this there is nothing to open."
+    },
+    {
+      "text": "Open a short link.",
+      "kind": "core",
+      "note": "This is what people use most, by far."
+    },
+    {
+      "text": "Turn a link off.",
+      "kind": "ours",
+      "note": "Easy to forget. Without it, a link to a harmful page works forever."
+    },
+    {
+      "text": "Choosing your own short name.",
+      "kind": "extra",
+      "note": "If you add it, chosen names and generated codes must never clash."
+    },
+    {
+      "text": "Click counts.",
+      "kind": "extra",
+      "note": "If you add it, you store far more data than the links themselves."
+    },
+    {
+      "text": "Editing where a link goes.",
+      "kind": "extra",
+      "note": "If you add it, nobody may remember the old address for long."
+    }
+  ],
+  "features_write": "What can users do, and what would you leave out for now?",
+  "goals": [
+    {
+      "kind": "scalability",
+      "ask": "How many years of new links should it have room for?",
+      "options": [
+        {
+          "text": "1 year",
+          "keep": "Room for 1 year of links",
+          "effect": "Little to store, but you must plan again soon.",
+          "fit": "fine",
+          "sets": {
+            "years_kept": 1
+          }
+        },
+        {
+          "text": "5 years",
+          "keep": "Room for 5 years of links",
+          "effect": "Long enough to show what grows, without guessing too far ahead.",
+          "fit": "ours",
+          "sets": {
+            "years_kept": 5
+          }
+        },
+        {
+          "text": "10 years",
+          "keep": "Room for 10 years of links",
+          "effect": "Safer, but a guess that far ahead is likely to be wrong.",
+          "fit": "fine",
+          "sets": {
+            "years_kept": 10
+          }
+        }
+      ]
+    },
+    {
+      "kind": "performance",
+      "ask": "Which work must it do most of?",
+      "options": [
+        {
+          "text": "Opening links",
+          "keep": "Opening links comes first",
+          "effect": "A link is made once and opened many times, so make reading fast.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "Creating links",
+          "keep": "Creating links comes first",
+          "effect": "This would lead to a design built for saving. But a link is made once and opened many times.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "Both about the same",
+          "keep": "Opening and creating are equal",
+          "effect": "Possible for some systems. Here, a link is made once and opened many times.",
+          "fit": "poor",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "latency",
+      "ask": "How long may an open take on our side, for 95 of every 100 people?",
+      "options": [
+        {
+          "text": "Under 50 ms",
+          "keep": "95 of 100 opens take under 50 ms",
+          "effect": "People hardly notice it. An open can take only a few steps.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "Under 200 ms",
+          "keep": "95 of 100 opens take under 200 ms",
+          "effect": "Still quick, and easier to reach. The page they are going to adds its own wait.",
+          "fit": "fine",
+          "sets": {}
+        },
+        {
+          "text": "Under 1 second",
+          "keep": "95 of 100 opens take under 1 second",
+          "effect": "People feel this on every link, before the real page even starts to load.",
+          "fit": "poor",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "availability",
+      "ask": "How often must opening a link work?",
+      "options": [
+        {
+          "text": "99% of the time",
+          "keep": "Opening works 99% of the time",
+          "effect": "About {down_two} minutes of dead links a month. That's over 7 hours.",
+          "fit": "poor",
+          "sets": {
+            "target": 0.99
+          }
+        },
+        {
+          "text": "99.9% of the time",
+          "keep": "Opening works 99.9% of the time",
+          "effect": "About {down_three} minutes a month. Every part needs a spare.",
+          "fit": "ours",
+          "sets": {
+            "target": 0.999
+          }
+        },
+        {
+          "text": "99.99% of the time",
+          "keep": "Opening works 99.99% of the time",
+          "effect": "About {down_four} minutes a month. One slow switch to a spare can use most of it, so it costs much more.",
+          "fit": "fine",
+          "sets": {
+            "target": 0.9999
+          }
+        }
+      ]
+    },
+    {
+      "kind": "reliability",
+      "ask": "One server breaks at 3 in the morning. What should happen?",
+      "options": [
+        {
+          "text": "A spare takes over by itself",
+          "keep": "A spare takes over by itself",
+          "effect": "Nobody has to wake up. No part may have only one copy.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "Someone is woken up to fix it",
+          "keep": "Someone is woken up to fix it",
+          "effect": "Links stay dead until that person is awake and done.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "It waits until morning",
+          "keep": "A broken server waits until morning",
+          "effect": "Links are dead for hours, far longer than most targets allow.",
+          "fit": "poor",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "durability",
+      "ask": "A link has been created. May it ever be lost?",
+      "options": [
+        {
+          "text": "Never",
+          "keep": "A saved link is never lost",
+          "effect": "People print links, so a lost one can't be fixed. Save it in two places before saying it is ready.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "Losing the last few seconds is fine",
+          "keep": "The last few seconds may be lost",
+          "effect": "Fine for view counts. But here, someone may already have shared that link.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "Yes, they can make it again",
+          "keep": "A link may be lost",
+          "effect": "They can't. The short link is already in emails and on posters.",
+          "fit": "poor",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "consistency",
+      "ask": "Someone creates a link and opens it at once. What must happen?",
+      "options": [
+        {
+          "text": "It works at once",
+          "keep": "A new link works at once",
+          "effect": "People test a link right after making it. Opens must read the newest data.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "It works within a few seconds",
+          "keep": "A new link works within seconds",
+          "effect": "This makes it easier to add more database copies. But the first try may fail, and people may think it is broken.",
+          "fit": "fine",
+          "sets": {}
+        },
+        {
+          "text": "It works within a few minutes",
+          "keep": "A new link works within minutes",
+          "effect": "Most people test a link immediately, and would think it is broken.",
+          "fit": "poor",
+          "sets": {}
+        }
+      ]
+    }
+  ],
+  "goals_write": {
+    "ask": "Which goal matters most for this problem, and what does it force you to do?",
+    "good_answer": [
+      "I named one goal, not all of them",
+      "I said what goes wrong for users if we miss it",
+      "I said what it changes in the design, such as spare copies or saving in two places"
+    ]
+  },
+  "numbers": [
+    {
+      "id": "down_two",
+      "name": "Minutes down a month at 99%",
+      "formula": "30 * 24 * 60 * (1 - 0.99)",
+      "unit": "minutes",
+      "decision": "Shown beside the choice."
+    },
+    {
+      "id": "down_three",
+      "name": "Minutes down a month at 99.9%",
+      "formula": "30 * 24 * 60 * (1 - 0.999)",
+      "unit": "minutes",
+      "decision": "Shown beside the choice."
+    },
+    {
+      "id": "down_four",
+      "name": "Minutes down a month at 99.99%",
+      "formula": "30 * 24 * 60 * (1 - 0.9999)",
+      "unit": "minutes",
+      "decision": "Shown beside the choice."
+    }
+  ],
+  "inputs": [
+    {
+      "id": "links_per_day",
+      "low": 1000,
+      "high": 1000000000
+    },
+    {
+      "id": "opens_per_link",
+      "low": 1,
+      "high": 10000
+    },
+    {
+      "id": "busy_factor",
+      "low": 1,
+      "high": 20
+    },
+    {
+      "id": "years_kept",
+      "low": 1,
+      "high": 50
+    },
+    {
+      "id": "bytes_per_link",
+      "low": 100,
+      "high": 10000
+    }
+  ],
+  "tasks": [
+    {
+      "id": "creates_average",
+      "ask": "How many links are created each second, on average?",
+      "hints": [
+        "A day has 86,400 seconds: 24 × 60 × 60.",
+        "Divide {links_per_day} by 86,400."
+      ],
+      "traps": [
+        {
+          "formula": "links_per_day / 3600",
+          "say": "You divided by the seconds in an hour. Use the seconds in a day."
+        },
+        {
+          "formula": "links_per_day / 1440",
+          "say": "You divided by the minutes in a day. Use the seconds."
+        }
+      ],
+      "guided": true,
+      "says": "The next two answers build on this one.",
+      "rule": null
+    },
+    {
+      "id": "opens_average",
+      "ask": "How many links are opened each second, on average?",
+      "hints": [
+        "Each link is opened {opens_per_link} times.",
+        "Multiply your last answer, {creates_average}, by {opens_per_link}."
+      ],
+      "traps": [
+        {
+          "formula": "creates_average",
+          "say": "That's how many are created. Each one is opened {opens_per_link} times."
+        },
+        {
+          "formula": "links_per_day * opens_per_link",
+          "say": "That's how many are opened in a whole day. We need one second."
+        }
+      ],
+      "guided": true,
+      "says": "",
+      "rule": {
+        "amount": "opens_average",
+        "limit": "creates_average * 5",
+        "within": "With these numbers, creating is a big part of the work too, so both must be fast.",
+        "over": "Most of the work is reading, so make finding one link fast."
+      }
+    },
+    {
+      "id": "opens_busy",
+      "ask": "How many links are opened each second at the busiest time?",
+      "hints": [
+        "The busiest time has {busy_factor} times the average traffic.",
+        "Multiply {opens_average} by {busy_factor}."
+      ],
+      "traps": [
+        {
+          "formula": "opens_average",
+          "say": "That's the average. The system must also survive the busiest time."
+        },
+        {
+          "formula": "creates_busy",
+          "say": "That's creates at the busiest time. We need opens."
+        }
+      ],
+      "guided": true,
+      "says": "",
+      "rule": {
+        "amount": "creates_busy + opens_busy",
+        "limit": "limit_database",
+        "within": "In our model, one database can answer {limit_database} requests a second, so one is enough for this traffic. You don't need a cache (quick copies of popular answers) yet.",
+        "over": "In our model, one database can answer {limit_database} requests a second, so one can't do this alone. You'll need a cache (quick copies of popular answers), more database copies to read from, or shards (the data split over several servers)."
+      }
+    },
+    {
+      "id": "creates_busy",
+      "ask": "How many links are created each second at the busiest time?",
+      "hints": [
+        "Start from the average, {creates_average} a second.",
+        "Multiply {creates_average} by {busy_factor}."
+      ],
+      "traps": [
+        {
+          "formula": "creates_average",
+          "say": "That's the average. We need the busiest time."
+        }
+      ],
+      "guided": false,
+      "says": "",
+      "rule": {
+        "amount": "creates_busy",
+        "limit": "limit_database",
+        "within": "One database can save this many, so saving alone is no reason to split it.",
+        "over": "One database in our model handles {limit_database} requests a second. This is more, so the links must be split over several servers. Each part is called a shard."
+      }
+    },
+    {
+      "id": "links_total",
+      "ask": "How many links are stored after {years_kept} years?",
+      "hints": [
+        "A year has 365 days.",
+        "Multiply {links_per_day} by 365, then by {years_kept}."
+      ],
+      "traps": [
+        {
+          "formula": "links_per_day * 365",
+          "say": "That's one year. We plan for {years_kept} years."
+        }
+      ],
+      "guided": false,
+      "says": "",
+      "rule": {
+        "amount": "links_total",
+        "limit": "letters ** code_length / 100",
+        "within": "A 7-symbol code is long enough. By the end, about 1 new link in {one_clash_in} hits a code already in use, so it must be able to try again.",
+        "over": "A 7-symbol code is too short. By the end, more than 1 new link in 100 would hit a code already in use. Use a longer code."
+      }
+    },
+    {
+      "id": "storage_gb",
+      "ask": "How much space do the links need, in GB?",
+      "hints": [
+        "Multiply the number of links by the size of one. 1 GB is 1 billion bytes.",
+        "Multiply {links_total} by {bytes_per_link}, then divide by 1 billion."
+      ],
+      "traps": [
+        {
+          "formula": "links_total * bytes_per_link",
+          "say": "That's in bytes. Divide by 1 billion to get GB."
+        },
+        {
+          "formula": "links_per_day * 365 * bytes_per_link / 1000000000",
+          "say": "That's one year. We plan for {years_kept} years."
+        }
+      ],
+      "guided": false,
+      "says": "",
+      "rule": {
+        "amount": "storage_gb * index_factor",
+        "limit": "server_gb",
+        "within": "We double it to leave room for indexes, which make finding a link fast. It still fits on one server, where we allow {server_gb} GB.",
+        "over": "We double it to leave room for indexes, which make finding a link fast. That is more than the {server_gb} GB we allow on one server, so the links must be split over several servers. Each part is called a shard."
+      }
+    }
+  ]
+}
