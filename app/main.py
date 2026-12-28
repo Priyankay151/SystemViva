@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import practice, scorecard
+from . import practice, practice_design, scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
 from .guide import available, page_view
@@ -319,7 +319,7 @@ def steps_for(problem_id: str) -> practice.Lesson:
 
 @app.get("/api/practice/{problem_id}")
 def practice_steps(problem_id: str) -> dict:
-    return practice.view(steps_for(problem_id))
+    return practice.view(steps_for(problem_id)) | {"design": practice_design.ready(problem_id)}
 
 
 @app.post("/api/practice/{problem_id}/numbers")
@@ -337,6 +337,41 @@ def practice_check(problem_id: str, request: CheckRequest) -> practice.Checked:
     lesson = steps_for(problem_id)
     try:
         return practice.check(lesson, request.assumptions, request.task, request.answer)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+class DesignRequest(NumbersRequest):
+    """What the learner decided in the first three steps."""
+    target: float | None = None
+    kept: list[int] = Field(max_length=20)
+
+
+class TestRequest(DesignRequest):
+    counts: practice_design.Counts
+
+
+def design_for(problem_id: str) -> practice_design.DesignLesson:
+    if not practice_design.ready(problem_id):
+        raise HTTPException(404, "This part isn't ready yet.")
+    return practice_design.design_lesson(problem_id)
+
+
+@app.post("/api/practice/{problem_id}/design")
+def practice_design_steps(problem_id: str, request: DesignRequest) -> dict:
+    built = design_for(problem_id)
+    try:
+        return practice_design.view(built, practice_design.known(built, request.assumptions, request.target, request.kept))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/api/practice/{problem_id}/design/test")
+def practice_design_test(problem_id: str, request: TestRequest) -> practice_design.Tested:
+    """Runs the learner's own design with the learner's own numbers. No model is involved."""
+    built = design_for(problem_id)
+    try:
+        return practice_design.test(built, practice_design.known(built, request.assumptions, request.target, request.kept), request.counts)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

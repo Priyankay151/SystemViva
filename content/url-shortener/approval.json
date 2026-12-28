@@ -12,7 +12,11 @@
     "date": "2026-12-28"
   },
   "practice": {
-    "fingerprint": "3cf03b0012b4f9f170aefb4a6544ccacac3e7e09adea93418477bebf2249a194",
+    "fingerprint": "a3ac8d7bb23dc0d9a731363c8c8f76f00bf08dc305d889d2f807ae8fa7a52719",
+    "date": "2026-12-28"
+  },
+  "practice-design": {
+    "fingerprint": "63aa404a9e97de2ba5d75be3e3a7aa0960f03ae278bea197024d60a09eaa077b",
     "date": "2026-12-28"
   }
 }

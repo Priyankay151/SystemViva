@@ -4,9 +4,11 @@
 const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get("problem") || "url-shortener";
 const KEY = `build:${id}`;
-const FIT = { ours: "Our choice too.", fine: "Also a fine choice.", poor: "Not a good fit here." };
+const FIT = { ours: "Our choice too.", fine: "Also a fine choice.", poor: "Not a good fit here.", possible: "It can work, but other options fit better." };
 let lesson, sections, level, screens = [], sums = [], online = false;
-let state = { at: 0, asked: [], features: [], compared: false, words: {}, goals: {}, inputs: {}, solved: {}, hints: {} };
+const fresh = () => ({ at: 0, asked: [], features: [], compared: false, words: {}, goals: {}, inputs: {}, solved: {}, hints: {},
+  fields: [], parts: [], ticked: {}, choices: {}, counts: null, tested: false }); // the second line is for steps 4 to 7
+let state = fresh();
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -36,6 +38,8 @@ const inputs = () => Object.fromEntries(lesson.inputs.map((i) => [i.id, state.in
 // A goal can set a number used later, such as how many years to plan for.
 const fromGoals = () => Object.assign({}, ...Object.keys(state.goals).map((kind) => chosen(kind)?.sets ?? {}));
 
+const ready = () => (design ? 7 : 3); // how many of the ten steps can be done today
+
 function plan() {
   const goals = level === "beginner" ? lesson.focus.map((kind) => lesson.goals.find((g) => g.kind === kind)) : lesson.goals;
   return [
@@ -44,11 +48,16 @@ function plan() {
     ...(level === "beginner" ? [] : [{ section: 1, draw: explainGoal }]),
     { section: 2, draw: assumptions },
     ...sums.filter((t) => level !== "beginner" || t.guided).map((t) => ({ section: 2, draw: () => solve(t.id) })),
-    { section: 2, draw: results }, { section: 3, draw: done },
+    { section: 2, draw: results }, ...(design ? designScreens() : []), { section: ready(), draw: done },
   ];
 }
 
-function go(to) {
+async function go(to) {
+  // Changing an earlier decision can change what the later steps ask and say.
+  if (screens[to]?.section >= 3) {
+    try { await loadDesign(); } catch (error) { return $("ask").append(el("p", error.message, "wrong")); }
+    screens = plan();
+  }
   state.at = Math.max(0, Math.min(to, screens.length - 1));
   save();
   render(true);
@@ -84,7 +93,7 @@ function progress() {
     item.append(jump);
     return item;
   }));
-  $("progress").replaceChildren(list, el("p", now < 3 ? `Step ${now + 1} of ${sections.length}: ${sections[now]}` : `Steps 1 to 3 of ${sections.length} are done`));
+  $("progress").replaceChildren(list, el("p", now < ready() ? `Step ${now + 1} of ${sections.length}: ${sections[now]}` : `Steps 1 to ${ready()} of ${sections.length} are done`));
 }
 
 function soFar() {
@@ -92,7 +101,7 @@ function soFar() {
   const group = (title, lines) => {
     const list = el("ul");
     list.append(...lines.map(([main, detail]) => { const item = el("li", main); if (detail) item.append(" ", el("span", detail)); return item; }));
-    parts.push(el("h3", title), list);
+    parts.unshift(el("h3", title), list); // the newest decisions come first, so they are always in view
   };
   if (state.compared) {
     group("Users can", state.features.map((i) => [lesson.features[i].text]));
@@ -107,6 +116,7 @@ function soFar() {
   }
   const solved = sums.filter((t) => state.solved[t.id]);
   if (solved.length) group("So it must handle", solved.map((t) => [`${t.name}:`, t.answer]));
+  designSoFar(group);
   box.replaceChildren(...(parts.length ? parts : [el("p", "Nothing yet. Each decision you make is kept here, and later steps build on it.")]));
 }
 
@@ -195,15 +205,17 @@ function chooseGoal(goal, i, count) {
   return [el("p", `${name(goal.kind)}, goal ${i + 1} of ${count}`, "count"), el("h2", goal.ask), list, more, next];
 }
 
-function explainGoal() {
-  const { ask, good_answer: good } = lesson.goals_write, said = Boolean(state.words.goalsDone), box = el("div");
+const explainGoal = () => explain({ ...lesson.goals_write, id: "goals" });
+
+function explain({ id: key, ask, good_answer: good }) {
+  const said = Boolean(state.words[`${key}Done`]), box = el("div");
   if (said) {
     const list = el("ul");
     list.append(...good.map((text) => el("li", text)));
-    box.append(el("p", `You said: ${state.words.goals}`, "note"), el("h3", "Read your answer again. Is all of this true?"), list,
-      button("Change my answer", () => { delete state.words.goalsDone; save(); render(true); }, "quiet"));
+    box.append(el("p", `You said: ${state.words[key]}`, "note"), el("h3", "Read your answer again. Is all of this true?"), list,
+      button("Change my answer", () => { delete state.words[`${key}Done`]; save(); render(true); }, "quiet"));
   }
-  return [el("h2", ask), ...(said ? [box] : writing("goals", () => { state.words.goalsDone = true; save(); render(true); })), actions(said)];
+  return [el("h2", ask), ...(said ? [box] : writing(key, () => { state.words[`${key}Done`] = true; save(); render(true); })), actions(said)];
 }
 
 // Step 3: choose the assumptions, then work out what they mean.
@@ -284,10 +296,10 @@ function done() {
   const link = el("a", "Try the whole design in Interview mode", "go"), row = el("div", "", "actions"), alone = Object.values(state.solved).filter((how) => how === "alone").length;
   link.href = `/interview?problem=${encodeURIComponent(id)}`;
   row.append(link, button("Back", () => go(state.at - 1), "quiet"));
-  return [el("h2", "You know what to build"), el("p", "You decided what it must do, how well it must work, and how much it must handle. That is what every later choice depends on.", "lead"),
+  return [el("h2", design ? "You have a working design" : "You know what to build"), el("p", design ? "You went from a one-line problem to a design that handles your traffic, and keeps working when a server dies." : "You decided what it must do, how well it must work, and how much it must handle. That is what every later choice depends on.", "lead"),
     el("p", `You worked out ${alone} of ${Object.keys(state.solved).length} numbers without a hint.`, "why"),
-    el("p", "The next steps, from data to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.", "note"), row,
-    button("Start this problem again", () => { state = { at: 0, asked: [], features: [], compared: false, words: {}, goals: {}, inputs: {}, solved: {}, hints: {} }; refresh().then(() => go(0)); }, "quiet")];
+    el("p", `The next steps, from ${design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
+    button("Start this problem again", () => { state = fresh(); refresh().then(() => go(0)); }, "quiet")];
 }
 
 // A box to write in, or speak into when a Sarvam key is set.
@@ -346,6 +358,7 @@ function speakButton(text, says, use) {
 
 async function refresh() {
   sums = await post(`/api/practice/${encodeURIComponent(id)}/numbers`, { assumptions: inputs() });
+  await loadDesign();
   screens = plan();
 }
 function restore() {
@@ -370,9 +383,9 @@ const load = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(String
   if (level !== "experienced") level = "beginner";
   restore();
   state.level = level;
-  $("title").textContent = `${lesson.title} · ${name(level)}${lesson.approved ? "" : " · Preview"}`;
   $("interview").href = `/interview?problem=${encodeURIComponent(id)}`;
   await refresh().catch(() => { state.inputs = {}; return refresh(); }); // saved numbers may no longer be allowed
+  $("title").textContent = `${lesson.title} · ${name(level)}${lesson.approved && (!design || design.approved) ? "" : " · Preview"}`;
   go(state.at);
 })().catch((error) => {
   const link = el("a", "Go to Interview mode", "go"), missing = error.message === "404";

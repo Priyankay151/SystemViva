@@ -99,10 +99,10 @@
       "ask": "How long may an open take on our side, for 95 of every 100 people?",
       "options": [
         {
-          "text": "Under 50 ms",
-          "keep": "95 of 100 opens take under 50 ms",
-          "effect": "People hardly notice it. An open can take only a few steps.",
-          "fit": "ours",
+          "text": "Under 1 second",
+          "keep": "95 of 100 opens take under 1 second",
+          "effect": "People feel this on every link, before the real page even starts to load.",
+          "fit": "poor",
           "sets": {}
         },
         {
@@ -113,10 +113,10 @@
           "sets": {}
         },
         {
-          "text": "Under 1 second",
-          "keep": "95 of 100 opens take under 1 second",
-          "effect": "People feel this on every link, before the real page even starts to load.",
-          "fit": "poor",
+          "text": "Under 50 ms",
+          "keep": "95 of 100 opens take under 50 ms",
+          "effect": "People hardly notice it. An open can take only a few steps.",
+          "fit": "ours",
           "sets": {}
         }
       ]
@@ -159,17 +159,17 @@
       "ask": "One server breaks at 3 in the morning. What should happen?",
       "options": [
         {
-          "text": "A spare takes over by itself",
-          "keep": "A spare takes over by itself",
-          "effect": "Nobody has to wake up. No part may have only one copy.",
-          "fit": "ours",
-          "sets": {}
-        },
-        {
           "text": "Someone is woken up to fix it",
           "keep": "Someone is woken up to fix it",
           "effect": "Links stay dead until that person is awake and done.",
           "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "A spare takes over by itself",
+          "keep": "A spare takes over by itself",
+          "effect": "Nobody has to wake up. No part may have only one copy.",
+          "fit": "ours",
           "sets": {}
         },
         {
@@ -186,10 +186,10 @@
       "ask": "A link has been created. May it ever be lost?",
       "options": [
         {
-          "text": "Never",
-          "keep": "A saved link is never lost",
-          "effect": "People print links, so a lost one can't be fixed. Save it in two places before saying it is ready.",
-          "fit": "ours",
+          "text": "Yes, they can make it again",
+          "keep": "A link may be lost",
+          "effect": "They can't. The short link is already in emails and on posters.",
+          "fit": "poor",
           "sets": {}
         },
         {
@@ -200,10 +200,10 @@
           "sets": {}
         },
         {
-          "text": "Yes, they can make it again",
-          "keep": "A link may be lost",
-          "effect": "They can't. The short link is already in emails and on posters.",
-          "fit": "poor",
+          "text": "Never",
+          "keep": "A saved link is never lost",
+          "effect": "People print links, so a lost one can't be fixed. Save it in two places before saying it is ready.",
+          "fit": "ours",
           "sets": {}
         }
       ]
@@ -213,10 +213,10 @@
       "ask": "Someone creates a link and opens it at once. What must happen?",
       "options": [
         {
-          "text": "It works at once",
-          "keep": "A new link works at once",
-          "effect": "People test a link right after making it. Opens must read the newest data.",
-          "fit": "ours",
+          "text": "It works within a few minutes",
+          "keep": "A new link works within minutes",
+          "effect": "Most people test a link immediately, and would think it is broken.",
+          "fit": "poor",
           "sets": {}
         },
         {
@@ -227,10 +227,10 @@
           "sets": {}
         },
         {
-          "text": "It works within a few minutes",
-          "keep": "A new link works within minutes",
-          "effect": "Most people test a link immediately, and would think it is broken.",
-          "fit": "poor",
+          "text": "It works at once",
+          "keep": "A new link works at once",
+          "effect": "People test a link right after making it. Opens must read the newest data.",
+          "fit": "ours",
           "sets": {}
         }
       ]

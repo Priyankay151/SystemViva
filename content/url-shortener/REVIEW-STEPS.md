@@ -33,9 +33,9 @@
 
 | Option | We say | Feedback |
 |---|---|---|
-| Under 50 ms | Our choice | People hardly notice it. An open can take only a few steps. |
-| Under 200 ms | Also fine | Still quick, and easier to reach. The page they are going to adds its own wait. |
 | Under 1 second | Poor fit here | People feel this on every link, before the real page even starts to load. |
+| Under 200 ms | Also fine | Still quick, and easier to reach. The page they are going to adds its own wait. |
+| Under 50 ms | Our choice | People hardly notice it. An open can take only a few steps. |
 
 **Availability: How often must opening a link work?**
 
@@ -49,25 +49,25 @@
 
 | Option | We say | Feedback |
 |---|---|---|
-| A spare takes over by itself | Our choice | Nobody has to wake up. No part may have only one copy. |
 | Someone is woken up to fix it | Poor fit here | Links stay dead until that person is awake and done. |
+| A spare takes over by itself | Our choice | Nobody has to wake up. No part may have only one copy. |
 | It waits until morning | Poor fit here | Links are dead for hours, far longer than most targets allow. |
 
 **Durability: A link has been created. May it ever be lost?**
 
 | Option | We say | Feedback |
 |---|---|---|
-| Never | Our choice | People print links, so a lost one can't be fixed. Save it in two places before saying it is ready. |
-| Losing the last few seconds is fine | Poor fit here | Fine for view counts. But here, someone may already have shared that link. |
 | Yes, they can make it again | Poor fit here | They can't. The short link is already in emails and on posters. |
+| Losing the last few seconds is fine | Poor fit here | Fine for view counts. But here, someone may already have shared that link. |
+| Never | Our choice | People print links, so a lost one can't be fixed. Save it in two places before saying it is ready. |
 
 **Consistency: Someone creates a link and opens it at once. What must happen?**
 
 | Option | We say | Feedback |
 |---|---|---|
-| It works at once | Our choice | People test a link right after making it. Opens must read the newest data. |
-| It works within a few seconds | Also fine | This makes it easier to add more database copies. But the first try may fail, and people may think it is broken. |
 | It works within a few minutes | Poor fit here | Most people test a link immediately, and would think it is broken. |
+| It works within a few seconds | Also fine | This makes it easier to add more database copies. But the first try may fail, and people may think it is broken. |
+| It works at once | Our choice | People test a link right after making it. Opens must read the newest data. |
 
 ## 3. Numbers
 Shown here with our own assumptions. Learners can change them, and every line follows.

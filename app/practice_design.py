@@ -1,0 +1,437 @@
+"""Steps 4 to 7: data, API calls, the design and its choices, all following the learner's earlier decisions.
+
+The learner's design is tested by our simulator with their own numbers, and compared with one sized by the same rules.
+These steps are approved separately from the first three:
+    python -m app.practice_design review url-shortener
+    python -m app.practice_design approve url-shortener     (only the owner runs this)
+"""
+import hashlib
+import json
+import math
+import os
+import sys
+from datetime import date
+from functools import cache
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from . import packs, practice
+from .attacks import HOLDS
+from .graph import Edge, Graph, Node
+from .packs import Strict, fill, show, work_out
+from .practice import Lesson, Write
+from .problems import PROBLEMS
+from .simulate import CAPACITY, simulate
+
+Fit = Literal["ours", "fine", "possible", "poor"]
+Kind = Literal["core", "ours", "extra", "poor"]
+Section = Literal["Data model", "API calls", "High-level design", "Choices"]
+FITS = {"our choice": "ours", "also right": "fine", "possible": "possible", "wrong here": "poor"}
+NAMES = {"lb": "load balancer", "app": "app server", "cache": "cache", "db": "database"}
+
+
+class Change(Strict):
+    """What we say instead when the learner's numbers or features make `amount` larger than `limit`."""
+    amount: str
+    limit: str
+    fit: Fit
+    effect: str
+
+
+class ItemChange(Strict):
+    amount: str
+    limit: str
+    kind: Kind
+    note: str
+
+
+class Item(Strict):
+    text: str
+    kind: Kind
+    note: str
+    change: ItemChange | None
+
+
+class Option(Strict):
+    text: str
+    keep: str
+    effect: str
+    fit: Fit
+    change: Change | None
+
+
+class Question(Strict):
+    id: str
+    section: Section
+    ask: str
+    options: list[Option] = Field(min_length=3, max_length=3)
+    experienced: bool  # only experienced learners are asked
+    only_if: str | None  # asked only when this is more than 0
+
+
+class DecisionQuestion(Strict):
+    """A choice that is already compared in the pack. `swaps` put the learner's numbers into the pack's own words."""
+    id: str
+    question: str
+    experienced: bool
+    only_if: str | None
+    keep: list[str]
+    swaps: list[tuple[str, str]]
+    changes: dict[str, Change]
+
+
+class WriteStep(Write):
+    id: str
+    section: Section
+
+
+class DesignSteps(Strict):
+    id: str
+    fields: list[Item]
+    parts: list[Item]
+    questions: list[Question]
+    decisions: list[DecisionQuestion]
+    writes: list[WriteStep]
+
+
+class Counts(BaseModel):
+    lb: int = Field(ge=1, le=10_000_000)
+    app: int = Field(ge=1, le=10_000_000)
+    cache: int = Field(ge=0, le=10_000_000)  # 0 means there is no cache
+    db: int = Field(ge=1, le=10)
+    shards: int = Field(ge=1, le=10_000_000)
+
+
+class Check(BaseModel):
+    ok: bool
+    say: str
+
+
+class Tested(BaseModel):
+    passed: bool
+    checks: list[Check]
+    extra: str  # said when it passes with more than it needs
+
+
+class DesignLesson(BaseModel):
+    lesson: Lesson
+    steps: DesignSteps
+
+    @model_validator(mode="after")
+    def they_agree(self):
+        d, wrong = self.lesson.pack.designs, []
+        ours = known(self, {}, None, [i for i, f in enumerate(self.lesson.steps.features) if f.kind != "extra"])
+        for q in self.steps.questions:
+            if [_option(o, ours)["fit"] for o in q.options].count("ours") != 1:
+                wrong.append(f"{q.id}: exactly one option must be ours.")
+        compared = {c.question: c for c in d.decisions}
+        for q in self.steps.decisions:
+            c = compared.get(q.question)
+            if not c or not c.options:
+                wrong.append(f"{q.id}: the pack doesn't compare options for this.")
+                continue
+            if len(q.keep) != len(c.options) or not set(q.changes) <= {o.name for o in c.options}:
+                wrong.append(f"{q.id}: the options don't match the pack.")
+            text = json.dumps([o.model_dump() for o in c.options], ensure_ascii=False)
+            for old, new in q.swaps:
+                if old not in text or fill(new, ours) != old:
+                    wrong.append(f"{q.id}: '{new}' doesn't say what the pack says.")
+            if any(_over(x, ours) for x in q.changes.values()):
+                wrong.append(f"{q.id}: with our numbers, the pack's own answer must stand.")
+        graph = d.reference.graph
+        drawn = {n.id: n.replicas for n in graph.nodes if n.type != "client"}
+        if {r["part"]: r["copies"] for r in sizing(self, ours, False)} != drawn or ours["cache_needed"]:
+            wrong.append("Sized with our numbers, the design must be the pack's own.")
+        if wrong:
+            raise ValueError(" ".join(wrong))
+        for change in [x.change for x in (*self.steps.fields, *self.steps.parts, *(o for q in self.steps.questions for o in q.options)) if x.change]:
+            fill(change.note if isinstance(change, ItemChange) else change.effect, ours)
+        for q in self.steps.decisions:
+            for change in q.changes.values():
+                fill(change.effect, ours)
+        view(self, ours)
+        return self
+
+
+def _over(rule: Change | ItemChange, values: dict[str, float]) -> bool:
+    return work_out(rule.amount, values) > work_out(rule.limit, values)
+
+
+def known(built: DesignLesson, assumptions: dict[str, float], target: float | None, kept: list[int]) -> dict[str, float]:
+    """Every number these steps may use, from what the learner decided earlier."""
+    allowed = {o.sets["target"] for g in built.lesson.steps.goals for o in g.options if "target" in o.sets}
+    if target is not None and target not in allowed:
+        raise ValueError("Choose one of the availability targets.")
+    values = practice.values_for(built.lesson, assumptions)
+    if target is not None:
+        values["target"] = target
+    values |= {f"kept_{i}": float(i in kept) for i in range(len(built.lesson.steps.features))}
+    total = values["creates_busy"] + values["opens_busy"]
+    space = math.ceil(values["storage_gb"] * values["index_factor"] / values["server_gb"])
+    plain = max(space, math.ceil(total / values["limit_database"]))
+    missed = values["creates_busy"] + values["opens_busy"] * (1 - values["hit_share"])
+    helped = max(space, math.ceil(missed / values["limit_database"]))
+    symbols = next(n for n in range(1, 50) if values["letters"] ** n >= 100 * values["links_total"])
+    return values | {
+        "total_busy": total, "missed_busy": missed, "shards_plain": plain, "shards_cache": helped,
+        "cache_needed": float(helped < plain), "shards_needed": min(helped, plain),  # a cache earns its place by saving shards
+        "creates_round": max(1, round(values["creates_busy"])), "at_risk": math.ceil(values["creates_busy"] * values["delay_seconds"]),
+        "code_symbols": max(values["code_length"], symbols),
+        "counter_symbols": next(n for n in range(1, 50) if values["letters"] ** n >= values["links_total"])}
+
+
+def too_few(need: int, spares: int, up: float) -> float:
+    """How often fewer than `need` of `need + spares` machines work. The same sum as packs.enough_running, for any size."""
+    n, down, total = need + spares, 1 - up, 0.0
+    j = spares + 1
+    term = math.exp(math.lgamma(n + 1) - math.lgamma(j + 1) - math.lgamma(n - j + 1) + j * math.log(down) + (n - j) * math.log(up))
+    while j <= n:
+        total += term
+        step = (n - j) / (j + 1) * down / up
+        if step < 1 and term < 1e-15:
+            break
+        term, j = term * step, j + 1
+    return min(1.0, total)
+
+
+def needs(values: dict[str, float], with_cache: bool) -> dict[str, int]:
+    """How many must be running at the busiest time. A database shard needs one main copy."""
+    found = {"lb": math.ceil(values["total_busy"] / values["limit_load_balancer"]), "app": math.ceil(values["total_busy"] / values["limit_service"])}
+    if with_cache:
+        found["cache"] = math.ceil(values["opens_busy"] / values["limit_cache"])
+    return found | {"db": 1}
+
+
+def sizing(built: DesignLesson, values: dict[str, float], with_cache: bool) -> list[dict]:
+    """Our own answer for these numbers: just enough, plus the fewest spares that meet the target."""
+    need, up = needs(values, with_cache), values["server_up"]
+    spares = {part: max(1, int(n * (1 - up) / up)) for part, n in need.items()}
+    chance = {part: too_few(n, spares[part], up) for part, n in need.items()}
+    while math.prod(1 - c for c in chance.values()) < values["target"]:
+        worst = max(chance, key=chance.get)
+        spares[worst] += 1
+        chance[worst] = too_few(need[worst], spares[worst], up)
+    shards = int(values["shards_cache" if with_cache else "shards_plain"])
+    by_traffic = values["missed_busy" if with_cache else "total_busy"]
+    space = values["storage_gb"] * values["index_factor"]
+    amount = {"lb": (values["total_busy"], "limit_load_balancer"), "app": (values["total_busy"], "limit_service"),
+              "cache": (values["opens_busy"], "limit_cache")}
+    rows = []
+    for part, n in need.items():
+        if part == "db":
+            why = (f"{show(round(by_traffic))} ÷ {show(values['limit_database'])} requests a second, and {show(space)} ÷ {show(values['server_gb'])} GB, "
+                   f"so {show(shards)} {'shard' if shards == 1 else 'shards'}")
+        else:
+            why = f"{show(round(amount[part][0]))} ÷ {show(values[amount[part][1]])} requests a second, so {show(n)}"
+        rows.append({"part": part, "name": NAMES[part].capitalize(), "why": why, "spares": spares[part], "copies": n + spares[part],
+                     "shards": shards if part == "db" else 1})
+    return rows
+
+
+def _graph(counts: Counts) -> Graph:
+    """The learner's design. Sizes are already checked, so very large ones skip the drawing's own limit of 50."""
+    def node(i: str, kind: str, copies: int, shards: int = 1) -> Node:
+        return Node.model_construct(id=i, type=kind, label=NAMES.get(i, "users").capitalize(), replicas=copies, shards=shards, standby=i == "db")
+    nodes = [node("users", "client", 1), node("lb", "load_balancer", counts.lb), node("app", "service", counts.app), node("db", "database", counts.db, counts.shards)]
+    edges = [("users", "lb"), ("lb", "app"), ("app", "db")]
+    if counts.cache:
+        nodes.append(node("cache", "cache", counts.cache))
+        edges.append(("app", "cache"))
+    return Graph.model_construct(nodes=nodes, edges=[Edge(source=a, target=b) for a, b in edges])
+
+
+def _percent(share: float) -> str:
+    """Rounded down, so a design that just misses its target never looks as if it met it."""
+    return f"{math.floor(share * 100_000) / 1000:g}%"
+
+
+def test(built: DesignLesson, values: dict[str, float], counts: Counts) -> Tested:
+    graph, checks = _graph(counts), []
+    have = {k: v for k, v in counts.model_dump().items() if k in NAMES and v}
+    actions = [a.model_copy(update={"rps": values["creates_busy" if a.writes else "opens_busy"]}) for a in PROBLEMS[built.steps.id].actions]
+    normal = simulate(graph, actions)
+    busy = normal.success_rate >= HOLDS
+    if busy:
+        checks.append(Check(ok=True, say=f"It handles your busiest time: {show(round(values['total_busy']))} requests a second."))
+    else:
+        for part, node in normal.nodes.items():
+            if node.status == "overloaded":
+                checks.append(Check(ok=False, say=f"{NAMES[part].capitalize()}: {show(round(node.load))} requests a second arrive, but yours can handle {show(round(node.capacity))}."))
+        lost = []
+    if busy:
+        lost = [(part, simulate(graph, actions, killed=[part]).success_rate) for part in have]
+        failed = [(part, rate) for part, rate in lost if rate < HOLDS]
+        for part, rate in failed:
+            only = have[part] == 1
+            result = "nothing works" if rate == 0 else f"only about {rate:.0%} of requests work"
+            checks.append(Check(ok=False, say=f"If {'your only' if only else 'one'} {NAMES[part]}{' copy' if part == 'db' else ''} dies, {result}. Add a spare."
+                                if counts.shards == 1 or part != "db" else "If the only copy of one shard dies, its links stop working. Add a spare copy to each shard."))
+        if not failed:
+            checks.append(Check(ok=True, say="It keeps working when any one server dies."))
+    space, room = values["storage_gb"] * values["index_factor"], values["server_gb"] * counts.shards
+    checks.append(Check(ok=space <= room, say=f"The links need {show(space)} GB with indexes, and you have room for {show(room)} GB."))
+    checks.append(Check(ok=counts.db > 1, say="Every link is kept in more than one place." if counts.db > 1
+                        else "Links are kept in only one place. If that server is lost, so are the links saved since the last backup."))
+    if all(c.ok for c in checks):
+        need = needs(values, bool(counts.cache))
+        chance = {part: too_few(n, have[part] - n, values["server_up"]) for part, n in need.items()}
+        running = math.prod(1 - c for c in chance.values())
+        ok = running >= values["target"]
+        say = f"Enough servers are running {_percent(running)} of the time. Your target is {values['target'] * 100:g}%."
+        checks.append(Check(ok=ok, say=say if ok else f"{say} The {NAMES[max(chance, key=chance.get)]} is the weakest part, so add a spare there."))
+    passed, extra = all(c.ok for c in checks), ""
+    if passed:
+        rows = {r["part"]: r for r in sizing(built, values, bool(counts.cache))}
+        more = [f"{show(r['copies'])} {NAMES[p]}{' copies' if p == 'db' else 's'}" for p, r in rows.items() if have[p] > r["copies"]]
+        if counts.shards > rows["db"]["shards"]:
+            more.append(f"{show(rows['db']['shards'])} {'shard' if rows['db']['shards'] == 1 else 'shards'}")
+        extra = f"You have more than your numbers need. This would be enough: {', '.join(more)}." if more else ""
+    return Tested(passed=passed, checks=checks, extra=extra)
+
+
+def _item(item: Item, values: dict[str, float]) -> dict:
+    changed = item.change and _over(item.change, values)
+    return {"text": item.text, "kind": item.change.kind if changed else item.kind, "note": fill(item.change.note if changed else item.note, values)}
+
+
+def _option(option: Option, values: dict[str, float]) -> dict:
+    changed = option.change and _over(option.change, values)
+    # {code} is part of an address here, not a number.
+    effect = (option.change.effect if changed else option.effect).replace("{code}", "\0")
+    return {"text": option.text, "keep": option.keep, "fit": option.change.fit if changed else option.fit,
+            "effect": fill(effect, values).replace("\0", "{code}"), "rows": []}
+
+
+def _asked(only_if: str | None, values: dict[str, float]) -> bool:
+    return only_if is None or work_out(only_if, values) > 0
+
+
+def view(built: DesignLesson, values: dict[str, float]) -> dict:
+    s, compared = built.steps, {c.question: c for c in built.lesson.pack.designs.decisions}
+    questions = [{"id": q.id, "section": q.section, "ask": q.ask, "experienced": q.experienced, "options": [_option(o, values) for o in q.options]}
+                 for q in s.questions if _asked(q.only_if, values)]
+    for q in s.decisions:
+        if not _asked(q.only_if, values):
+            continue
+        c, options = compared[q.question], []
+
+        def words(text: str) -> str:
+            for old, new in q.swaps:
+                text = text.replace(old, fill(new, values))
+            return text.replace("**", "")
+        for o, keep in zip(c.options, q.keep):
+            change = q.changes.get(o.name)
+            changed = change is not None and _over(change, values)
+            effect = words(o.problem)
+            if FITS[o.verdict] in ("ours", "fine"):  # a good option gets its reason first, then what it costs
+                effect = (f"{c.why} " if FITS[o.verdict] == "ours" else "") + f"The cost: {effect[0].lower()}{effect[1:]}"
+            options.append({"text": o.name, "keep": keep, "fit": change.fit if changed else FITS[o.verdict],
+                            "effect": fill(change.effect, values) if changed else effect,
+                            "rows": [[need, words(answer)] for need, answer in zip(c.must, o.answers)] + [["Choose it when", o.choose_when]]})
+        options.sort(key=lambda o: o["text"])  # so our choice isn't always the first one
+        questions.append({"id": q.id, "section": "Choices", "ask": q.question, "experienced": q.experienced, "options": options})
+    sizes = {name: sizing(built, values, flag) for name, flag in (("plain", False), ("cache", True))}
+    limits = {"lb": "limit_load_balancer", "app": "limit_service", "cache": "limit_cache"}
+    return {"approved": approved(built), "questions": questions,
+            "fields": [_item(i, values) for i in s.fields], "parts": [_item(i, values) for i in s.parts],
+            "writes": [w.model_dump() for w in s.writes], "sizes": sizes,
+            "limits": {part: f"One handles {show(values[name])} requests a second" for part, name in limits.items()} | {
+                "db": "Only the main copy answers. The others wait to take over",
+                "shards": f"Each holds up to {show(values['server_gb'])} GB and handles {show(values['limit_database'])} requests a second. 1 means the links aren't split"},
+            "hint": f"At your busiest time, {show(round(values['total_busy']))} requests arrive each second. Divide by what one part handles, and round up. Then add a spare. "
+                    f"The links also need {show(values['storage_gb'] * values['index_factor'])} GB with indexes."}
+
+
+@cache
+def _has_design(problem_id: str) -> bool:
+    return any(p.parent.name == problem_id for p in packs.CONTENT.glob("*/practice-design.json"))
+
+
+@cache
+def design_lesson(problem_id: str) -> DesignLesson:
+    return DesignLesson(lesson=practice.lesson(problem_id),
+                        steps=DesignSteps.model_validate_json((packs.CONTENT / problem_id / "practice-design.json").read_text()))
+
+
+def fingerprint(built: DesignLesson) -> str:
+    """Covers the pack's requirements and designs too, because these steps teach them."""
+    pack = built.lesson.pack
+    part = {"steps": built.steps.model_dump(mode="json"), "earlier": practice.fingerprint(built.lesson), "designs": packs.fingerprint(pack, "designs")}
+    return hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()
+
+
+def approved(built: DesignLesson) -> bool:
+    return packs._approvals(built.steps.id).get("practice-design", {}).get("fingerprint") == fingerprint(built)
+
+
+def ready(problem_id: str) -> bool:
+    return practice.ready(problem_id) and _has_design(problem_id) and (os.environ.get("GUIDE_PREVIEW") == "1" or approved(design_lesson(problem_id)))
+
+
+def review(built: DesignLesson) -> str:
+    """Everything a learner may be told, and what replaces it when their decisions differ from ours."""
+    s, features = built.steps, built.lesson.steps.features
+    ours = known(built, {}, None, [i for i, f in enumerate(features) if f.kind != "extra"])
+    kinds = {"core": "Must have", "ours": "We include it", "extra": "Not needed yet", "poor": "Leave it out"}
+    fits = {"ours": "Our choice", "fine": "Also fine", "possible": "Possible, but others fit better", "poor": "Poor fit here"}
+
+    def when(c) -> str:
+        words = c.amount
+        for i, f in enumerate(features):
+            words = words.replace(f"kept_{i}", f'they chose "{f.text}"')
+        if words == c.amount:
+            words = {"cache_needed": "a cache would save shards", "shards_needed": "they need more than one shard",
+                     "creates_busy": "one database can't save this many"}.get(words, f"{c.amount} is more than {c.limit}")
+        return words
+
+    lines = [f"# {built.lesson.pack.title}: steps 4 to 7", "",
+             f"**Status: {'approved' if approved(built) else 'waiting for the owner'}.** "
+             "Made by `python -m app.practice_design review`. Change `practice-design.json`, not this file.", "",
+             "Shown with our own numbers. Lines starting with **If** replace the one above them when the learner decided something different.", ""]
+    for title, items in (("4. Data model: what must you keep for each link?", s.fields), ("6. High-level design: which parts does it need?", s.parts)):
+        lines += [f"## {title}", "| Item | We say | Feedback |", "|---|---|---|"]
+        for i in items:
+            plain = i.model_copy(update={"change": None})
+            lines.append(f"| {i.text} | {kinds[i.kind]} | {_item(plain, ours)['note']} |")
+            if i.change:
+                lines.append(f"| **If** {when(i.change)} | {kinds[i.change.kind]} | {fill(i.change.note, ours)} |")
+        lines.append("")
+    lines += ["## 6. High-level design: how many of each?", "With our numbers. Our simulator tests whatever the learner enters.", "",
+              "| Part | Working | Spares | Total |", "|---|---|---|---|",
+              *(f"| {r['name']} | {r['why']} | {r['spares']} | {r['copies']} |" for r in sizing(built, ours, False)), "", "## Questions"]
+    for q in s.questions:
+        lines += [f"**{q.section}: {q.ask}**" + (" (experienced only)" if q.experienced else ""), "", "| Option | We say | Feedback |", "|---|---|---|"]
+        for o in q.options:
+            lines.append(f"| {o.text} | {fits[o.fit]} | {_option(o.model_copy(update={'change': None}), ours)['effect']} |")
+            if o.change:
+                lines.append(f"| **If** {when(o.change)} | {fits[o.change.fit]} | {fill(o.change.effect, ours)} |")
+        lines.append("")
+    lines += ["## 7. Choices", "The comparison itself is the one you approved in REVIEW-DESIGNS.md. Only these lines change with the learner's numbers:", ""]
+    for q in s.decisions:
+        lines.append(f"- **{q.question}**" + (" (experienced only)" if q.experienced else "") + ("" if q.changes or q.swaps else " Nothing changes."))
+        lines += [f"  - {name}, **if** {when(c)}: {fits[c.fit]}. {c.effect}" for name, c in q.changes.items()]
+        lines += [f"  - \"{old}\" uses their number" for old, _ in q.swaps]
+    lines += ["", "With our numbers, a learner who picks one of these is told:", ""]
+    for q in view(built, ours)["questions"]:
+        if q["section"] == "Choices":
+            lines += [f"**{q['ask']}**", "", *(f"- {o['text']}: {fits[o['fit']]}. {o['effect']}" for o in q["options"]), ""]
+    lines += ["## Written answers (experienced only)"]
+    for w in s.writes:
+        lines += [f"**{w.ask}**", "", *(f"- {g}" for g in w.good_answer), ""]
+    return "\n".join(lines)
+
+
+def main(args: list[str]) -> None:
+    if len(args) != 2 or args[0] not in ("review", "approve"):
+        raise SystemExit(__doc__)
+    built, folder = design_lesson(args[1]), packs.CONTENT / args[1]
+    if args[0] == "approve":
+        saved = packs._approvals(args[1]) | {"practice-design": {"fingerprint": fingerprint(built), "date": date.today().isoformat()}}
+        (folder / "approval.json").write_text(json.dumps(saved, indent=2) + "\n")
+    (folder / "REVIEW-STEPS-4-7.md").write_text(review(built))
+    print(f"{'Approved' if args[0] == 'approve' else 'Wrote'} steps 4 to 7 of {args[1]}.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
