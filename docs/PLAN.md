@@ -43,11 +43,11 @@ Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown wo
 - [x] 1. Fix the simulator: separate reads and writes, shards, copies, extras, queues, and a path to the data
 - [x] 2. URL shortener pack: requirements, maths, designs
 - [ ] 3. Full answer page and walkthrough
-- [ ] 4. Guided practice, following the ten-section template
+- [x] 4. Guided practice, following the ten-section template
   - [x] Welcome screen with three questions, a level and the path. The old screen is now Interview mode
   - [x] Need: functional requirements, non-functional requirements, numbers
   - [x] Data and API, then design and choices
-  - [ ] Failures, running it, security, recap
+  - [x] Failures, running it, security, recap
 - [ ] 5. "How to" guide: one page for each goal and tool, with quizzes. Caching first
 - [ ] 6. New judging, with "not sure"
 - [ ] 7. Changed retry problem, and progress saved in the browser

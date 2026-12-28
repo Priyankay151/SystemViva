@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import practice, practice_design, scorecard
+from . import practice, practice_design, practice_run, scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
 from .guide import available, page_view
@@ -319,7 +319,8 @@ def steps_for(problem_id: str) -> practice.Lesson:
 
 @app.get("/api/practice/{problem_id}")
 def practice_steps(problem_id: str) -> dict:
-    return practice.view(steps_for(problem_id)) | {"design": practice_design.ready(problem_id)}
+    return practice.view(steps_for(problem_id)) | {
+        "design": practice_design.ready(problem_id), "run": practice_run.ready(problem_id)}
 
 
 @app.post("/api/practice/{problem_id}/numbers")
@@ -372,6 +373,23 @@ def practice_design_test(problem_id: str, request: TestRequest) -> practice_desi
     built = design_for(problem_id)
     try:
         return practice_design.test(built, practice_design.known(built, request.assumptions, request.target, request.kept), request.counts)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+class RunRequest(DesignRequest):
+    counts: practice_design.Counts | None = None
+    choices: dict[str, int] = Field(default_factory=dict, max_length=40)
+
+
+@app.post("/api/practice/{problem_id}/run")
+def practice_run_steps(problem_id: str, request: RunRequest) -> dict:
+    if not practice_run.ready(problem_id):
+        raise HTTPException(404, "This part isn't ready yet.")
+    built = practice_run.run_lesson(problem_id)
+    try:
+        values = practice_design.known(built.design, request.assumptions, request.target, request.kept)
+        return practice_run.view(built, practice_run.known(built, values, request.counts, request.choices))
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

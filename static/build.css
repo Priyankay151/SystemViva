@@ -20,3 +20,4 @@
 .drawing{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 24px}.part{padding:10px 14px;background:var(--panel);border:2px solid var(--accent);border-radius:8px}.part strong,.part span{display:block;font-size:15px}.part span{color:var(--dim)}.stores{display:grid;gap:8px}.arrow{color:var(--accent)}
 .checks{margin:12px 0;padding:0;list-style:none}.checks li{padding:8px 0;border-bottom:1px solid var(--line)}.checks .ok strong{color:var(--ok)}.checks .no strong{color:var(--hot)}
 @media(max-width:480px){.drawing{flex-direction:column;align-items:stretch}.drawing .arrow{text-align:center;transform:rotate(90deg)}}
+#ask .again{margin:8px 0 0;padding:0;list-style:none}.again li{padding:14px 0;border-bottom:1px solid var(--line)}.again p{margin:4px 0 0;max-width:60ch}.again .quiet{margin:6px 0 0}

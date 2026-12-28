@@ -7,7 +7,7 @@ const KEY = `build:${id}`;
 const FIT = { ours: "Our choice too.", fine: "Also a fine choice.", poor: "Not a good fit here.", possible: "It can work, but other options fit better." };
 let lesson, sections, level, screens = [], sums = [], online = false;
 const fresh = () => ({ at: 0, asked: [], features: [], compared: false, words: {}, goals: {}, inputs: {}, solved: {}, hints: {},
-  fields: [], parts: [], ticked: {}, choices: {}, counts: null, tested: false }); // the second line is for steps 4 to 7
+  fields: [], parts: [], ticked: {}, choices: {}, counts: null, tested: false, watch: [], protect: [], fixing: false }); // the second line is for steps 4 to 10
 let state = fresh();
 
 function el(tag, text, className) {
@@ -38,13 +38,13 @@ const inputs = () => Object.fromEntries(lesson.inputs.map((i) => [i.id, state.in
 // A goal can set a number used later, such as how many years to plan for.
 const fromGoals = () => Object.assign({}, ...Object.keys(state.goals).map((kind) => chosen(kind)?.sets ?? {}));
 
-const ready = () => (design ? 7 : 3); // how many of the ten steps can be done today
+const ready = () => (run ? 10 : design ? 7 : 3); // how many of the ten steps can be done today
 
 function plan() {
   const goals = level === "beginner" ? lesson.focus.map((kind) => lesson.goals.find((g) => g.kind === kind)) : lesson.goals;
   return [
     { section: 0, draw: askFirst }, { section: 0, draw: features },
-    ...goals.map((goal, i) => ({ section: 1, draw: () => chooseGoal(goal, i, goals.length) })),
+    ...goals.map((goal, i) => ({ section: 1, key: goal.kind, draw: () => chooseGoal(goal, i, goals.length) })),
     ...(level === "beginner" ? [] : [{ section: 1, draw: explainGoal }]),
     { section: 2, draw: assumptions },
     ...sums.filter((t) => level !== "beginner" || t.guided).map((t) => ({ section: 2, draw: () => solve(t.id) })),
@@ -78,6 +78,7 @@ function actions(ready = true, label = "Continue") {
   next.disabled = !ready;
   next.id = "next";
   row.append(next);
+  if (state.fixing) row.append(button("Back to my recap", () => go(screens.findIndex((s) => s.key === "recap")), "quiet"));
   if (state.at) row.append(button("Back", () => go(state.at - 1), "quiet"));
   return row;
 }
@@ -93,7 +94,7 @@ function progress() {
     item.append(jump);
     return item;
   }));
-  $("progress").replaceChildren(list, el("p", now < ready() ? `Step ${now + 1} of ${sections.length}: ${sections[now]}` : `Steps 1 to ${ready()} of ${sections.length} are done`));
+  $("progress").replaceChildren(list, el("p", now < ready() ? `Step ${now + 1} of ${sections.length}: ${sections[now]}` : ready() === sections.length ? `All ${sections.length} steps are done` : `Steps 1 to ${ready()} of ${sections.length} are done`));
 }
 
 function soFar() {
@@ -296,9 +297,9 @@ function done() {
   const link = el("a", "Try the whole design in Interview mode", "go"), row = el("div", "", "actions"), alone = Object.values(state.solved).filter((how) => how === "alone").length;
   link.href = `/interview?problem=${encodeURIComponent(id)}`;
   row.append(link, button("Back", () => go(state.at - 1), "quiet"));
-  return [el("h2", design ? "You have a working design" : "You know what to build"), el("p", design ? "You went from a one-line problem to a design that handles your traffic, and keeps working when a server dies." : "You decided what it must do, how well it must work, and how much it must handle. That is what every later choice depends on.", "lead"),
+  return [el("h2", run ? "You finished all ten steps" : design ? "You have a working design" : "You know what to build"), el("p", design ? "You went from a one-line problem to a design that handles your traffic, and keeps working when a server dies." : "You decided what it must do, how well it must work, and how much it must handle. That is what every later choice depends on.", "lead"),
     el("p", `You worked out ${alone} of ${Object.keys(state.solved).length} numbers without a hint.`, "why"),
-    el("p", `The next steps, from ${design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
+    el("p", run ? "Next, try Interview mode. You describe a design in your own words, and it gets attacked. It uses our numbers instead of yours." : `The next steps, from ${design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
     button("Start this problem again", () => { state = fresh(); refresh().then(() => go(0)); }, "quiet")];
 }
 
@@ -385,7 +386,7 @@ const load = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(String
   state.level = level;
   $("interview").href = `/interview?problem=${encodeURIComponent(id)}`;
   await refresh().catch(() => { state.inputs = {}; return refresh(); }); // saved numbers may no longer be allowed
-  $("title").textContent = `${lesson.title} · ${name(level)}${lesson.approved && (!design || design.approved) ? "" : " · Preview"}`;
+  $("title").textContent = `${lesson.title} · ${name(level)}${lesson.approved && (!design || design.approved) && (!run || run.approved) ? "" : " · Preview"}`;
   go(state.at);
 })().catch((error) => {
   const link = el("a", "Go to Interview mode", "go"), missing = error.message === "404";
