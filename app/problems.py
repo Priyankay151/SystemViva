@@ -11,7 +11,7 @@ class Problem(BaseModel):
     title: str
     brief: str  # shown to the learner and given to the interviewer
     needs: list[str]  # never name a part here: it would give away the design
-    actions: list[Action] = Field(min_length=1)  # what users do, and how often on an ordinary day
+    actions: list[Action] = Field(min_length=1)  # what users do, and how often at the busiest time of a normal day
 
     @computed_field
     @property
@@ -27,8 +27,8 @@ PROBLEMS = {p.id: p for p in [
                "Send anyone who opens a short link to the right page, fast",
                "Links are opened far more often than they are created",
                "A link must never stop working"],
-        # 99 opens for each new link. An assumption for teaching, not a real company's figure.
-        actions=[Action(name="Create a link", rps=5, writes=True), Action(name="Open a link", rps=495, shared=True)],
+        # The busiest time, worked out in content/url-shortener/pack.json. A test keeps the two in step.
+        actions=[Action(name="Create a link", rps=35, writes=True), Action(name="Open a link", rps=3472, shared=True)],
     ),
     Problem(
         id="twitter", title="Twitter app",

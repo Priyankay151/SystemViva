@@ -30,7 +30,7 @@ def next_attack(graph: Graph, actions: list[Action], used: list[str]) -> Attack 
 
     # A design that fails on an ordinary day has to face that before anything else.
     ordinary = Attack(id="traffic:1", question=(
-        f"Nothing has gone wrong yet. It's an ordinary day, with {normal_rps:,} requests a second. "
+        f"Nothing has gone wrong yet. It's the busiest time of a normal day, with {normal_rps:,} requests a second. "
         "Does your design cope, and why?"))
     if ordinary_day.unsaved:
         ordinary.question = ("Nothing has gone wrong yet. Someone saved something in your app yesterday and wants it "

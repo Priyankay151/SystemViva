@@ -21,9 +21,9 @@ from pydantic import BaseModel, Field
 from .graph import Graph
 
 CACHE_HIT = 0.8
-# Requests per second that one copy can handle.
-CAPACITY = {"client": float("inf"), "cdn": 100_000, "load_balancer": 50_000, "service": 1_000,
-            "cache": 50_000, "database": 1_000, "queue": 50_000, "worker": 500, "storage": 5_000}
+# Requests per second that one copy can handle. Chosen for teaching: real limits depend on the machine and the work.
+CAPACITY = {"client": float("inf"), "cdn": 100_000, "load_balancer": 50_000, "service": 2_000,
+            "cache": 50_000, "database": 5_000, "queue": 50_000, "worker": 500, "storage": 5_000}
 KEEPS_DATA = ("database", "storage")
 READS = re.compile(r"read|reads|reader|readers|redirect|redirects|redirector|feed|feeds|timeline|replica|replicas")
 WRITES = re.compile(r"write|writes|writer|writers|create|creates|creator|creation|shorten|post|tweet|publish|primary|"
@@ -195,12 +195,13 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
         def share(copies: int) -> float:
             if copies == 0:
                 return 0
-            work = writes + reads / copies  # what each copy has to do
+            # What each copy has to do. A standby only waits to take over, so it answers no reads.
+            work = writes + reads / (1 if part[i].standby else copies)
             return min(1, each / work) if work else 1
 
         full, hurt = share(part[i].replicas), share(left[i])
         served[i] = (full * (shards[i] - 1) + hurt) / shards[i]
-        busiest = writes + reads / max(left[i], 1)
+        busiest = writes + reads / (1 if part[i].standby else max(left[i], 1))
         limit[i] = each * total / busiest if busiest else each * left[i] * shards[i]
         if not up[i]:
             limit[i] = 0
@@ -352,7 +353,9 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
         elif status == "idle" and not killed and kind[i] != "client":
             notes.append(f"{label[i]} isn't used by the actions tested here.")
         if kind[i] == "database" and part[i].replicas > 1:
-            notes.append(f"The copies of {label[i]} share the reads, but each one still has to store every write.")
+            notes.append(f"The spare copies of {label[i]} only wait to take over. They don't answer reads."
+                         if part[i].standby else
+                         f"The copies of {label[i]} share the reads, but each one still has to store every write.")
     for i in order:
         both = [label[t] for t in dict.fromkeys(t for a in actions for t in design.uses(i, a)) if kind[t] == "database"]
         if len(both) > 1 and any(sum(kind[t] == "database" for t in design.uses(i, a)) > 1 for a in actions):

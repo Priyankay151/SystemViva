@@ -10,7 +10,7 @@ from app.simulate import Action, simulate
 from app.speech import sign
 
 client = TestClient(app)
-URL, TWITTER = (PROBLEMS[i].actions for i in ("url-shortener", "twitter"))
+URL = PROBLEMS["url-shortener"].actions
 
 
 def build(text):
@@ -19,7 +19,7 @@ def build(text):
 
 @pytest.fixture
 def design():
-    return build("clients, load balancer, 2 app servers, redis, database")
+    return build("clients, load balancer, 3 app servers, redis, database")
 
 
 def copies(graph, **replicas):
@@ -39,7 +39,7 @@ def test_the_most_damaging_attack_comes_first_and_none_repeats(design):
 
 
 def test_a_design_failing_on_an_ordinary_day_is_asked_about_that_first():
-    attack = next_attack(build("clients, app, database"), TWITTER, [])
+    attack = next_attack(build("clients, app, database"), URL, [])
     assert (attack.id, attack.traffic, attack.killed) == ("traffic:1", 1, [])
 
 

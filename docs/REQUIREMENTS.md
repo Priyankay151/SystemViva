@@ -37,39 +37,76 @@ Beginners are guided to Watch first, and experienced learners to try first. Anyo
 
 ## 4. The template for any HLD problem
 
-| Step | The learner produces | Done when |
+Ten sections, in this order. They sit inside the five steps, so a beginner has only five names to remember.
+
+| Step | Section | The learner produces |
 |---|---|---|
-| **1. Need** | 3 user actions, 2 or 3 measurable goals, what is out of scope, the scale | Someone else could say what to build and what not to |
-| **2. Data** | What is stored, how it is looked up, one API call per action | Every action has a call and the data it needs |
-| **3. Draw** | The simplest design that works | Each action can be traced through it, and every box has a reason |
-| **4. Stress** | The first limit, one broken part, a fix, the same test again | They can say what breaks, why, and what the fix costs |
-| **5. Judge** | Two choices with what each gives up, and one known weakness | They can say when they would choose differently |
+| **Need** | 1. Functional requirements | What users can do, what is left out, and questions to ask first |
+| | 2. Non-functional requirements | A target for each goal below that matters here |
+| | 3. Numbers | Traffic and storage, with the working. Each number must decide something |
+| **Data** | 4. Data | What is stored, and how it is looked up |
+| | 5. API calls | One call for each action, with its errors |
+| **Draw** | 6. High-level design | The simplest design that works, each action traced through it, and the maths behind every count |
+| | 7. Choices | The main choices, such as the database, with options compared against the requirements |
+| **Stress** | 8. Failures and growth | What breaks first, the fix, what the fix costs, and what to do when it grows |
+| **Judge** | 9. Running it | What to watch, how to release safely, how to recover data, and the cost |
+| | 10. Security and constraints | What could be misused, how to protect it, and the limits we work within |
+| | Recap | The main choice, what it gives up, one weakness, and what comes next |
 
-- The five steps are the same at every level. Higher levels go deeper.
-- Do a calculation only when its answer could change the design.
-- Decide what data is needed in step 2. Choose the database in step 3, once the data flow is visible.
-- Never mark someone down for doing the steps in another order.
+**The seven goals in section 2**
 
-**Deep level adds**, from the owner's templates: a second deep dive, service goals, monitoring, safe rollout, data migration, cost, and what comes next.
+| Goal | Plain question |
+|---|---|
+| Scalability | What happens when there is much more of everything? |
+| Performance | How much work must it do each second? |
+| Latency | How long does one person wait? |
+| Availability | How often may it be down? |
+| Reliability | Does it keep working correctly when a part breaks? |
+| Durability | Can saved data ever be lost? |
+| Consistency | How soon must everyone see a change? |
 
-**Deep-dive checklist:** data, consistency, partitioning, replication, failure, 10 times the load, changing it later.
+Each goal needs a target, a reason, and what it decides in the design.
+
+**How deep each level goes**
+
+| Section | Beginner | Experienced, or preparing for interviews |
+|---|---|---|
+| 1. Functional | All of it | All of it |
+| 2. Non-functional | The 3 goals that matter most | All seven, with measurable targets |
+| 3. Numbers | One guided calculation | Every number that decides something |
+| 4 and 5. Data and API | Main data, one call for each action | Errors, retries, and how data is split |
+| 6. Design | Draw it and trace one action | Trace every action, and explain every count |
+| 7. Choices | One choice | At least three, with options compared |
+| 8. Failures | One failure and its fix | Several, and what each fix doesn't solve |
+| 9. Running it | "How would you know it broke?" | Signals, release, recovery and cost |
+| 10. Security | One misuse and its protection | Several, and each constraint |
+
+- **Security and constraints come last, but we ask about them first.** One opening question is "Are there limits we must work within?", because a late surprise can rule out a whole design. Section 10 checks that the design respects them.
+- Decide what data is needed in section 4. Choose the database in section 7, once the data flow is visible.
+- Never mark someone down for using another order, or for skipping a goal that doesn't matter for the problem, if they say why.
+- Code refuses a pack that leaves out a section or a goal.
+
+**Deep level adds**, from the owner's templates: a second deep dive, data migration, and laws about where data is kept.
+
+**Where this comes from:** the owner's templates, and the topics in the architecture guides from Google Cloud and Microsoft Azure (reliability, security, cost, performance and operations), Google's book on running services, and OWASP's security guides. The order, the seven goals and the levels are our judgement.
 
 ## 5. What every problem must contain
 
 A "problem pack": one folder of data files.
 
-1. Requirements, out-of-scope items and clarifying questions
-2. Assumptions and calculations, with every step shown
-3. Data, access patterns and APIs
-4. One reference design, at least two valid alternatives, and known-bad designs for testing
-5. A reason for every part, and a trace of each user action
-6. Failures: what really happens, the fix, and what the fix costs
-7. Concepts needed, in learning order
-8. Questions for each level, with model answers, accepted alternatives and common wrong answers
-9. A clear checklist for judging answers
-10. A walkthrough
-11. A changed version for the later retry
-12. Sources, and an approval record
+1. All ten sections of the template, checked by code
+2. Requirements, out-of-scope items and clarifying questions
+3. Assumptions and calculations, with every step shown
+4. Data, access patterns and APIs
+5. One reference design, at least two valid alternatives, and known-bad designs for testing
+6. A reason for every part, and a trace of each user action
+7. Failures: what really happens, the fix, and what the fix costs
+8. Concepts needed, in learning order
+9. Questions for each level, with model answers, accepted alternatives and common wrong answers
+10. A clear checklist for judging answers
+11. A walkthrough
+12. A changed version for the later retry
+13. Sources, and an approval record
 
 **Categories:** each problem has one main shape (lookup, feed, realtime, transaction, media, search, pipeline, platform), plus tags for its traffic and concepts. Concept tags stay hidden until after an attempt, because they give away the design.
 
@@ -182,7 +219,7 @@ Each item is shown working and approved before the next one starts.
 1. Fix the simulator, with the cases in section 8 as tests
 2. URL shortener pack: requirements, maths, designs
 3. Full answer page and walkthrough
-4. The five-step guided practice
+4. The guided practice, following the ten-section template
 5. Four concept pages with quizzes
 6. New judging, with "not sure"
 7. Changed retry problem and progress saved in the browser
@@ -212,7 +249,7 @@ A test with 3 to 5 people can find confusion. It cannot prove that the app works
 
 | # | Question | Suggested |
 |---|---|---|
-| 1 | Use the five-step template? | Yes |
+| 1 | Use the five-step template, now with ten sections inside it? | Yes |
 | 2 | Fix the simulator first? | Yes |
 | 3 | Finish the URL shortener before Twitter? | Yes |
 | 4 | Who is the second technical reviewer? | A working backend engineer |

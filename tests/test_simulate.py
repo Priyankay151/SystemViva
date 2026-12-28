@@ -49,15 +49,15 @@ def test_each_action_needs_its_own_path_to_the_data():
 
 
 def test_shards_split_the_traffic():
-    busy = [Action(name="Read", rps=1500)]
+    busy = [Action(name="Read", rps=7500)]
     assert rates(draw("users > app > db", app=9, db=1), busy)["Read"] == pytest.approx(0.6667, abs=1e-3)
     result = simulate(draw("users > app > db", app=9, db=(1, 2)), busy)
     assert result.success_rate == 1
-    assert result.nodes["db"].load == 1500 and result.nodes["db"].capacity == 2000
+    assert result.nodes["db"].load == 7500 and result.nodes["db"].capacity == 10_000
 
 
 def test_copies_help_reads_but_not_writes_and_shards_help_both():
-    reads, writes = [Action(name="Read", rps=2000)], [Action(name="Write", rps=2000, writes=True)]
+    reads, writes = [Action(name="Read", rps=10_000)], [Action(name="Write", rps=10_000, writes=True)]
     def rate(actions, db):
         return simulate(draw("users > app > db", app=9, db=db), actions).success_rate
     assert rate(reads, 1) == 0.5 and rate(reads, 2) == 1
@@ -65,8 +65,18 @@ def test_copies_help_reads_but_not_writes_and_shards_help_both():
     assert rate(writes, (1, 2)) == 1
 
 
+def test_a_standby_takes_over_but_answers_no_reads():
+    reads = [Action(name="Read", rps=10_000)]
+    graph = draw("users > app > db", app=9, db=2)
+    assert simulate(graph, reads).success_rate == 1
+    graph.node("db").standby = True
+    result = simulate(graph, reads)
+    assert result.success_rate == 0.5 and any("wait to take over" in note for note in result.notes)
+    assert simulate(graph, URL, killed=["db"]).success_rate == 1
+
+
 def test_a_cache_does_not_help_writes():
-    writes = [Action(name="Write", rps=2000, writes=True)]
+    writes = [Action(name="Write", rps=10_000, writes=True)]
     assert simulate(draw("users > app > cache", "app > db", app=9), writes).success_rate == 0.5
     assert simulate(draw("users > app > cache > db", app=9), writes).success_rate == 0.5
 
@@ -113,7 +123,7 @@ def test_losing_one_shard_loses_only_its_data():
 
 def test_a_cdn_can_keep_a_shared_answer_but_not_a_personal_feed():
     graph = draw("users > cdn > app > db", app=2)
-    assert simulate(graph, URL).nodes["app"].load == pytest.approx(5 + 99)
+    assert simulate(graph, URL).nodes["app"].load == pytest.approx(35 + 694.4)
     assert simulate(graph, TWITTER).nodes["app"].load == 1500
 
 
@@ -125,7 +135,7 @@ def test_a_feed_kept_ready_by_workers_is_read_from_the_cache_alone():
 def test_separate_read_copies_drawn_as_their_own_part():
     graph = draw("users > app > primary_db", "app > read_db", read_db=1)
     nodes = simulate(graph, URL).nodes
-    assert (nodes["primary_db"].load, nodes["read_db"].load) == (5, 495)
+    assert (nodes["primary_db"].load, nodes["read_db"].load) == (35, 3472)
     assert rates(graph, killed=["read_db"]) == {CREATE: 1, OPEN: 1}  # the primary takes over
 
 

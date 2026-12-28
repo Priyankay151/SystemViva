@@ -33,17 +33,19 @@ def test_offline_parser_builds_expected_design(design):
 def test_normal_traffic_is_fine(design):
     result = simulate(design, URL)
     assert result.success_rate == 1
-    assert result.nodes["database"].load == pytest.approx(5 + 495 * 0.2)  # every write, and the reads the cache misses
+    assert result.nodes["database"].load == pytest.approx(35 + 3472 * 0.2)  # every write, and the reads the cache misses
 
 
 def test_losing_the_cache_overloads_the_database(design):
+    design, _ = apply_ops(design, [Op(op="set_replicas", id="app_server", replicas=6)])
     assert simulate(design, URL, traffic=3).success_rate == 1
     result = simulate(design, URL, traffic=3, killed=["redis_cache"])
     assert result.nodes["database"].status == "overloaded"
-    assert result.success_rate == pytest.approx(0.6667, abs=1e-3)
+    assert result.success_rate == pytest.approx(5000 / 10521, abs=1e-3)
 
 
 def test_replica_survives_a_kill_but_single_part_does_not(design):
+    design, _ = apply_ops(design, [Op(op="set_replicas", id="app_server", replicas=3)])
     assert simulate(design, URL, killed=["app_server"]).success_rate == 1
     assert simulate(design, URL, killed=["load_balancer"]).success_rate == 0
     fixed, _ = apply_ops(design, [Op(op="set_replicas", id="load_balancer", replicas=2)])

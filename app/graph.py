@@ -14,6 +14,7 @@ class Node(BaseModel):
     label: str = Field(min_length=1, max_length=40)
     replicas: int = Field(default=1, ge=1, le=50)
     shards: int = Field(default=1, ge=1, le=50)  # databases only; each shard has this many replicas
+    standby: bool = False  # databases only; the spare copies wait to take over and answer no reads
 
 
 class Edge(BaseModel):

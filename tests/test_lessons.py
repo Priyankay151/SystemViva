@@ -11,7 +11,7 @@ from app.speech import MAX_SPOKEN, sign
 
 client = TestClient(app)
 URL = PROBLEMS["url-shortener"].actions
-WEB = "clients, load balancer, 2 app servers, redis, database"
+WEB = "clients, load balancer, 3 app servers, redis, database"
 
 
 def build(text, **replicas):
@@ -24,11 +24,11 @@ def build(text, **replicas):
     (build(WEB), 1, ["app_server"], ""),  # the spare coped
     (build("clients, load balancer, 2 app servers, redis"), 1, [], lessons.NOT_SAVED),
     (build(WEB), 1, ["load_balancer"], lessons.NO_SPARE),
-    (build(WEB), 3, ["app_server"], lessons.SPARE_TOO_SMALL),
-    (build(WEB), 3, ["redis_cache"], lessons.CACHE_LOST),
+    (build(WEB, app_server=6), 3, ["app_server"], lessons.SPARE_TOO_SMALL),
+    (build(WEB, app_server=6), 3, ["redis_cache"], lessons.CACHE_LOST),
     (build(WEB), 10, [], lessons.APP_LIMIT),
-    (build(WEB, app_server=40), 50, [], lessons.DATABASE_LIMIT),
-    (build("clients, app, kafka, worker, database", worker=2), 1, ["worker"], ""),
+    (build(WEB, app_server=50, load_balancer=9), 50, [], lessons.DATABASE_LIMIT),
+    (build("clients, app, kafka, worker, database", app_server=3, worker=2), 1, ["worker"], ""),
 ])
 def test_each_failure_gets_its_own_lesson(graph, traffic, killed, lesson):
     if "queue" in [n.type for n in graph.nodes]:

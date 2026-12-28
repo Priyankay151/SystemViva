@@ -41,10 +41,10 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown working before the next.
 
 - [x] 1. Fix the simulator: separate reads and writes, shards, copies, extras, queues, and a path to the data
-- [ ] 2. URL shortener pack: requirements, maths, designs
+- [x] 2. URL shortener pack: requirements, maths, designs
 - [ ] 3. Full answer page and walkthrough
-- [ ] 4. Five-step guided practice
-- [ ] 5. Four concept pages with quizzes
+- [ ] 4. Guided practice, following the ten-section template
+- [ ] 5. "How to" guide: one page for each goal and tool, with quizzes. Caching first
 - [ ] 6. New judging, with "not sure"
 - [ ] 7. Changed retry problem, and progress saved in the browser
 - [ ] 8. Test with 3 to 5 people
