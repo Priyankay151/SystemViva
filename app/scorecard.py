@@ -13,7 +13,7 @@ from .graph import Graph
 from .interpreter import mode, sarvam_failure
 from .judge import MODEL, JudgeError, facts
 from .problems import Problem
-from .simulate import simulate
+from .simulate import SimResult, simulate
 
 MAX_TEXT = 300  # characters of each thing said that are sent to Prism
 MAX_QUOTES = 60
@@ -105,28 +105,29 @@ def sentences(text: str) -> list[str]:
 
 def evidence(problem: Problem, graph: Graph, said: list[str], rounds: list[Round]) -> tuple[dict, dict, set]:
     """What Prism reads, the learner's sentences by id, and the skills with an attack that still breaks the design."""
-    def rate(g: Graph, r: Round) -> float:
-        return simulate(g, base_rps=problem.normal_rps, traffic=r.traffic, killed=r.killed).success_rate
+    def attacked(g: Graph, r: Round) -> SimResult:
+        return simulate(g, problem.actions, r.traffic, r.killed)
 
     words = [("describing the design", s) for text in said for s in sentences(text)]
     history, unfixed = [], set()
     for number, r in enumerate(rounds, 1):
         words += [(f"answering attack {number}", s) for s in sentences(r.answer)]
         words += [(f"fixing attack {number}", s) for fix in r.fixes for s in sentences(fix.said)]
-        result = simulate(r.graph, base_rps=problem.normal_rps, traffic=r.traffic, killed=r.killed)
-        after = rate(r.fixes[-1].graph, r) if r.fixes else result.success_rate
-        if after < HOLDS:
+        result = attacked(r.graph, r)
+        after = attacked(r.fixes[-1].graph, r) if r.fixes else result
+        if after.success_rate < HOLDS:
             unfixed.add(r.skill)
         history.append({"number": number, **facts(r.graph, result, r.traffic, r.killed),
-                        "after_the_learners_fix": f"{after:.0%} of requests succeed." if r.fixes else "No fix was tried."})
+                        "after_the_learners_fix": after.outcome() if r.fixes else "No fix was tried."})
     quotes = {f"w{i}": pair for i, pair in enumerate(words[-MAX_QUOTES:], 1)}
     label = {n.id: n.label for n in graph.nodes}
-    normal = simulate(graph, base_rps=problem.normal_rps).success_rate
+    normal = simulate(graph, problem.actions).outcome()
     state = {
         "problem": {"task": problem.brief, "needs": problem.needs},
-        "final_design": {"parts": [f"{n.label} ({n.type}), copies: {n.replicas}" for n in graph.nodes],
+        "final_design": {"parts": [f"{n.label} ({n.type}), copies: {n.replicas}"
+                                   + (f", shards: {n.shards}" if n.shards > 1 else "") for n in graph.nodes],
                          "connections": [f"{label[e.source]} to {label[e.target]}" for e in graph.edges],
-                         "on_a_normal_day": f"{normal:.0%} of requests succeed."},
+                         "on_a_normal_day": normal},
         "attacks": history,
         "learner_words": [{"id": i, "when": when, "text": text} for i, (when, text) in quotes.items()],
     }

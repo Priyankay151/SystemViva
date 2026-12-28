@@ -37,6 +37,7 @@
     <p id="compare" aria-live="polite" hidden></p>
     <p id="score"></p>
     <ul id="events" aria-live="polite"></ul>
+    <div id="notes-box" hidden><p class="hint">What this model assumes about your design:</p><ul id="notes" class="hint"></ul></div>
     <p id="lesson" aria-live="polite" hidden></p>
     <div id="voice" hidden>
       <label><input type="checkbox" id="voice-on" checked> Interviewer speaks</label>
@@ -49,8 +50,8 @@
       <p class="hint">You'll be asked what happens before you see it. Or try your own attack:</p>
       <label for="traffic">Traffic</label>
       <select id="traffic"><option value="1">Normal (500 requests/s)</option><option value="3">3x</option><option value="10">10x</option><option value="50">50x</option></select>
-      <p class="hint">Click a part in the diagram to kill one replica. Click again to restore it.</p>
-      <p class="hint">This is a simplified model: extra copies add capacity for everything, even database writes.</p>
+      <p class="hint">Click a part in the diagram to kill one copy. Click again to restore it.</p>
+      <p class="hint">This is a simplified model. It doesn't test response time, delays between copies, lost data, one very popular link or person, or one post reaching many followers.</p>
       <button type="button" id="reset">Restore everything</button>
     </fieldset>
     <button type="button" id="finish" disabled>See my scorecard</button>

@@ -5,10 +5,12 @@ from app import interpreter, lessons
 from app.graph import Graph, Op, apply_ops
 from app.lessons import lesson_for
 from app.main import app
-from app.simulate import simulate
+from app.problems import PROBLEMS
+from app.simulate import Action, simulate
 from app.speech import MAX_SPOKEN, sign
 
 client = TestClient(app)
+URL = PROBLEMS["url-shortener"].actions
 WEB = "clients, load balancer, 2 app servers, redis, database"
 
 
@@ -17,21 +19,29 @@ def build(text, **replicas):
     return apply_ops(graph, [Op(op="set_replicas", id=i, replicas=n) for i, n in replicas.items()])[0]
 
 
-@pytest.mark.parametrize("graph, rps, traffic, killed, lesson", [
-    (build(WEB), 500, 1, [], ""),
-    (build(WEB), 500, 1, ["app_server"], ""),  # the spare coped
-    (build(WEB), 500, 1, ["load_balancer"], lessons.NO_SPARE),
-    (build(WEB), 1500, 1, ["app_server"], lessons.SPARE_TOO_SMALL),
-    (build(WEB), 1500, 1, ["redis_cache"], lessons.CACHE_LOST),
-    (build(WEB), 500, 10, [], lessons.APP_LIMIT),
-    (build(WEB, app_server=20), 500, 50, [], lessons.DATABASE_LIMIT),  # both overloaded, the database far more
-    (build("clients, load balancer, app, database", app_server=9), 500, 3, [], lessons.DATABASE_LIMIT),
-    (build("clients, app, kafka, worker"), 500, 2, [], lessons.BACKLOG),
-    (build("clients, load balancer, app", app_server=50), 500, 110, [], lessons.OTHER_LIMIT),
+@pytest.mark.parametrize("graph, traffic, killed, lesson", [
+    (build(WEB), 1, [], ""),
+    (build(WEB), 1, ["app_server"], ""),  # the spare coped
+    (build("clients, load balancer, 2 app servers, redis"), 1, [], lessons.NOT_SAVED),
+    (build(WEB), 1, ["load_balancer"], lessons.NO_SPARE),
+    (build(WEB), 3, ["app_server"], lessons.SPARE_TOO_SMALL),
+    (build(WEB), 3, ["redis_cache"], lessons.CACHE_LOST),
+    (build(WEB), 10, [], lessons.APP_LIMIT),
+    (build(WEB, app_server=40), 50, [], lessons.DATABASE_LIMIT),
+    (build("clients, app, kafka, worker, database", worker=2), 1, ["worker"], ""),
 ])
-def test_each_failure_gets_its_own_lesson(graph, rps, traffic, killed, lesson):
-    result = simulate(graph, base_rps=rps, traffic=traffic, killed=killed)
+def test_each_failure_gets_its_own_lesson(graph, traffic, killed, lesson):
+    if "queue" in [n.type for n in graph.nodes]:
+        graph, _ = apply_ops(graph, [Op(op="connect", source="app_server", target="database")])
+    result = simulate(graph, URL, traffic, killed)
     assert lesson_for(graph, result, killed) == lesson
+
+
+def test_a_stopped_queue_and_a_slow_queue_get_different_lessons():
+    graph = build("clients, app, kafka, worker, database")
+    save = [Action(name="Save", rps=400, writes=True)]
+    assert lesson_for(graph, simulate(graph, save, 1, ["worker"]), ["worker"]) == lessons.WORK_STOPPED
+    assert lesson_for(graph, simulate(graph, save, 2), []) == lessons.BACKLOG
 
 
 def test_lessons_are_short_enough_to_speak():

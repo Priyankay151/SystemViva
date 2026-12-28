@@ -35,3 +35,18 @@ Cutoff: 12 AM IST on Dec 30. See [PROJECT.md](PROJECT.md) for details.
 - [ ] Final submission, well before midnight IST
 
 **If time runs short, cut in this order:** extra languages, second problem, spoken lessons. Never cut: usage limits, the attack-lesson-fix loop, the demo video.
+
+# Version 2
+
+Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown working before the next.
+
+- [x] 1. Fix the simulator: separate reads and writes, shards, copies, extras, queues, and a path to the data
+- [ ] 2. URL shortener pack: requirements, maths, designs
+- [ ] 3. Full answer page and walkthrough
+- [ ] 4. Five-step guided practice
+- [ ] 5. Four concept pages with quizzes
+- [ ] 6. New judging, with "not sure"
+- [ ] 7. Changed retry problem, and progress saved in the browser
+- [ ] 8. Test with 3 to 5 people
+- [ ] 9. Twitter feed pack. The simulator needs one post reaching many followers first
+- [ ] 10. The agent workflow

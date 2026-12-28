@@ -4,8 +4,10 @@ from fastapi.testclient import TestClient
 from app import interpreter
 from app.graph import Graph, Op, apply_ops
 from app.main import app
-from app.simulate import simulate
+from app.problems import PROBLEMS
+from app.simulate import Action, simulate
 
+URL = PROBLEMS["url-shortener"].actions
 DESIGN = "Clients hit a load balancer, then two app servers, a Redis cache and a database"
 
 
@@ -29,28 +31,28 @@ def test_offline_parser_builds_expected_design(design):
 
 
 def test_normal_traffic_is_fine(design):
-    result = simulate(design)
+    result = simulate(design, URL)
     assert result.success_rate == 1
-    assert result.nodes["database"].load == 100
+    assert result.nodes["database"].load == pytest.approx(5 + 495 * 0.2)  # every write, and the reads the cache misses
 
 
 def test_losing_the_cache_overloads_the_database(design):
-    assert simulate(design, traffic=3).success_rate == 1
-    result = simulate(design, traffic=3, killed=["redis_cache"])
+    assert simulate(design, URL, traffic=3).success_rate == 1
+    result = simulate(design, URL, traffic=3, killed=["redis_cache"])
     assert result.nodes["database"].status == "overloaded"
     assert result.success_rate == pytest.approx(0.6667, abs=1e-3)
 
 
 def test_replica_survives_a_kill_but_single_part_does_not(design):
-    assert simulate(design, killed=["app_server"]).success_rate == 1
-    assert simulate(design, killed=["load_balancer"]).success_rate == 0
+    assert simulate(design, URL, killed=["app_server"]).success_rate == 1
+    assert simulate(design, URL, killed=["load_balancer"]).success_rate == 0
     fixed, _ = apply_ops(design, [Op(op="set_replicas", id="load_balancer", replicas=2)])
-    assert simulate(fixed, killed=["load_balancer"]).success_rate == 1
+    assert simulate(fixed, URL, killed=["load_balancer"]).success_rate == 1
 
 
 def test_queue_protects_callers_from_slow_workers():
-    graph, _ = apply_ops(Graph(), interpreter.offline("client, app, kafka, worker", Graph()).ops)
-    result = simulate(graph, traffic=2)
+    graph, _ = apply_ops(Graph(), interpreter.offline("client, app, kafka, worker, database", Graph()).ops)
+    result = simulate(graph, [Action(name="Save", rps=1000, writes=True)])
     assert result.nodes["worker"].status == "overloaded"
     assert result.success_rate == 1
 

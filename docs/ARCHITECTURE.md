@@ -14,16 +14,20 @@ After each reply, the browser asks `POST /api/speak` to say it aloud. `app/speec
 
 The browser holds the diagram. The server keeps only the audio of recent interviewer lines, in memory, so repeats are free.
 
-**Automatic attacks.** `POST /api/next-attack` runs every attack through the simulator and picks the one that hurts most (`app/attacks.py`). It returns only the question. The browser shows the result after the learner answers. The browser keeps the answers. `POST /api/judge` runs the simulator again and asks Prism two yes/no questions: did the learner get the outcome right, and the cause? `app/judge.py` turns the two probabilities into feedback. `app/lessons.py` turns the result into one of seven prewritten lessons. The next change the learner makes faces the same attack, and the browser shows the success rate before and after.
+**Automatic attacks.** `POST /api/next-attack` runs every attack through the simulator and picks the one that hurts most (`app/attacks.py`). It returns only the question. The browser shows the result after the learner answers. The browser keeps the answers. `POST /api/judge` runs the simulator again and asks Prism two yes/no questions: did the learner get the outcome right, and the cause? `app/judge.py` turns the two probabilities into feedback. `app/lessons.py` turns the result into one of the prewritten lessons. The next change the learner makes faces the same attack, and the browser shows the success rate before and after.
 
 **Scorecard.** The browser keeps what the learner said and the design at each step, and sends them to `POST /api/score` when asked. `app/scorecard.py` works out every success rate again, then makes one Prism call: a 0 to 4 score and the best sentence for each skill. Prism returns only the sentence's number. Our code keeps scores on the scale, leaves out untested skills and limits the score while an attack still breaks the design.
 
 ## Simulator assumptions
-- Normal traffic depends on the problem: 500 requests/s for the URL shortener, 1,500 for the Twitter app. One app server or database replica handles 1,000.
-- A healthy cache answers 80% of reads.
-- Killing a part removes one replica.
+- Each problem lists what users do (`actions` in `app/problems.py`). URL shortener: 5 links created and 495 opened a second. Twitter app: 30 posts and 1,470 feed reads. These are teaching assumptions.
+- Each action is followed from the user to where the data is kept. With no path to a database or storage, it fails. The headline result is the action that does worst.
+- One app server or database copy handles 1,000 requests a second. Database copies share reads, but each stores every write. Shards split both.
+- A healthy cache answers 80% of reads and never helps writes. It isn't counted as a safe place to keep data. A CDN helps only when everyone gets the same answer.
+- Killing a part removes one copy. Losing the only copy of a shard loses only that shard's data.
+- Work behind a queue may be late, but if its only worker dies, it isn't done.
+- Parts named like analytics, logging or photos are extras: users can do the main actions without them. A read service or write service is used only by its own actions. Everything assumed is returned in `notes` and shown on the page.
 - Load balancers split traffic across healthy targets. Queues let slow workers catch up later.
-- Database replicas simply add capacity. Real writes don't scale that way.
+- Not modelled: response time, delays between copies, failover, lost data, hot keys, and one post reaching many followers.
 
 The numbers are simplified for teaching. They are at the top of `app/simulate.py`.
 

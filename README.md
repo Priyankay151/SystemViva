@@ -120,7 +120,8 @@ Run the tests, which use no credits: `pytest`
 
 ## Honest limits
 
-- The simulator is simplified for teaching. For example, extra database copies add capacity even for writes, which real systems don't do. The page says this too.
+- The simulator is simplified for teaching. It doesn't test response time, delays between copies, lost data, one very popular link or person, or one post reaching many followers. The page says this too.
+- It works out what some parts are for from their names, such as "Analytics" or "Write Service". The page lists what it assumed.
 - The languages were tested with Sarvam's own voices, not yet with native speakers.
 - Voice input is confirmed with a real microphone in Chrome only.
 - Feedback is for practice. It does not predict interview results.

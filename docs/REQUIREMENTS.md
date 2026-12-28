@@ -1,0 +1,220 @@
+# SystemViva: requirements, version 2
+
+**Status: approved by the owner on Dec 28, 2026.** Being built in the order in section 12. [PROJECT.md](PROJECT.md) describes the app as it is today.
+
+Sources: the owner's handwritten notes and prep templates, and six research reports kept on the owner's computer, because they include notes from sites we may not reuse.
+
+## 1. Goal
+
+Help people prepare for system design (HLD) by really understanding it, not memorising it. Steps and questions must be clear. **Teaching something wrong is the worst thing the app can do.**
+
+**Learners:** beginners, experienced engineers, and people preparing for interviews.
+
+## 2. Principles
+
+1. **Correct before complete.** One excellent problem beats two weak ones.
+2. **Every fact has a source.** Every number is marked as sourced, calculated or assumed.
+3. **More than one design can be right.** Judge the reasons and numbers, not the boxes. We show "one good design", never "the answer".
+4. **Never guess a verdict.** The app can say "not sure" or "not tested".
+5. **No false precision.** No FAANG score weights and no hiring predictions.
+6. **Nothing is published without the owner's approval.**
+
+## 3. What a learner can do
+
+They choose where to start, and nothing is locked:
+
+| Path | What happens |
+|---|---|
+| **Learn** | Read a concept at Basic, Detailed or Deep level, then take a short quiz |
+| **Watch** | See a worked walkthrough of the problem, one step at a time |
+| **Practise** | Solve the problem step by step, with hints |
+| **Interview** | Explain the design freely by voice or text and defend it |
+| **See the full answer** | Open the requirements, maths, design, alternatives and model answers at any time |
+
+Opening the answer has no penalty. That attempt is marked "with help", and a slightly changed problem is offered later.
+
+Beginners are guided to Watch first, and experienced learners to try first. Anyone can choose differently.
+
+## 4. The template for any HLD problem
+
+| Step | The learner produces | Done when |
+|---|---|---|
+| **1. Need** | 3 user actions, 2 or 3 measurable goals, what is out of scope, the scale | Someone else could say what to build and what not to |
+| **2. Data** | What is stored, how it is looked up, one API call per action | Every action has a call and the data it needs |
+| **3. Draw** | The simplest design that works | Each action can be traced through it, and every box has a reason |
+| **4. Stress** | The first limit, one broken part, a fix, the same test again | They can say what breaks, why, and what the fix costs |
+| **5. Judge** | Two choices with what each gives up, and one known weakness | They can say when they would choose differently |
+
+- The five steps are the same at every level. Higher levels go deeper.
+- Do a calculation only when its answer could change the design.
+- Decide what data is needed in step 2. Choose the database in step 3, once the data flow is visible.
+- Never mark someone down for doing the steps in another order.
+
+**Deep level adds**, from the owner's templates: a second deep dive, service goals, monitoring, safe rollout, data migration, cost, and what comes next.
+
+**Deep-dive checklist:** data, consistency, partitioning, replication, failure, 10 times the load, changing it later.
+
+## 5. What every problem must contain
+
+A "problem pack": one folder of data files.
+
+1. Requirements, out-of-scope items and clarifying questions
+2. Assumptions and calculations, with every step shown
+3. Data, access patterns and APIs
+4. One reference design, at least two valid alternatives, and known-bad designs for testing
+5. A reason for every part, and a trace of each user action
+6. Failures: what really happens, the fix, and what the fix costs
+7. Concepts needed, in learning order
+8. Questions for each level, with model answers, accepted alternatives and common wrong answers
+9. A clear checklist for judging answers
+10. A walkthrough
+11. A changed version for the later retry
+12. Sources, and an approval record
+
+**Categories:** each problem has one main shape (lookup, feed, realtime, transaction, media, search, pipeline, platform), plus tags for its traffic and concepts. Concept tags stay hidden until after an attempt, because they give away the design.
+
+## 6. Concepts
+
+Each concept page has three levels, and each level is complete and true on its own:
+
+- **Basic:** what it is, the problem it solves, an everyday example
+- **Detailed:** how it works, when to use it and when not to
+- **Deep:** failures, limits, numbers and trade-offs
+
+Each page has a common misunderstanding with its correction, and a short quiz: three-option questions, then one "explain it in your own words". Every answer is explained. Reviews are suggested after about 2, 7 and 21 days.
+
+**First four pages:** cache, copies (replication), queues, and read and write limits.
+
+## 7. Judging
+
+- Small yes/no checks, each backed by the learner's own words. Our code, not the model, sets the level.
+- Each check is essential, conditional or optional. Example: "says how a stale cache is handled" applies only if there is a cache.
+- Results are "shown", "missing", "not tested" or "not sure". When unsure, ask one follow-up question instead of saying "wrong".
+- Do not mark down a missing cache, queue or shard if the learner's numbers do not need it. Do ask about a part that has no reason.
+- Feedback says what was right, what was missing, why, and what to try next.
+- Before relying on it, compare it with answers scored by people, in English, Hinglish and Hindi.
+
+## 8. The simulator must be fixed first
+
+These results were reproduced in today's app:
+
+| Design | Today | Should be |
+|---|---|---|
+| No database | 100% | Fails: nowhere to save the data |
+| Two shards | Each gets all the traffic | Traffic is split between them |
+| A second database copy | Speeds up everything | Helps suitable reads, not writes |
+| The only write service dies | 100% | Creating fails, reading works |
+| Analytics dies | 0% | Main actions still work |
+| The only queue worker dies | 100% | Accepted, but the work is not finished |
+
+**Needed:**
+- Separate user actions, such as "create link" and "open link", each with its own traffic
+- Required, optional and background connections
+- Primary databases, read copies and shards as different things
+- For the Twitter feed: one post reaching many followers
+- A clear list of what is not modelled, such as response time
+
+Until this is done, the app must not mark a learner wrong on sharding, copies, queues, or reads and writes.
+
+## 9. The agent workflow
+
+It prepares problems before learners arrive, never during an interview. The owner starts the scout, picks a problem, and the rest runs one step after another.
+
+| Step | Who | Result |
+|---|---|---|
+| 1. Trend scout | Agent with web search | New problems and changes in interview format, with links, dates and how sure it is |
+| 2. Choose | **Owner** | One problem |
+| 3. Research | Several agents in parallel: requirements and numbers, real company designs, known solutions, failures and mistakes | Saved sources and notes |
+| 4. Requirements | Designer agent, then **owner approves** | Requirements and assumptions |
+| 5. Design | Designer agent, with maths and simulator runs done by our code, then **owner approves** | One good design, two alternatives, known-bad designs |
+| 6. Compare | Comparer agent | How our design and template compare with 3 to 5 good solutions |
+| 7. Teach | Teacher agent | Lessons, questions, model answers, checks, walkthrough |
+| 8. Check | Checker agent, on a different model | Mistakes, and claims with no source |
+| 9. Try it | 2 or 3 people, without the answers | What confused them |
+| 10. Final review | **Owner approves**, ideally with a backend engineer | Published pack |
+
+**The harness** is our own plain Python. It starts the agents in order, passes files between them, runs the checks, stops at limits, waits for the owner, and sends feedback to the right step.
+
+- **Files, not chat.** Each agent reads approved files and writes a new one, so a failed step can run again alone.
+- **Fixes restart from the step at fault,** and every later step runs again.
+- **Automatic checks can send work back twice.** Then it stops and asks the owner. The owner can ask for any number of fixes.
+- **Agents cannot approve, publish or change sources.** Web text is treated as data, never as instructions.
+- **Any change to an approved pack needs approval again.**
+
+**Scoring our template.** The comparer lists the important points in other good solutions and marks each one: covered, missed, different but valid, or wrong in theirs. The result is a count and the list, such as "covered 18 of 20". A point missed in several problems means the template needs changing. We never score how closely we match, because popular solutions can be wrong too.
+
+**Tools.** Try Sarvam Managed Agents first, because its documentation lists web search, sub-agents, schedules and approvals. Its tool prices are unknown, so run one small test before relying on it. RAG and fine-tuning are not needed now.
+
+**How we get there**
+1. Fix the simulator.
+2. Make the URL shortener pack mostly by hand. It becomes the example of "good".
+3. Build the comparer and checker, and test them on a copy with planted mistakes.
+4. Try the researchers on Twitter, and compare them with the research we already have.
+5. Run everything on a new problem, such as a rate limiter.
+6. Turn on the monthly scout.
+
+## 10. Adding new problems
+
+The scout may read company blogs, papers, official documentation, openly licensed guides and links people send us. It must not collect from LeetCode or Reddit automatically: the terms we read forbid it. The owner can still read those and give the scout a name.
+
+If a problem needs something the simulator cannot test, the workflow must say so.
+
+A problem qualifies when it:
+- is a general problem, written in our own words, with nothing confidential
+- teaches something the list does not
+- has at least two reasonable designs
+- has at least two primary sources
+- can be tested fairly in the simulator
+
+**Company names:** "Common practice problem" by default, or "Reported by candidates" with the count and date. Never "a Google question".
+
+## 11. Content rules
+
+- Write our own words and diagrams. Link to sources.
+- Credit CC BY sources. Do not adapt "no derivatives" sources, such as ByteByteGo's `system-design-101`.
+- Do not use Hello Interview as research material: its terms forbid using the site to prepare a similar product.
+- Say what year a real-world fact is from, and never present a teaching design as what a company does today.
+
+## 12. Build order
+
+Each item is shown working and approved before the next one starts.
+
+1. Fix the simulator, with the cases in section 8 as tests
+2. URL shortener pack: requirements, maths, designs
+3. Full answer page and walkthrough
+4. The five-step guided practice
+5. Four concept pages with quizzes
+6. New judging, with "not sure"
+7. Changed retry problem and progress saved in the browser
+8. Test with 3 to 5 people, then fix what confused them
+9. Twitter feed pack
+10. The agent workflow (section 9), then add problems two or three at a time
+
+**Not now:** accounts, more than two problems, automatic publishing, company-specific tracks.
+
+## 13. How we will know it works
+
+- No known factual error in an approved pack
+- Valid alternative designs are not marked wrong
+- Testers can solve a changed problem without help some days later
+- Testers can say what each question was asking
+
+A test with 3 to 5 people can find confusion. It cannot prove that the app works.
+
+## 14. Still uncertain
+
+- No study was found that tests these teaching methods on system design. They come from other subjects.
+- The step order, review days and three levels are our judgement.
+- The accuracy of Prism on real learner answers, especially in Hindi and Hinglish, is not known.
+- How much one database can handle depends on the setup. Load-test before stating a figure.
+
+## 15. Decisions for the owner
+
+| # | Question | Suggested |
+|---|---|---|
+| 1 | Use the five-step template? | Yes |
+| 2 | Fix the simulator first? | Yes |
+| 3 | Finish the URL shortener before Twitter? | Yes |
+| 4 | Who is the second technical reviewer? | A working backend engineer |
+| 5 | May a non-Sarvam model look for mistakes while preparing content? | Yes, offline only |
+| 6 | Save progress only in the learner's browser at first? | Yes |

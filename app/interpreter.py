@@ -21,11 +21,17 @@ class Part(BaseModel):
     type: NodeType
     label: str = ""
     replicas: int = 1
+    shards: int = 1
 
 
 class Resize(BaseModel):
     id: str
     replicas: int
+
+
+class Split(BaseModel):
+    id: str
+    shards: int
 
 
 class ModelReply(BaseModel):
@@ -34,6 +40,7 @@ class ModelReply(BaseModel):
     disconnect: list[Edge] = Field(default_factory=list, max_length=60)
     add_parts: list[Part] = Field(default_factory=list, max_length=30)
     set_replicas: list[Resize] = Field(default_factory=list, max_length=30)
+    set_shards: list[Split] = Field(default_factory=list, max_length=30)
     connect: list[Edge] = Field(default_factory=list, max_length=60)
     reply: str = ""
 
@@ -43,6 +50,7 @@ class ModelReply(BaseModel):
             *(Op(op="disconnect", source=e.source, target=e.target) for e in self.disconnect),
             *(Op(op="add_node", **part.model_dump()) for part in self.add_parts),
             *(Op(op="set_replicas", id=x.id, replicas=x.replicas) for x in self.set_replicas),
+            *(Op(op="set_shards", id=x.id, shards=x.shards) for x in self.set_shards),
             *(Op(op="connect", source=e.source, target=e.target) for e in self.connect),
         ])
 
@@ -93,6 +101,37 @@ def merge_copies(result: Interpretation, graph: Graph) -> Interpretation:
     return Interpretation(ops=ops + totals, reply=result.reply)
 
 
+_SHARD = re.compile(r"shards?|partitions?")
+
+
+def merge_shards(result: Interpretation, graph: Graph) -> Interpretation:
+    """Turn "Shard 1" and "Shard 2" into one database with 2 shards, because the simulator splits traffic by shards."""
+    pieces = [op for op in result.ops if op.op == "add_node" and op.type == "database" and not graph.node(slug(op.id))
+              and any(_SHARD.fullmatch(w) for w in slug(f"{op.id} {op.label}").split("_"))]
+    if len(pieces) < 2:
+        return result
+    ids = {slug(op.id) for op in pieces}
+    whole = [n.id for n in graph.nodes if n.type == "database"]
+    whole += [slug(op.id) for op in result.ops if op.op == "add_node" and op.type == "database" and slug(op.id) not in ids]
+    if len(whole) > 1:
+        return result  # it isn't clear which database was split
+    home, ops = whole[0] if whole else "database", []
+    for op in result.ops:
+        if op in pieces or slug(op.id) in ids or op.op == "remove_node" and slug(op.id) == home:
+            continue
+        if op.op == "disconnect" and home in (slug(op.source), slug(op.target)):
+            continue
+        if op.op == "connect":
+            source, target = (home if slug(i) in ids else slug(i) for i in (op.source, op.target))
+            if source == target:
+                continue
+            op = op.model_copy(update={"source": source, "target": target})
+        ops.append(op)
+    # A new database has to exist before anything is connected to it.
+    first = [] if whole else [Op(op="add_node", id=home, type="database", label="Database", replicas=max(p.replicas for p in pieces))]
+    return Interpretation(ops=[*first, *ops, Op(op="set_shards", id=home, shards=len(pieces))], reply=result.reply)
+
+
 _PRODUCTS = re.compile(r"nginx|haproxy|redis|memcached|kafka|rabbitmq|sqs|s3|postgres(?:ql)?|mysql|mongo(?:db)?|cassandra|dynamodb",
                        re.IGNORECASE)
 _PLAIN = {"load_balancer": "Load Balancer", "cache": "Cache", "queue": "Queue", "database": "Database", "storage": "Storage"}
@@ -139,6 +178,7 @@ Rules:
 - To put a new part between two connected parts, disconnect only those two, then connect through the new part. Every other connection stays.
 - "two app servers" or "2 replicas" means one part with replicas 2.
 - More copies of a part already in the diagram ("a second X", "one more X", "एक और X", "three copies of X", "a backup X") means set_replicas with the new total. Never add_parts for them, and leave the connections alone.
+- Shards or partitions of a database mean one database part with shards set, never one part per shard. For a database already in the diagram, use set_shards with the total. Shards are not copies, so leave replicas alone unless copies are mentioned too: "two shards with three copies each" means shards 2 and replicas 3.
 - An app that uses a cache and a database connects to both.
 - Speech recognition may mangle terms: "radius" can mean Redis, "cough ka" can mean Kafka.
 - Write every id and label in English, whatever language the candidate speaks.
@@ -175,6 +215,10 @@ _EXAMPLES = [
         edges=[Edge(source="api", target="mysql")]), ModelReply(
             set_replicas=[Resize(id="api", replicas=2), Resize(id="mysql", replicas=4)],
             reply="How do the copies of MySQL stay in step?")),
+    ("Split MySQL into four shards", Graph(
+        nodes=[Node(id="api", type="service", label="API"), Node(id="mysql", type="database", label="MySQL")],
+        edges=[Edge(source="api", target="mysql")]), ModelReply(
+            set_shards=[Split(id="mysql", shards=4)], reply="How do you choose which shard a row goes to?")),
 ]
 
 
@@ -207,8 +251,9 @@ def _object(**fields: dict) -> dict:
 SCHEMA = _object(
     remove_parts={"type": "array", "items": _TEXT},
     disconnect=_list_of(source=_TEXT, target=_TEXT),
-    add_parts=_list_of(id=_TEXT, type={"type": "string", "enum": list(get_args(NodeType))}, label=_TEXT, replicas=_COUNT),
+    add_parts=_list_of(id=_TEXT, type={"type": "string", "enum": list(get_args(NodeType))}, label=_TEXT, replicas=_COUNT, shards=_COUNT),
     set_replicas=_list_of(id=_TEXT, replicas=_COUNT),
+    set_shards=_list_of(id=_TEXT, shards=_COUNT),
     connect=_list_of(source=_TEXT, target=_TEXT),
     reply=_TEXT,
 )
@@ -238,7 +283,7 @@ def problem_with(result: Interpretation, graph: Graph) -> str:
         return "The diagram is still empty. If the candidate named any parts, add and connect them."
     if result.ops and after == graph:
         return ("Those changes leave the diagram exactly as it was. If the candidate asked for one more copy of a "
-                "part, set_replicas needs the new total. If nothing should change, return empty lists.")
+                "part, set_replicas needs the new total, and for shards, set_shards does. If nothing should change, return empty lists.")
     joined = {i for e in after.edges for i in (e.source, e.target)}
     already_loose = {n.id for n in graph.nodes} - {i for e in graph.edges for i in (e.source, e.target)}
     loose = [n.id for n in after.nodes if n.id not in joined | already_loose]
@@ -255,7 +300,7 @@ def with_sarvam(text: str, graph: Graph, problem: str = "", language: str = "Eng
     content = ask_sarvam(messages)
 
     def checked(answer: str) -> Interpretation:
-        return merge_copies(plain_names(parse_reply(answer), text, graph), graph)
+        return merge_copies(merge_shards(plain_names(parse_reply(answer), text, graph), graph), graph)
 
     first = checked(content)
     problem = problem_with(first, graph)
@@ -336,5 +381,10 @@ def offline(text: str, graph: Graph) -> Interpretation:
         if kind == "cache":  # apps usually talk to the cache and the database side by side
             source = next((i for i, k in reversed(path[:path.index((target, _))]) if k != "cache"), source)
         ops.append(Op(op="connect", source=source, target=target))
+    split = re.search(r"(\w+) (?:shards?|partitions?)\b", lowered)
+    count = split and (int(split[1]) if split[1].isdigit() else _NUMBERS.get(split[1]))
+    stored = next((i for i, kind in path if kind == "database"), next((n.id for n in graph.nodes if n.type == "database"), ""))
+    if count and stored:
+        ops.append(Op(op="set_shards", id=stored, shards=count))
     reply = "Diagram updated. What fails first if traffic grows 10x?" if ops else "I didn't catch any parts. Try: client, load balancer, 2 app servers, Redis, database."
     return Interpretation(ops=ops, reply=reply)

@@ -2,7 +2,7 @@
 from pydantic import BaseModel, Field
 
 from .graph import Graph
-from .simulate import simulate
+from .simulate import Action, simulate
 
 HOLDS = 0.99  # a design survives an attack if at least this share of requests succeed
 
@@ -20,16 +20,22 @@ def _surge(times: int, normal_rps: int, opening: str = "") -> Attack:
         "What breaks first, and why?"))
 
 
-def next_attack(graph: Graph, normal_rps: int, used: list[str]) -> Attack | None:
+def next_attack(graph: Graph, actions: list[Action], used: list[str]) -> Attack | None:
     """The unused attack with the lowest success rate, or None if nothing worth asking is left."""
     def success(attack: Attack) -> float:
-        return simulate(graph, base_rps=normal_rps, traffic=attack.traffic, killed=attack.killed).success_rate
+        return simulate(graph, actions, attack.traffic, attack.killed).success_rate
+
+    normal_rps = round(sum(a.rps for a in actions))
+    ordinary_day = simulate(graph, actions)
 
     # A design that fails on an ordinary day has to face that before anything else.
     ordinary = Attack(id="traffic:1", question=(
         f"Nothing has gone wrong yet. It's an ordinary day, with {normal_rps:,} requests a second. "
         "Does your design cope, and why?"))
-    if ordinary.id not in used and success(ordinary) < HOLDS:
+    if ordinary_day.unsaved:
+        ordinary.question = ("Nothing has gone wrong yet. Someone saved something in your app yesterday and wants it "
+                             "today. How does your design find it?")
+    if ordinary.id not in used and ordinary_day.success_rate < HOLDS:
         return ordinary
 
     options = [Attack(id=f"kill:{n.id}", killed=[n.id],

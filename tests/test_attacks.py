@@ -5,10 +5,12 @@ from app import interpreter
 from app.attacks import next_attack
 from app.graph import Graph, Op, apply_ops
 from app.main import app
-from app.simulate import simulate
+from app.problems import PROBLEMS
+from app.simulate import Action, simulate
 from app.speech import sign
 
 client = TestClient(app)
+URL, TWITTER = (PROBLEMS[i].actions for i in ("url-shortener", "twitter"))
 
 
 def build(text):
@@ -26,10 +28,10 @@ def copies(graph, **replicas):
 
 def test_the_most_damaging_attack_comes_first_and_none_repeats(design):
     used, rates = [], []
-    while attack := next_attack(design, 500, used):
+    while attack := next_attack(design, URL, used):
         assert attack.id not in used
         used.append(attack.id)
-        rates.append(simulate(design, base_rps=500, traffic=attack.traffic, killed=attack.killed).success_rate)
+        rates.append(simulate(design, URL, traffic=attack.traffic, killed=attack.killed).success_rate)
     assert used[0] == "kill:load_balancer" and rates[0] == 0
     assert used[-1] == "traffic:50"
     assert rates[:-1] == sorted(rates[:-1])
@@ -37,15 +39,15 @@ def test_the_most_damaging_attack_comes_first_and_none_repeats(design):
 
 
 def test_a_design_failing_on_an_ordinary_day_is_asked_about_that_first():
-    attack = next_attack(build("clients, app, database"), 1500, [])
+    attack = next_attack(build("clients, app, database"), TWITTER, [])
     assert (attack.id, attack.traffic, attack.killed) == ("traffic:1", 1, [])
 
 
 def test_a_strong_design_gets_praise_and_a_harder_attack(design):
     strong = copies(design, load_balancer=2, app_server=20, redis_cache=2, database=20)
-    attack = next_attack(strong, 500, [])
+    attack = next_attack(strong, URL, [])
     assert attack.id == "traffic:50" and attack.question.startswith("Nice work")
-    assert next_attack(strong, 500, ["traffic:50"]) is None
+    assert next_attack(strong, URL, ["traffic:50"]) is None
 
 
 def test_the_api_asks_without_giving_away_the_result(design):
@@ -61,7 +63,7 @@ def test_the_api_asks_without_giving_away_the_result(design):
 def test_questions_are_short_enough_to_speak():
     graph, _ = apply_ops(Graph(), [Op(op="add_node", id="x", type="service", label="W" * 40)])
     for used in ([], ["traffic:1", "kill:x"], ["traffic:1", "kill:x", "traffic:10", "traffic:3"]):
-        assert len(next_attack(graph, 1_000_000, used).question) <= 300
+        assert len(next_attack(graph, [Action(name="Use it", rps=1_000_000)], used).question) <= 300
 
 
 def test_an_empty_or_broken_design_gets_a_helpful_message():

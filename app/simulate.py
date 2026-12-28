@@ -1,19 +1,50 @@
 """A deliberately simple load model. The numbers teach trade-offs; they are not benchmarks.
 
-- A load balancer or client splits traffic across its healthy targets.
-- Any other part calls every target it points to.
-- A healthy cache answers CACHE_HIT of the reads, so databases beside or behind it see the rest.
-- A queue accepts work and lets the parts behind it run at their own pace.
-- Killing a part removes ONE replica, so redundancy matters.
+It follows each thing users do, such as "Create a link", from the user to where the data is kept.
+
+- A load balancer or client sends each request to one healthy target. Any other part calls every part it needs.
+- Reads and writes are separate. Copies of a database share its reads, but every copy must store every write.
+  Shards split both.
+- A healthy cache answers CACHE_HIT of the reads. It never helps a write, and it is not a safe place to keep data.
+- A queue accepts writes. The work behind it can be late, but it must not stop.
+- An action works only if it has a path to the data.
+- Killing a part removes ONE copy, so spare copies matter.
+
+The diagram doesn't say what each part is for, so some of it is worked out from the names. Whatever is assumed is
+listed in `notes`, so the learner can see it.
 """
+import re
+from functools import cache
+
 from pydantic import BaseModel, Field
 
 from .graph import Graph
 
 CACHE_HIT = 0.8
-# Requests per second that one replica can handle.
+# Requests per second that one copy can handle.
 CAPACITY = {"client": float("inf"), "cdn": 100_000, "load_balancer": 50_000, "service": 1_000,
             "cache": 50_000, "database": 1_000, "queue": 50_000, "worker": 500, "storage": 5_000}
+KEEPS_DATA = ("database", "storage")
+READS = re.compile(r"read|reads|reader|readers|redirect|redirects|redirector|feed|feeds|timeline|replica|replicas")
+WRITES = re.compile(r"write|writes|writer|writers|create|creates|creator|creation|shorten|post|tweet|publish|primary|"
+                    r"master|leader")
+MAKES_IDS = re.compile(r"generator|generation|generate|kgs|snowflake")
+EXTRA = re.compile(r"analytics|metrics|statistics|stats|logs|logging|logger|monitoring|tracking|audit|notification|"
+                   r"notifications|notifier|email|emails|media|image|images|photo|photos")
+QUEUED = "Finish the queued work"
+
+
+class Action(BaseModel):
+    """Something users do."""
+    name: str
+    rps: float = Field(gt=0)  # requests per second on an ordinary day
+    writes: bool = False
+    shared: bool = False  # everyone gets the same answer, so a CDN can keep it
+
+
+class ActionResult(BaseModel):
+    name: str
+    rate: float  # the share that succeeds
 
 
 class NodeResult(BaseModel):
@@ -23,9 +54,16 @@ class NodeResult(BaseModel):
 
 
 class SimResult(BaseModel):
-    success_rate: float
+    success_rate: float  # of the action that does worst, so a rare one can't fail unnoticed
+    actions: list[ActionResult] = Field(default_factory=list)
     nodes: dict[str, NodeResult]
     events: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)  # what was assumed about this design
+    extras: list[str] = Field(default_factory=list)  # parts users can do without
+    unsaved: bool = False  # an action has no path to the data
+
+    def outcome(self) -> str:
+        return " ".join(f"{a.name}: {a.rate:.0%} succeed." for a in self.actions)
 
 
 def topological(graph: Graph) -> list[str]:
@@ -46,78 +84,280 @@ def topological(graph: Graph) -> list[str]:
     return order
 
 
-def simulate(graph: Graph, base_rps: float = 500, traffic: float = 1, killed: list[str] | None = None) -> SimResult:
+class _Design:
+    """Works out, before anything breaks, which parts each action uses."""
+
+    def __init__(self, graph: Graph):
+        self.graph = graph
+        self.part = {n.id: n for n in graph.nodes}
+        self.kind = {n.id: n.type for n in graph.nodes}
+        self.words = {n.id: set(re.findall(r"[a-z]+", f"{n.label} {n.id}".lower().replace("_", " ")))
+                      for n in graph.nodes}
+        # Remembered for this one design only.
+        self.extras, self._saves = cache(self._extras), cache(self._path)
+        self.fed = {e.target for e in graph.edges if self.kind[e.source] == "worker"}
+
+    def named(self, i: str, pattern: re.Pattern) -> bool:
+        return any(pattern.fullmatch(word) for word in self.words[i])
+
+    def splits(self, i: str) -> bool:
+        return self.kind[i] in ("client", "load_balancer")
+
+    def suited(self, ids: list[str], action: Action, entry: bool = False) -> list[str]:
+        """With a read service beside a write service, each action uses only its own.
+
+        At an entry (a client or load balancer), helpers with no path to the data are left out, but never a part
+        that is named for this action: a write service that saves nothing should fail, not be skipped."""
+        reads, writes = ([i for i in ids if self.named(i, p)] for p in (READS, WRITES))
+        both = {*reads} & {*writes}
+        mine, other = (writes, reads) if action.writes else (reads, writes)
+        named = [i for i in mine if i not in both]
+        if named:
+            return named
+        ids = [i for i in ids if i in both or i not in other] or ids
+        return [i for i in ids if entry and self.saves(i, action)] or ids
+
+    def _extras(self, i: str) -> frozenset[str]:
+        """Targets that users can do without, such as analytics."""
+        targets = self.graph.targets(i)
+
+        def extra(t: str) -> bool:
+            if self.named(t, EXTRA) or self.kind[i] in KEEPS_DATA:
+                return True
+            if self.kind[t] == "queue":
+                behind = self.graph.targets(t)
+                return bool(behind) and all(self.named(b, EXTRA) or self.graph.targets(b)
+                                            and all(self.named(x, EXTRA) for x in self.graph.targets(b)) for b in behind)
+            # Files kept beside a database, such as photos, are not what the actions here are about.
+            return self.kind[t] == "storage" and any(self.kind[x] == "database" for x in targets)
+
+        found = frozenset(t for t in targets if extra(t))
+        return found if len(found) < len(targets) or self.kind[i] in KEEPS_DATA else frozenset()
+
+    def uses(self, i: str, action: Action) -> list[str]:
+        """The targets this action needs, going out from part i."""
+        targets = [t for t in self.graph.targets(i) if t not in self.extras(i)]
+        if self.splits(i):
+            if self.kind[i] == "client":  # files from a CDN are fetched beside the main request
+                targets = [t for t in targets if self.kind[t] not in ("cdn", "storage")] or targets
+            return self.suited(targets, action, entry=True)
+        if not action.writes:
+            targets = [t for t in targets if self.kind[t] != "queue" and not self.named(t, MAKES_IDS)]
+        return [t for kind in dict.fromkeys(self.kind[t] for t in targets)
+                for t in self.suited([t for t in targets if self.kind[t] == kind], action)]
+
+    def _path(self, i: str, writes: bool) -> bool:
+        if self.kind[i] in KEEPS_DATA:
+            return True
+        if self.kind[i] == "queue" and not writes:
+            return False  # nobody can wait for an answer from a queue
+        if self.kind[i] == "cache" and not writes and i in self.fed:
+            return True  # workers keep it filled, so reads can be answered from it alone
+        return any(self._saves(t, writes) for t in self.uses(i, Action(name="any", rps=1, writes=writes)))
+
+    def saves(self, i: str, action: Action) -> bool:
+        """Is there a path from here to the data?"""
+        return self._saves(i, action.writes)
+
+    def starts(self, order: list[str], action: Action) -> list[str]:
+        clients = [i for i in order if self.kind[i] == "client"]
+        roots = clients or [i for i in order if not any(e.target == i for e in self.graph.edges)]
+        return self.suited(roots, action, entry=True)
+
+
+def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: list[str] | None = None) -> SimResult:
     if not graph.nodes:
         return SimResult(success_rate=0, nodes={}, events=["The diagram is empty."])
     killed = killed or []
-    ids = {n.id for n in graph.nodes}
-    if any(e.source not in ids or e.target not in ids for e in graph.edges):
+    if any(e.source not in {n.id for n in graph.nodes} or e.target not in {n.id for n in graph.nodes}
+           for e in graph.edges):
         raise ValueError("The diagram has a connection to a missing part.")
     order = topological(graph)
-    kind = {n.id: n.type for n in graph.nodes}
+    design = _Design(graph)
+    part, kind = design.part, design.kind
     label = {n.id: n.label for n in graph.nodes}
-    capacity = {n.id: CAPACITY[n.type] * max(n.replicas - (n.id in killed), 0) if n.type != "client"
-                else float("inf") for n in graph.nodes}
-    load = {i: 0.0 for i in order}
-    clients = [i for i in order if kind[i] == "client"]
-    entries = clients or [i for i in order if not any(e.target == i for e in graph.edges)]
-    for i in entries:
-        load[i] = base_rps * traffic / len(entries)
+    left = {i: part[i].replicas - (i in killed and kind[i] != "client") for i in order}
+    shards = {i: part[i].shards if kind[i] == "database" else 1 for i in order}
+    up = {i: left[i] > 0 or shards[i] > 1 for i in order}  # losing one shard leaves the others running
+    load = {i: [0.0] * len(actions) for i in order}
+    limit: dict[str, float] = {}
+    served: dict[str, float] = {}  # the share of its requests that a part can handle
 
-    def splits(i: str) -> bool:
-        return kind[i] in ("client", "load_balancer")
+    def measure(i: str) -> None:
+        total, each = sum(load[i]), CAPACITY[kind[i]]
+        if kind[i] != "database":
+            limit[i] = each * left[i] if kind[i] != "client" else each
+            served[i] = 1.0 if total <= limit[i] else limit[i] / total
+            return
+        writes = sum(amount for amount, a in zip(load[i], actions) if a.writes) / shards[i]
+        reads = total / shards[i] - writes
 
-    def live(i: str) -> list[str]:
-        return [t for t in graph.targets(i) if capacity[t] > 0]
+        def share(copies: int) -> float:
+            if copies == 0:
+                return 0
+            work = writes + reads / copies  # what each copy has to do
+            return min(1, each / work) if work else 1
+
+        full, hurt = share(part[i].replicas), share(left[i])
+        served[i] = (full * (shards[i] - 1) + hurt) / shards[i]
+        busiest = writes + reads / max(left[i], 1)
+        limit[i] = each * total / busiest if busiest else each * left[i] * shards[i]
+        if not up[i]:
+            limit[i] = 0
+
+    def running(ids: list[str]) -> list[str]:
+        return [t for t in ids if up[t]]
+
+    def needed(i: str, a: Action) -> list[str]:
+        """Like uses(), but if a separate read copy is down, the main database answers instead."""
+        chosen = design.uses(i, a)
+        databases = [t for t in chosen if kind[t] == "database"]
+        if a.writes or not databases or running(databases):
+            return chosen
+        spare = running([t for t in graph.targets(i) if kind[t] == "database" and t not in design.extras(i)])
+        return [t for t in chosen if t not in databases] + (spare or databases)
+
+    def cached(i: str, a: Action) -> bool:
+        """Does a cache beside this part answer most of its reads?"""
+        return not a.writes and any(kind[t] == "cache" and up[t] and sum(load[i]) <= limit_of_cache(t)
+                                    for t in needed(i, a))
+
+    def limit_of_cache(t: str) -> float:
+        return CAPACITY["cache"] * left[t]
+
+    for n, a in enumerate(actions):
+        starts = design.starts(order, a)
+        for i in starts:
+            load[i][n] = a.rps * traffic / len(starts)
 
     for i in order:
-        # A dead cache is bypassed, so its traffic carries on to whatever is behind it.
-        passed = load[i] if kind[i] == "cache" else min(load[i], capacity[i])
-        targets = graph.targets(i)
-        if not targets or passed == 0:
-            continue
-        if splits(i):
-            for t in live(i):
-                load[t] += passed / len(live(i))
-            continue
-        if kind[i] in ("cache", "cdn") and capacity[i] > 0:
-            passed *= 1 - CACHE_HIT
-        beside_cache = any(kind[t] == "cache" and 0 < load[i] <= capacity[t] for t in targets)
+        measure(i)
+        for n, a in enumerate(actions):
+            # A dead cache is bypassed, so its traffic carries on to whatever is behind it.
+            passed = load[i][n] * (1 if kind[i] == "cache" else served[i])
+            if not passed:
+                continue
+            if design.splits(i):
+                healthy = running(needed(i, a))
+                for t in healthy:
+                    load[t][n] += passed / len(healthy)
+                continue
+            if not a.writes and up[i] and (kind[i] == "cache" or kind[i] == "cdn" and a.shared):
+                passed *= 1 - CACHE_HIT
+            for t in needed(i, a):
+                load[t][n] += passed * (1 - CACHE_HIT) if kind[t] in KEEPS_DATA and cached(i, a) else passed
+            for t in design.extras(i):
+                if a.writes or kind[i] not in KEEPS_DATA:
+                    load[t][n] += passed
+
+    def works(i: str, a: Action, late: bool = False) -> float:
+        """The share of this action that succeeds from here on. Work behind a queue may be late, but not lost."""
+        own = served[i] if not late else (1 - 1 / shards[i] if left[i] == 0 else 1.0)
+        if kind[i] in KEEPS_DATA:
+            return own
+        targets = needed(i, a)
+        if design.splits(i):
+            healthy = running(targets)
+            return own * sum(works(t, a, late) if design.saves(t, a) else 0 for t in healthy) / len(healthy) if healthy else 0
+        if kind[i] == "queue":
+            return own * (min(works(t, a, True) for t in targets) if targets else 0)
+        if kind[i] == "cache":
+            if not a.writes and i in design.fed and not targets:
+                return own
+            behind = 1.0 if targets else 0.0
+            for t in targets:
+                behind *= works(t, a, late)
+            return behind if a.writes or not up[i] else CACHE_HIT * own + (1 - CACHE_HIT) * behind
+        if kind[i] == "cdn":
+            behind = works(targets[0], a, late) if targets else 0
+            return own * (CACHE_HIT + (1 - CACHE_HIT) * behind if a.shared and not a.writes else behind)
+
+        stores = [t for t in targets if kind[t] in KEEPS_DATA]
+        caches = [t for t in targets if kind[t] == "cache"]
+        saved_now = any(design.saves(t, a) for t in targets if kind[t] != "queue")
         for t in targets:
-            load[t] += passed * (1 - CACHE_HIT) if beside_cache and kind[t] == "database" else passed
+            if kind[t] == "queue":
+                # If the data is already saved, users only need the queue to accept the rest.
+                own *= served[t] if saved_now else works(t, a, late)
+            elif t not in stores and t not in caches:
+                own *= works(t, a, late) if design.saves(t, a) else works_alone(t, a, late)
+        data = 1.0
+        for t in stores:
+            data *= works(t, a, late)
+        inline = [t for t in caches if graph.targets(t)]
+        if a.writes:
+            for t in inline if not stores else []:
+                data *= works(t, a, late)
+        elif inline and not stores:
+            for t in inline:
+                data *= works(t, a, late)
+        elif caches and not stores and not any(design.saves(t, a) for t in targets if t not in caches):
+            data = max(works(t, a, late) for t in caches)
+        elif cached(i, a):
+            data = CACHE_HIT + (1 - CACHE_HIT) * data
+        return own * data
 
-    success: dict[str, float] = {}
-    for i in reversed(order):
-        own = 1.0 if load[i] <= capacity[i] else capacity[i] / load[i]
-        targets = graph.targets(i)
-        if splits(i) and targets:
-            alive = live(i)
-            own *= sum(success[t] for t in alive) / len(alive) if alive else 0
-        elif kind[i] == "cache":
-            behind = 1.0
-            for t in targets:
-                behind *= success[t]
-            own = CACHE_HIT * own + (1 - CACHE_HIT) * behind if capacity[i] > 0 else behind
-        elif kind[i] != "queue":
-            for t in targets:
-                own *= success[t]
-        success[i] = own
+    def works_alone(i: str, a: Action, late: bool) -> float:
+        """A helper that keeps no data, such as a login service. It only has to answer."""
+        own = served[i] if not late else float(up[i])
+        for t in needed(i, a):
+            if kind[t] != "cache":
+                own *= works_alone(t, a, late)
+        return own
 
-    results, events = {}, []
+    results, events, notes = {}, [], []
+    done, unsaved = [], []
+    for a in actions:
+        starts = design.starts(order, a)
+        found = [design.saves(i, a) for i in starts]
+        rate = sum(works(i, a) if ok else 0 for i, ok in zip(starts, found)) / len(starts)
+        done.append(ActionResult(name=a.name, rate=round(rate, 4)))
+        if not any(found):
+            unsaved.append(a.name)
+    keeps = any(kind[i] in KEEPS_DATA for i in order)
+    if unsaved and not keeps:
+        events.append("Nothing in this design keeps the data safely.")
+    else:
+        events += [f"{name}: there is no path from the user to the data." for name in unsaved]
+
+    optional = {t for i in order for t in design.extras(i) if kind[i] not in KEEPS_DATA}
+    queued = [i for i in order if kind[i] == "queue" and i not in optional and sum(load[i])]
+    if queued:
+        writing = next((a for a in actions if a.writes), actions[0])
+        done.append(ActionResult(name=QUEUED, rate=round(min(works(i, writing, True) for i in queued), 4)))
+        events += [f"Nothing takes the work out of {label[i]}." for i in queued if not graph.targets(i)]
+
     for i in order:
-        cap = capacity[i]
-        if cap == 0:
+        total, most = sum(load[i]), limit[i]
+        if left[i] == 0 and shards[i] > 1:
             status = "down"
-            events.append(f"{label[i]} is down: it had no spare replica.")
-        elif load[i] > cap:
+            events.append(f"One shard of {label[i]} is down with no spare copy, so the data in it can't be reached.")
+        elif not up[i]:
+            status = "down"
+            events.append(f"{label[i]} is down, but users can do the main actions without it." if i in optional
+                          else f"{label[i]} is down: it had no spare copy.")
+        elif total > most:
             status = "overloaded"
-            events.append(f"{label[i]} is overloaded: {load[i]:,.0f} requests/s against a limit of {cap:,.0f}.")
-        elif load[i] == 0:
+            events.append(f"{label[i]} is overloaded: {total:,.0f} requests/s against a limit of {most:,.0f}.")
+        elif total == 0:
             status = "idle"
         else:
-            status = "hot" if load[i] > 0.7 * cap else "ok"
-        if i in killed and cap > 0:
-            events.append(f"{label[i]} lost a replica and kept running.")
-        results[i] = NodeResult(load=round(load[i], 1), capacity=None if cap == float("inf") else cap, status=status)
-    rate = sum(success[i] for i in entries) / len(entries)
-    return SimResult(success_rate=round(rate, 4), nodes=results, events=events or ["Everything held up."])
+            status = "hot" if total > 0.7 * most else "ok"
+        if i in killed and left[i] > 0:
+            events.append(f"{label[i]} lost a copy and kept running.")
+        results[i] = NodeResult(load=round(total, 1), capacity=None if most == float("inf") else round(most, 1),
+                                status=status)
+        if i in optional:
+            notes.append(f"{label[i]} is treated as an extra: users can do the main actions without it.")
+        elif status == "idle" and not killed and kind[i] != "client":
+            notes.append(f"{label[i]} isn't used by the actions tested here.")
+        if kind[i] == "database" and part[i].replicas > 1:
+            notes.append(f"The copies of {label[i]} share the reads, but each one still has to store every write.")
+    for i in order:
+        both = [label[t] for t in dict.fromkeys(t for a in actions for t in design.uses(i, a)) if kind[t] == "database"]
+        if len(both) > 1 and any(sum(kind[t] == "database" for t in design.uses(i, a)) > 1 for a in actions):
+            notes.append(f"{' and '.join(both)} are treated as different data, so each request needs all of them. "
+                         "If they are shards or copies of one database, say so.")
+    return SimResult(success_rate=min(a.rate for a in done), actions=done, nodes=results,
+                     events=events or ["Everything held up."], notes=notes,
+                     extras=sorted(optional), unsaved=bool(unsaved))

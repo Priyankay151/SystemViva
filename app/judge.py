@@ -59,7 +59,7 @@ def facts(graph: Graph, result: SimResult, traffic: float, killed: list[str]) ->
     return {
         "attack": " ".join(attack),
         "what_happened": {
-            "outcome_for_users": f"{result.success_rate:.0%} of requests succeed and {1 - result.success_rate:.0%} fail.",
+            "outcome_for_users": result.outcome(),
             "events": result.events,
             "lesson": lesson_for(graph, result, killed) or "The design coped.",
         },

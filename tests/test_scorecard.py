@@ -90,8 +90,8 @@ def test_no_quote_is_shown_as_evidence_for_nothing(prism):
 def test_facts_come_from_the_simulator(prism):
     card(rounds=[{**FIXED, "before": 1, "what_happened": "Nothing"}])
     attack = prism.calls[0]["state"]["attacks"][0]
-    assert attack["what_happened"]["outcome_for_users"].startswith("0% of requests succeed")
-    assert attack["after_the_learners_fix"] == "100% of requests succeed."
+    assert attack["what_happened"]["outcome_for_users"] == "Create a link: 0% succeed. Open a link: 0% succeed."
+    assert attack["after_the_learners_fix"] == "Create a link: 100% succeed. Open a link: 100% succeed."
 
 
 def test_the_tip_is_for_the_weakest_skill_and_can_be_spoken(prism):

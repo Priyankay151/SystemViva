@@ -149,7 +149,7 @@ function compare(entry, result) {
   $("compare").className = result.held ? "held" : "";
   const change = result.held ? "Fixed!" : result.success_rate > entry.before ? "Better, but not fixed yet."
     : result.success_rate < entry.before ? "That made it worse." : "No better yet.";
-  $("compare").textContent = `${change} Same attack: ${percent(entry.before)} before, ${percent(result.success_rate)} now.`;
+  $("compare").textContent = `${change} Same attack, weakest result: ${percent(entry.before)} before, ${percent(result.success_rate)} now.`;
 }
 
 function hush() {
@@ -236,11 +236,12 @@ function draw(result) {
     const state = result.nodes[n.id], { x, y } = at[n.id];
     const canKill = n.type !== "client" && !pending;
     const group = svg("g", { class: `node ${state.status}`, ...(canKill && {
-      tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. Kill one replica` }) });
+      tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. Kill one copy` }) });
     group.append(svg("rect", { x: x - 75, y: y - 34, width: 150, height: 68, rx: 8 }));
     const name = n.label.length > 18 ? n.label.slice(0, 17) + "…" : n.label;
     group.append(svg("text", { x, y: y - 8 }, name));
-    group.append(svg("text", { x, y: y + 9, class: "small" }, n.type === "client" ? "traffic source" : `${n.replicas - killed.has(n.id)} of ${n.replicas} running`));
+    group.append(svg("text", { x, y: y + 9, class: "small" }, n.type === "client" ? "traffic source" : n.shards > 1 ? `${n.shards} shards, ${n.replicas} ${n.replicas > 1 ? "copies" : "copy"} each`
+      : `${n.replicas - killed.has(n.id)} of ${n.replicas} running`));
     group.append(svg("text", { x, y: y + 25, class: "small" }, `${state.status} · ${Math.round(state.load).toLocaleString()}/s`));
     if (canKill) {
       const toggle = () => { killed.has(n.id) ? killed.delete(n.id) : killed.add(n.id); attack(); };
@@ -260,12 +261,11 @@ async function attack() {
     if (run !== latest) return null;
     draw(result);
     const any = graph.nodes.length > 0;
-    $("score").textContent = any ? `${percent(result.success_rate)} of requests succeed` : "";
-    $("events").replaceChildren(...(any ? result.events : []).map((text) => {
-      const item = document.createElement("li");
-      item.textContent = text;
-      return item;
-    }));
+    $("score").replaceChildren(...(any ? result.actions : []).map((a) => element("span", a.rate >= HOLDS ? "held" : "", `${a.name}: ${percent(a.rate)}`)));
+    const items = (lines) => lines.map((text) => element("li", "", text));
+    $("events").replaceChildren(...items(any ? result.events : []));
+    $("notes").replaceChildren(...items(any ? result.notes : []));
+    $("notes-box").hidden = !any || !result.notes.length;
     lessonLine = show($("lesson"), any ? result.lesson : "", result.signature);
     $("lesson").hidden = !any || !result.lesson;
     return result;
@@ -380,8 +380,8 @@ function roundItem({ question, signature, before, fixes }) {
   const after = fixes.length ? fixes[fixes.length - 1].after : before, held = after >= HOLDS;
   show(asked, question, signature);
   item.append(asked, element("span", held ? "outcome held" : "outcome",
-    !fixes.length ? `${percent(before)} of requests succeeded. ${held ? "Your design held." : "Not fixed yet."}`
-      : `${percent(before)} before, ${percent(after)} after your fix. ${held ? "Fixed." : "Not fixed yet."}`));
+    !fixes.length ? `Weakest result: ${percent(before)}. ${held ? "Your design held." : "Not fixed yet."}`
+      : `Weakest result: ${percent(before)} before, ${percent(after)} after your fix. ${held ? "Fixed." : "Not fixed yet."}`));
   return item;
 }
 

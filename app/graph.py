@@ -13,6 +13,7 @@ class Node(BaseModel):
     type: NodeType
     label: str = Field(min_length=1, max_length=40)
     replicas: int = Field(default=1, ge=1, le=50)
+    shards: int = Field(default=1, ge=1, le=50)  # databases only; each shard has this many replicas
 
 
 class Edge(BaseModel):
@@ -32,11 +33,12 @@ class Graph(BaseModel):
 
 
 class Op(BaseModel):
-    op: Literal["add_node", "remove_node", "connect", "disconnect", "set_replicas"]
+    op: Literal["add_node", "remove_node", "connect", "disconnect", "set_replicas", "set_shards"]
     id: str = ""  # node to add, remove or resize
     type: NodeType | None = None
     label: str = ""
     replicas: int = 1
+    shards: int = 1
     source: str = ""
     target: str = ""
 
@@ -72,13 +74,18 @@ def apply_ops(graph: Graph, ops: list[Op]) -> tuple[Graph, list[str]]:
                 skipped.append(f"The diagram is limited to {MAX_NODES} parts.")
             else:
                 g.nodes.append(Node(id=node_id, type=op.type, label=(op.label or op.id)[:40],
-                                    replicas=min(max(op.replicas, 1), 50)))
-        elif op.op in ("remove_node", "set_replicas"):
+                                    replicas=min(max(op.replicas, 1), 50),
+                                    shards=min(max(op.shards, 1), 50) if op.type == "database" else 1))
+        elif op.op in ("remove_node", "set_replicas", "set_shards"):
             node = g.node(node_id)
             if not node:
                 skipped.append(f"{op.id or 'A part'} is not in the diagram.")
             elif op.op == "set_replicas":
                 node.replicas = min(max(op.replicas, 1), 50)
+            elif op.op == "set_shards" and node.type != "database":
+                skipped.append(f"Only a database can be split into shards, so {node.label} was left as it was.")
+            elif op.op == "set_shards":
+                node.shards = min(max(op.shards, 1), 50)
             else:
                 g.nodes = [n for n in g.nodes if n.id != node_id]
                 g.edges = [e for e in g.edges if node_id not in (e.source, e.target)]

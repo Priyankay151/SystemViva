@@ -44,7 +44,7 @@ def test_prism_gets_the_simulators_facts_and_the_answer(prism):
     call = prism.calls[0]
     assert call["model"] == "sarvam-prism"
     assert call["state"]["attack"].startswith("One copy of Load Balancer died.")
-    assert call["state"]["what_happened"]["outcome_for_users"] == "0% of requests succeed and 100% fail."
+    assert call["state"]["what_happened"]["outcome_for_users"] == "Create a link: 0% succeed. Open a link: 0% succeed."
     assert "Load Balancer is down" in call["state"]["what_happened"]["events"][0]
     assert call["state"]["learner_answer"] == "Everything stops"
 

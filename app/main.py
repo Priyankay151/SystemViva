@@ -229,8 +229,7 @@ def translate_line(request: TranslateRequest, http: Request) -> TranslateRespons
 
 def run(request: AttackRequest) -> SimResult:
     try:
-        return simulate(request.graph, base_rps=PROBLEMS[request.problem].normal_rps, traffic=request.traffic,
-                        killed=request.killed)
+        return simulate(request.graph, PROBLEMS[request.problem].actions, request.traffic, request.killed)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -276,7 +275,7 @@ def choose_attack(request: NextAttackRequest) -> NextAttackResponse:
     if not request.graph.nodes:
         raise HTTPException(422, "Describe your design first, then I'll attack it.")
     try:
-        attack = next_attack(request.graph, PROBLEMS[request.problem].normal_rps, request.used)
+        attack = next_attack(request.graph, PROBLEMS[request.problem].actions, request.used)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     return NextAttackResponse(attack=attack, signature=sign(attack.question) if attack else "")
