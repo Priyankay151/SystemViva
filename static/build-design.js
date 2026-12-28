@@ -131,7 +131,7 @@ function chooseOne(key, i, count) {
 
 function drawing(counts) {
   const box = el("div", "", "drawing"), part = (name, count, more = "") => {
-    const node = el("div", "", "part");
+    const node = el("div", "", `part ${{ "Cache": "fast", "Database": "data", "App server": "compute" }[name] ?? "traffic"}`);
     node.append(el("strong", name));
     if (count) node.append(el("span", `× ${count.toLocaleString("en")}${more}`));
     return node;
@@ -221,5 +221,5 @@ function recap() {
     return item;
   }));
   return [el("h2", "Your design in one page"), el("p", "In an interview, end like this: what you built, what it gives up, where it breaks first, and what you'd do next.", "lead"), list,
-    ...(weak.length ? [el("h3", "Worth another look"), again] : [el("p", "None of your choices are a poor fit for this problem.", "good")]), actions(true, "Finish")];
+    ...(weak.length ? [el("h3", "Worth another look"), again] : [el("p", "None of your choices are a poor fit for this problem.", "good")]), button("See the complete diagram", () => showDiagram(run.diagram, "Your complete design", level), "solid"), actions(true, "Finish")];
 }

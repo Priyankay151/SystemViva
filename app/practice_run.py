@@ -197,6 +197,39 @@ def recap(values: dict) -> list[list[str]]:
     return [*rows, ["What to do next as it grows", grow]]
 
 
+def _rate(amount: float) -> str:
+    return f"{amount:.2g}" if amount < 10 else show(round(amount))
+
+
+def diagram(values: dict) -> dict:
+    """The whole design, ready to draw. The page shows less of it to beginners."""
+    c, handles = values["counts"], {k: f"One handles {show(values[f'limit_{k}'])} a second" for k in ("load_balancer", "service", "cache", "database")}
+    missed = values["missed_busy"] if c.cache else values["total_busy"]
+    waits = values["good_saved"]
+
+    def part(i: str, kind: str, name: str, copies: int, load: float, limit: str, does: str, **more) -> dict:
+        return {"id": i, "kind": kind, "name": name, "copies": copies, "shards": 1, "load": f"{_rate(load)} a second", "handles": limit, "does": does, **more}
+    parts = [part("users", "traffic", "Users", 1, values["total_busy"], "", "They create and open links."),
+             part("lb", "traffic", "Load balancer", c.lb, values["total_busy"], handles["load_balancer"], "Spreads requests over the app servers, and stops using one that dies."),
+             part("app", "compute", "App server", c.app, values["total_busy"], handles["service"],
+                  "Makes codes, checks addresses and answers opens. It keeps no links itself, so any of them can answer any request.")]
+    edges = [["users", "lb", _rate(values["total_busy"])], ["lb", "app", _rate(values["total_busy"])]]
+    if c.cache:
+        parts.append(part("cache", "fast", "Cache", c.cache, values["opens_busy"], handles["cache"],
+                          "Keeps quick copies of popular links, so most opens never reach the database."))
+        edges.append(["app", "cache", _rate(values["opens_busy"])])
+    keeps = "Keeps every link safely, and refuses a code that is already used."
+    if c.db > 1:
+        keeps += (" A new link is ready only when a standby has it too." if waits else " The standby gets each new link a moment later.") + " If the main copy dies, a standby takes over."
+    if c.shards > 1:
+        keeps += " The links are split by code, so each open goes straight to one shard."
+    parts.append(part("db", "data", "Database", c.db, missed / c.shards, handles["database"], keeps) | {"shards": c.shards})
+    edges.append(["app", "db", _rate(missed)])
+    return {"parts": parts, "edges": edges, "helpers": [
+        {"name": "Monitoring", "under": "app", "does": "Watches speed, failures and spares, and wakes someone when too many opens fail."},
+        {"name": "Backups", "under": "db", "does": "A copy every day, because a standby copies mistakes too. Practise restoring one."}]}
+
+
 def view(built: RunLesson, values: dict) -> dict:
     questions = []
     for q in built.steps.questions:
@@ -206,7 +239,7 @@ def view(built: RunLesson, values: dict) -> dict:
             questions.append({"id": q.id, "section": q.section, "ask": q.ask, "fact": q.fact, "experienced": q.experienced,
                               "options": [_option(o, values) for o in q.options]})
     items = {name: [{"text": i.text, "kind": i.kind, "note": _say(i.note, values)} for i in getattr(built.steps, name)] for name in ("watch", "protect")}
-    return {"approved": approved(built), "questions": questions, **items, "writes": [w.model_dump() for w in built.steps.writes], "recap": recap(values)}
+    return {"approved": approved(built), "questions": questions, **items, "writes": [w.model_dump() for w in built.steps.writes], "recap": recap(values), "diagram": diagram(values)}
 
 
 @cache

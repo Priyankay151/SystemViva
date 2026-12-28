@@ -300,6 +300,7 @@ function done() {
   return [el("h2", run ? "You finished all ten steps" : design ? "You have a working design" : "You know what to build"), el("p", design ? "You went from a one-line problem to a design that handles your traffic, and keeps working when a server dies." : "You decided what it must do, how well it must work, and how much it must handle. That is what every later choice depends on.", "lead"),
     el("p", `You worked out ${alone} of ${Object.keys(state.solved).length} numbers without a hint.`, "why"),
     el("p", run ? "Next, try Interview mode. You describe a design in your own words, and it gets attacked. It uses our numbers instead of yours." : `The next steps, from ${design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
+    ...(run ? [button("See the complete diagram", () => showDiagram(run.diagram, "Your complete design", level), "solid")] : []),
     button("Start this problem again", () => { state = fresh(); refresh().then(() => go(0)); }, "quiet")];
 }
 

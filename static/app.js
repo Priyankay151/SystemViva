@@ -97,6 +97,12 @@ function showPlain(element, text) {
 
 let questionLine = null, lessonLine = null, tipLine = null; // what the interviewer will say, once translated
 
+// The four stages along the top: describe, answer, fix, scorecard.
+function showStage() {
+  const now = !$("card").hidden ? 3 : pending ? 1 : fixing ? 2 : 0;
+  [...$("stages").children].forEach((stage, i) => { if (i === now) stage.setAttribute("aria-current", "step"); else stage.removeAttribute("aria-current"); });
+}
+
 function setStep(step, attack = null) {
   pending = step === "answer" ? attack : null;
   fixing = step === "fix" ? attack : null;
@@ -104,6 +110,7 @@ function setStep(step, attack = null) {
   if (pending) questionLine = show($("question"), attack.question, attack.signature);
   else showPlain($("question"), fixing ? FIX_IT : "");
   [$("text-label").textContent, $("text").placeholder, $("send").textContent] = STEPS[step];
+  showStage();
   setBusy(busy);
 }
 
@@ -141,6 +148,7 @@ function clearFeedback() {
   showVerdict("");
   compare(null);
   $("card").hidden = true;
+  showStage();
 }
 
 function compare(entry, result) {
@@ -208,7 +216,7 @@ function layout() {
   const columns = [];
   for (const n of graph.nodes) (columns[column[n.id]] ??= []).push(n.id);
   const rows = Math.max(1, ...columns.map((c) => c.length));
-  const height = Math.max(470, rows * 110 + 40);
+  const height = Math.max(250, rows * 110 + 30);
   const at = {};
   columns.forEach((ids, c) => ids.forEach((id, r) => {
     at[id] = { x: 100 + c * 200, y: (height * (r + 1)) / (ids.length + 1) };
@@ -219,8 +227,9 @@ function layout() {
 function draw(result) {
   const { at, width, height } = layout();
   const root = $("diagram");
-  root.setAttribute("width", width);
-  root.setAttribute("height", height);
+  root.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  root.style.width = `${width}px`; // it shrinks to fit the board, but never so far that the text can't be read
+  root.style.minWidth = `${Math.round(width * 0.75)}px`;
   $("empty").hidden = graph.nodes.length > 0;
   const marker = svg("marker", { id: "arrow", viewBox: "0 0 8 8", refX: 8, refY: 4, markerWidth: 8, markerHeight: 8, orient: "auto" });
   marker.append(svg("path", { d: "M0 0L8 4L0 8z", fill: "gray" }));
@@ -235,9 +244,9 @@ function draw(result) {
   for (const n of graph.nodes) {
     const state = result.nodes[n.id], { x, y } = at[n.id];
     const canKill = n.type !== "client" && !pending;
-    const group = svg("g", { class: `node ${state.status}`, ...(canKill && {
+    const group = svg("g", { class: `node ${KIND[n.type]} ${state.status}`, ...(canKill && {
       tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. Kill one copy` }) });
-    group.append(svg("rect", { x: x - 75, y: y - 34, width: 150, height: 68, rx: 8 }));
+    group.append(svg("rect", { x: x - 75, y: y - 34, width: 150, height: 68, rx: 10 }));
     const name = n.label.length > 18 ? n.label.slice(0, 17) + "…" : n.label;
     group.append(svg("text", { x, y: y - 8 }, name));
     group.append(svg("text", { x, y: y + 9, class: "small" }, n.type === "client" ? "traffic source" : n.shards > 1 ? `${n.shards} shards, ${n.replicas} ${n.replicas > 1 ? "copies" : "copy"} each`
@@ -260,6 +269,7 @@ async function attack() {
     const result = await post("/api/attack", { graph, problem: problem?.id, traffic: Number($("traffic").value), killed: [...killed] });
     if (run !== latest) return null;
     draw(result);
+    $("results").hidden = !graph.nodes.length;
     const any = graph.nodes.length > 0;
     $("score").replaceChildren(...(any ? result.actions : []).map((a) => element("span", a.rate >= HOLDS ? "held" : "", `${a.name}: ${percent(a.rate)}`)));
     const items = (lines) => lines.map((text) => element("li", "", text));
@@ -286,6 +296,7 @@ $("say").addEventListener("submit", async (event) => {
   const words = $("text").value.trim(), entry = fixing;
   try {
     const data = await post("/api/say", { text: words, graph, problem: problem?.id, language: language() });
+    if (!graph.nodes.length && data.graph.nodes.length) $("must").open = false;
     graph = data.graph;
     if (!entry) said.push(words);
     apply(entry ?? { traffic: $("traffic").value, killed: [...killed] });
@@ -393,6 +404,9 @@ async function finish() {
   $("skills").replaceChildren();
   $("next").hidden = true;
   $("card").hidden = false;
+  showStage();
+  $("complete").hidden = true;
+  loadComplete();
   $("card-status").textContent = online ? "Reading your answers…" : "Scores need a Sarvam key. Here is what happened to your design.";
   $("card").focus({ preventScroll: true });
   $("card").scrollIntoView({ block: "start" });
@@ -412,6 +426,14 @@ async function finish() {
     }
   }
   setBusy(false);
+}
+
+// One good answer from the approved pack, offered only at the end. Not every problem has one yet.
+let complete = null;
+async function loadComplete() {
+  const asked = problem?.id;
+  complete = await fetch(`/api/practice/${encodeURIComponent(asked)}/diagram`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  $("complete").hidden = !complete || asked !== problem?.id;
 }
 
 // Tracks the loudest sound so far, so a dead or wrong microphone is easy to spot.
@@ -541,6 +563,7 @@ function choose(id) {
   if (problem) saved[problem.id] = { graph, faced, said };
   problem = problems.find((p) => p.id === id);
   ({ graph, faced, said } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [], said: [] });
+  $("must").open = !graph.nodes.length; // read it first; it folds away once there is a design
   setStep("design");
   clearFeedback();
   setLine(null);
@@ -561,6 +584,7 @@ function choose(id) {
 
 $("challenge").addEventListener("click", challenge);
 $("finish").addEventListener("click", finish);
+$("see-complete").addEventListener("click", () => showDiagram(complete, "One complete design"));
 $("problem").addEventListener("change", () => choose($("problem").value));
 $("traffic").addEventListener("change", attack);
 $("reset").addEventListener("click", () => { apply({ traffic: 1, killed: [] }); attack(); });

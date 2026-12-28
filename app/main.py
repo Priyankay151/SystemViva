@@ -394,6 +394,14 @@ def practice_run_steps(problem_id: str, request: RunRequest) -> dict:
         raise HTTPException(422, str(error)) from error
 
 
+@app.get("/api/practice/{problem_id}/diagram")
+def complete_diagram(problem_id: str) -> dict:
+    """Our own complete design, for comparing with at the end."""
+    if not practice_run.ready(problem_id):
+        raise HTTPException(404, "There is no complete design for this problem yet.")
+    return practice_run.diagram(practice_run.ours(practice_run.run_lesson(problem_id)))
+
+
 @app.get("/build")
 def build() -> FileResponse:
     return FileResponse(ROOT / "static" / "build.html")

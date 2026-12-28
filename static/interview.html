@@ -2,60 +2,77 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Interview mode: SystemViva</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/static/style.css">
+<title>Interview mode: SystemViva</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/interview.css"><link rel="stylesheet" href="/static/diagram.css">
 </head>
 <body>
 <header><h1><a href="/">SystemViva</a></h1><p>Interview mode</p><nav id="guide" aria-label="How-to guide" hidden></nav><label id="language-box" hidden>Language <select id="language"></select></label><span id="mode"></span></header>
-<main>
-  <section class="board">
-    <svg id="diagram" role="img" aria-label="Architecture diagram"></svg>
-    <p id="empty">Your diagram appears here as you describe it.</p>
-  </section>
-  <aside>
-    <section id="task">
-      <label for="problem">Problem</label>
-      <select id="problem"></select>
-      <p id="brief"></p>
-      <ul id="needs"></ul>
+<section id="task">
+  <div>
+    <label for="problem">Problem</label>
+    <select id="problem"></select>
+  </div>
+  <div>
+    <p id="brief"></p>
+    <details id="must" open><summary>What it must do</summary><ul id="needs"></ul></details>
+  </div>
+  <button type="button" id="clear">Start over</button>
+</section>
+<ol id="stages" aria-label="Where you are">
+  <li>Describe your design</li><li>Answer an attack</li><li>Fix it</li><li>See your scorecard</li>
+</ol>
+<main id="interview">
+  <div id="left">
+    <section class="board" aria-labelledby="board-title">
+      <div class="bar"><h2 id="board-title">Your design</h2><ul class="kinds" aria-label="Colours"><li class="traffic">Traffic</li><li class="compute">Servers</li><li class="fast">Quick access</li><li class="data">Saved data</li></ul></div>
+      <div class="canvas"><svg id="diagram" role="img" aria-label="Architecture diagram"></svg><p id="empty">Your diagram appears here as you describe it.</p></div>
     </section>
-    <form id="say">
-      <p id="question" hidden></p>
-      <label for="text" id="text-label">Your design</label>
-      <textarea id="text" rows="4" maxlength="1000" required placeholder="Clients hit a load balancer, then two app servers, a Redis cache and a database"></textarea>
-      <button type="button" id="speak" disabled>Speak</button>
-      <meter id="level" min="0" max="1" low="0.05" aria-label="Microphone level" hidden></meter>
-      <div id="photo-box" hidden>
-        <button type="button" id="photo">Use a photo of my notes</button>
-        <input type="file" id="photo-file" accept="image/*" aria-label="Photo of your notes" hidden>
-        <p class="hint">Sarvam reads the photo and keeps it for up to 8 days, so leave out anything private.</p>
-      </div>
-      <button id="send">Update diagram</button>
-      <p class="hint" id="voice-hint"></p>
-    </form>
-    <p id="reply" aria-live="polite"></p>
-    <p id="verdict" aria-live="polite" hidden></p>
-    <p id="compare" aria-live="polite" hidden></p>
-    <p id="score"></p>
-    <ul id="events" aria-live="polite"></ul>
-    <div id="notes-box" hidden><p class="hint">What this model assumes about your design:</p><ul id="notes" class="hint"></ul></div>
-    <p id="lesson" aria-live="polite" hidden></p>
+    <section id="results" aria-labelledby="results-title" hidden>
+      <h2 id="results-title">What happens to your users</h2>
+      <p id="score"></p>
+      <p id="compare" aria-live="polite" hidden></p>
+      <p id="verdict" aria-live="polite" hidden></p>
+      <ul id="events" aria-live="polite"></ul>
+      <p id="lesson" aria-live="polite" hidden></p>
+      <details id="notes-box" hidden><summary>What this model assumes about your design</summary><ul id="notes" class="hint"></ul></details>
+    </section>
+    <details id="try">
+      <summary>Try your own attack</summary>
+      <div class="own"><label for="traffic">Traffic</label>
+      <select id="traffic"><option value="1">Normal</option><option value="3">3x</option><option value="10">10x</option><option value="50">50x</option></select>
+      <button type="button" id="reset">Restore everything</button></div>
+      <p class="hint">Click a part in the diagram to kill one copy. Click again to restore it.</p>
+      <p class="hint">This is a simplified model. Its limits, such as 2,000 requests a second for an app server and 5,000 for a database, are for teaching, not real benchmarks. It doesn't test response time, delays between copies, lost data, one very popular link or person, or one post reaching many followers.</p>
+    </details>
+  </div>
+  <aside aria-label="Conversation">
     <div id="voice" hidden>
       <label><input type="checkbox" id="voice-on" checked> Interviewer speaks</label>
       <button type="button" id="again" disabled>Hear it again</button>
       <p class="hint" id="voice-problem" role="status"></p>
     </div>
-    <fieldset>
-      <legend>Attack it</legend>
+    <p id="reply" aria-live="polite"></p>
+    <form id="say">
+      <p id="question" hidden></p>
+      <label for="text" id="text-label">Your design</label>
+      <textarea id="text" rows="5" maxlength="1000" required placeholder="Clients hit a load balancer, then two app servers, a Redis cache and a database"></textarea>
+      <meter id="level" min="0" max="1" low="0.05" aria-label="Microphone level" hidden></meter>
+      <div class="ways">
+        <button type="button" id="speak" disabled>Speak</button>
+        <div id="photo-box" hidden>
+          <button type="button" id="photo" aria-describedby="photo-hint">Photo of my notes</button>
+          <input type="file" id="photo-file" accept="image/*" aria-label="Photo of your notes" hidden>
+          <p class="hint" id="photo-hint">Sarvam reads the photo and keeps it for up to 8 days, so leave out anything private.</p>
+        </div>
+      </div>
+      <button id="send">Update diagram</button>
+      <p class="hint" id="voice-hint"></p>
+    </form>
+    <div id="next-step">
       <button type="button" id="challenge" disabled>Attack my design</button>
-      <p class="hint">You'll be asked what happens before you see it. Or try your own attack:</p>
-      <label for="traffic">Traffic</label>
-      <select id="traffic"><option value="1">Normal</option><option value="3">3x</option><option value="10">10x</option><option value="50">50x</option></select>
-      <p class="hint">Click a part in the diagram to kill one copy. Click again to restore it.</p>
-      <p class="hint">This is a simplified model. Its limits, such as 2,000 requests a second for an app server and 5,000 for a database, are for teaching, not real benchmarks. It doesn't test response time, delays between copies, lost data, one very popular link or person, or one post reaching many followers.</p>
-      <button type="button" id="reset">Restore everything</button>
-    </fieldset>
-    <button type="button" id="finish" disabled>See my scorecard</button>
-    <button type="button" id="clear">Start over</button>
+      <p class="hint">You'll be asked what happens before you see it.</p>
+      <button type="button" id="finish" disabled>See my scorecard</button>
+    </div>
   </aside>
 </main>
 <section id="card" aria-labelledby="card-title" tabindex="-1" hidden>
@@ -66,7 +83,9 @@
   <div id="next" hidden><h3>Practise next</h3><p id="tip"></p></div>
   <h3>Attacks you faced</h3>
   <ol id="rounds"></ol>
+  <div id="complete" hidden><h3>Compare with a complete design</h3><p class="hint">This is one good answer, not the only one.</p><button type="button" id="see-complete">See the complete diagram</button></div>
 </section>
+<script src="/static/diagram.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

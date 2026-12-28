@@ -118,3 +118,22 @@ def test_unclear_steps_are_refused(built):
     broken(lambda s: s["questions"][0]["options"][0].update(fit="ours"), "exactly one")
     broken(lambda s: s["questions"][0]["options"][0].update(keep="Kept"), "only a decision")
     broken(lambda s: s["watch"][0].update(note="{nothing}"), "never worked out")
+
+
+def test_the_complete_diagram_matches_the_design(built):
+    ours = steps.diagram(about(built, OURS))
+    assert {p["id"]: p["copies"] for p in ours["parts"]} == {"users": 1, "lb": 2, "app": 3, "db": 2}
+    assert ours["edges"] == [["users", "lb", "3,507"], ["lb", "app", "3,507"], ["app", "db", "3,507"]]
+    big = steps.diagram(about(built, Counts(lb=2, app=60, cache=2, db=3, shards=10)))
+    names = {p["id"] for p in big["parts"]}
+    assert "cache" in names and all(a in names and b in names for a, b, _ in big["edges"]) and all(h["under"] in names for h in big["helpers"])
+    assert next(p for p in big["parts"] if p["id"] == "db")["shards"] == 10 and ["app", "cache", "3,472"] in big["edges"]
+
+
+def test_the_complete_diagram_is_hidden_until_approved(monkeypatch):
+    monkeypatch.delenv("GUIDE_PREVIEW", raising=False)
+    assert client.get("/api/practice/twitter/diagram").status_code == 404
+    monkeypatch.setattr(steps, "approved", lambda built: False)
+    assert client.get("/api/practice/url-shortener/diagram").status_code == 404
+    monkeypatch.setattr(steps, "approved", lambda built: True)
+    assert client.get("/api/practice/url-shortener/diagram").json()["parts"][-1]["name"] == "Database"

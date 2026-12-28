@@ -17,7 +17,7 @@
 @media(max-width:860px){#progress{padding:18px 16px 0}#progress button{width:14px;height:14px;border-radius:4px}#progress li:not(:last-child)::after{left:14px}#welcome{padding-top:24px}#path{position:static;max-height:none}.actions .go{width:100%}}
 .facts{margin:0 0 8px;padding:12px 20px 4px;border-left:2px solid var(--line)}.facts dt{font-size:14px;color:var(--dim)}.facts dd{margin:0 0 10px}.mark.possible{color:var(--dim)}#ask h3+ul{margin:8px 0 0;padding-left:20px}
 .counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 20px}#ask .counts input{max-width:none}
-.drawing{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 24px}.part{padding:10px 14px;background:var(--panel);border:2px solid var(--accent);border-radius:8px}.part strong,.part span{display:block;font-size:15px}.part span{color:var(--dim)}.stores{display:grid;gap:8px}.arrow{color:var(--accent)}
+.drawing{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 24px}.part{padding:10px 14px;background:var(--soft);border:2px solid var(--kind);border-radius:8px}.part strong,.part span{display:block;font-size:15px}.part span{color:var(--dim)}.stores{display:grid;gap:8px}.arrow{color:var(--accent)}
 .checks{margin:12px 0;padding:0;list-style:none}.checks li{padding:8px 0;border-bottom:1px solid var(--line)}.checks .ok strong{color:var(--ok)}.checks .no strong{color:var(--hot)}
 @media(max-width:480px){.drawing{flex-direction:column;align-items:stretch}.drawing .arrow{text-align:center;transform:rotate(90deg)}}
 #ask .again{margin:8px 0 0;padding:0;list-style:none}.again li{padding:14px 0;border-bottom:1px solid var(--line)}.again p{margin:4px 0 0;max-width:60ch}.again .quiet{margin:6px 0 0}
