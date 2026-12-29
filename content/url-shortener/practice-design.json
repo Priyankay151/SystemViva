@@ -2,55 +2,55 @@
   "id": "url-shortener",
   "fields": [
     {
-      "text": "The short code",
+      "text": "Short code",
       "kind": "core",
-      "note": "Every open arrives with it, so this is how we find the link.",
+      "note": "Every redirect request carries it, so this is how we find the record.",
       "change": null
     },
     {
-      "text": "The long address",
+      "text": "Long URL",
       "kind": "core",
-      "note": "This is where the link goes.",
+      "note": "This is the redirect's destination.",
       "change": null
     },
     {
-      "text": "Whether the link is on or off",
+      "text": "Status (active or disabled)",
       "kind": "extra",
-      "note": "You left out turning links off, so you don't need this yet.",
+      "note": "You left out disabling URLs, so you don't need this yet.",
       "change": {
         "amount": "kept_2",
         "limit": "0",
         "kind": "ours",
-        "note": "You chose to turn links off, so each link must remember it."
+        "note": "You chose to support disabling URLs, so each record needs a status."
       }
     },
     {
-      "text": "When it was made",
+      "text": "Created timestamp",
       "kind": "ours",
-      "note": "It costs a few bytes, and helps you see growth and look into misuse.",
+      "note": "It costs a few bytes, and helps you track growth and investigate abuse.",
       "change": null
     },
     {
-      "text": "Who made it, if known",
+      "text": "Creator ID, if known",
       "kind": "ours",
-      "note": "It helps you stop someone who makes many harmful links.",
+      "note": "It helps you stop someone who creates many harmful URLs.",
       "change": null
     },
     {
-      "text": "How many times it was opened",
+      "text": "Click count",
       "kind": "extra",
-      "note": "You left out click counts, so you don't need this yet.",
+      "note": "You left out click analytics, so you don't need this yet.",
       "change": {
         "amount": "kept_4",
         "limit": "0",
         "kind": "ours",
-        "note": "You chose click counts, so you need it. Keep it apart from the link. Otherwise every open would also have to save something."
+        "note": "You chose click analytics, so you need it. Record clicks asynchronously and in batches, outside the redirect path. Otherwise every redirect has to wait for a write, and writes grow as fast as reads."
       }
     },
     {
-      "text": "A copy of the page it goes to",
+      "text": "Copy of the destination page",
       "kind": "poor",
-      "note": "We only send people there. The page stays on its own website.",
+      "note": "We only redirect. The page stays on its own website.",
       "change": null
     }
   ],
@@ -58,36 +58,36 @@
     {
       "text": "Load balancer",
       "kind": "core",
-      "note": "It spreads requests over the app servers, and stops using one that dies.",
+      "note": "It spreads requests across the app servers, and stops sending traffic to one that fails.",
       "change": null
     },
     {
       "text": "App server",
       "kind": "core",
-      "note": "It makes codes, checks addresses and answers opens.",
+      "note": "It generates codes, validates URLs and serves redirects. Keep it stateless, so any server can handle any request.",
       "change": null
     },
     {
       "text": "Database",
       "kind": "core",
-      "note": "It keeps every link safely, and refuses a code that is already used.",
+      "note": "It stores every URL durably, and its unique constraint rejects a code that is already used.",
       "change": null
     },
     {
       "text": "Cache",
       "kind": "extra",
-      "note": "It keeps quick copies of popular links. Your database can already answer all your opens, so this would be one more thing to run. Adding it isn't wrong.",
+      "note": "It keeps popular URLs in memory. Your database can already handle all your reads, so this would be one more component to operate. Adding it isn't wrong.",
       "change": {
         "amount": "cache_needed",
         "limit": "0",
         "kind": "ours",
-        "note": "It keeps quick copies of popular links. With your traffic, it means you need fewer shards."
+        "note": "It keeps popular URLs in memory. With your traffic, it means you need fewer shards."
       }
     },
     {
-      "text": "Queue, to save links later",
+      "text": "Queue for asynchronous writes",
       "kind": "poor",
-      "note": "People would get a link before it is saved, so it might not work yet.",
+      "note": "Users would get a URL before it is saved, so it might not work yet.",
       "change": null
     }
   ],
@@ -95,26 +95,26 @@
     {
       "id": "key",
       "section": "Data model",
-      "ask": "Which one should the database use to find a link?",
+      "ask": "What should the primary key be?",
       "options": [
         {
-          "text": "A number: 1, 2, 3…",
-          "keep": "Links are found by a number",
-          "effect": "It can work if the code gets its own index too. That is one more thing to store and keep up to date.",
+          "text": "An auto-increment ID",
+          "keep": "Primary key: auto-increment ID",
+          "effect": "It can work if the code gets its own unique index too. That is one more index to store and maintain.",
           "fit": "fine",
           "change": null
         },
         {
           "text": "The short code",
-          "keep": "Links are found by their short code",
-          "effect": "An open arrives with only the code, so this finds the link in one step. The database also refuses a second link with the same code.",
+          "keep": "Primary key: short code",
+          "effect": "A redirect request carries only the code, so this finds the record in one lookup. The primary key also rejects a duplicate code.",
           "fit": "ours",
           "change": null
         },
         {
-          "text": "The long address",
-          "keep": "Links are found by their long address",
-          "effect": "An open doesn't bring the long address. That is what we're trying to find.",
+          "text": "The long URL",
+          "keep": "Primary key: long URL",
+          "effect": "A redirect request doesn't include the long URL. That is what we're trying to find.",
           "fit": "poor",
           "change": null
         }
@@ -125,26 +125,26 @@
     {
       "id": "split",
       "section": "Data model",
-      "ask": "If the links outgrow one server, how would you split them?",
+      "ask": "If the data outgrows one server, what shard key would you use?",
       "options": [
         {
-          "text": "By the month they were made",
-          "keep": "Links can be split by month",
-          "effect": "An open doesn't say when the link was made, so we'd have to ask every server. All new links would also land on the same one.",
+          "text": "Creation month",
+          "keep": "Shard key: creation month",
+          "effect": "A redirect doesn't say when the URL was created, so we'd have to query every shard. All new writes would also hit the same shard.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "By short code",
-          "keep": "Links can be split by short code",
-          "effect": "An open brings the code, so we know which server to ask. Random codes also spread evenly.",
+          "text": "Short code",
+          "keep": "Shard key: short code",
+          "effect": "A redirect carries the code, so we know which shard to query. Random codes also spread evenly across shards.",
           "fit": "ours",
           "change": null
         },
         {
-          "text": "By who made them",
-          "keep": "Links can be split by who made them",
-          "effect": "An open doesn't say who made the link, so we'd have to ask every server. One busy maker could also fill a server alone.",
+          "text": "Creator ID",
+          "keep": "Shard key: creator ID",
+          "effect": "A redirect doesn't say who created the URL, so we'd have to query every shard. One heavy user could also overload a shard.",
           "fit": "poor",
           "change": null
         }
@@ -155,32 +155,32 @@
     {
       "id": "create_call",
       "section": "API calls",
-      "ask": "How should a browser ask for a new link?",
+      "ask": "Which endpoint should create a short URL?",
       "options": [
         {
-          "text": "GET /api/links/new?address=…",
-          "keep": "Create: GET /api/links/new",
-          "effect": "GET should only read. Browsers may load a GET address again, or early, and each time would make another link.",
+          "text": "GET /api/urls/new?url=…",
+          "keep": "Create: GET /api/urls/new",
+          "effect": "GET must be safe, which means read-only. Browsers may prefetch or reload a GET, and each time would create another URL.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "POST /api/links, with the address inside",
-          "keep": "Create: POST /api/links",
-          "effect": "POST is the usual way to make something new. We answer 201 with the short link, or 400 if the address isn't valid.",
+          "text": "POST /api/urls, with the long URL in the body",
+          "keep": "Create: POST /api/urls",
+          "effect": "POST is the usual way to create a resource when the server picks its ID. Return 201 with the short URL, or 400 if the long URL isn't valid.",
           "fit": "ours",
           "change": null
         },
         {
-          "text": "PUT /api/links/{code}",
+          "text": "PUT /api/urls/{code}",
           "keep": "Create: PUT with a chosen code",
-          "effect": "This fits when the person chooses the code. In our version the server picks it, so POST is simpler.",
+          "effect": "This fits when the client chooses the code. In our version the server generates it, so POST is simpler.",
           "fit": "fine",
           "change": {
             "amount": "kept_3",
             "limit": "0",
             "fit": "fine",
-            "effect": "This fits people choosing their own short name, which you included. Links with a random code still need POST."
+            "effect": "This fits custom aliases, which you included. URLs with a generated code still need POST."
           }
         }
       ],
@@ -190,26 +190,26 @@
     {
       "id": "open_call",
       "section": "API calls",
-      "ask": "Someone opens a short link. What should we answer?",
+      "ask": "Someone opens a short URL. What should we return?",
       "options": [
         {
-          "text": "Load the page and pass it on",
-          "keep": "Open: we load the page and pass it on",
-          "effect": "Every page would travel through our servers. That is far more work, and many pages would not work properly.",
+          "text": "Fetch the page and proxy it",
+          "keep": "Redirect: we proxy the page",
+          "effect": "Every page would travel through our servers. That adds load and latency, and many pages would break.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "Tell the browser where to go",
-          "keep": "Open: GET /{code} answers with a redirect",
-          "effect": "GET /{code} answers with a redirect to the long address. The browser goes there by itself, so we do very little work.",
+          "text": "An HTTP redirect to the long URL",
+          "keep": "Redirect: GET /{code} returns a redirect",
+          "effect": "GET /{code} returns a redirect status with the long URL in the Location header. The browser goes there by itself, so we do very little work.",
           "fit": "ours",
           "change": null
         },
         {
-          "text": "Show the long address as text",
-          "keep": "Open: we show the long address",
-          "effect": "The person would have to copy it and open it themselves.",
+          "text": "The long URL as plain text",
+          "keep": "Redirect: we return the long URL as text",
+          "effect": "The user would have to copy it and open it themselves.",
           "fit": "poor",
           "change": null
         }
@@ -220,26 +220,26 @@
     {
       "id": "off_call",
       "section": "API calls",
-      "ask": "Who may turn a link off?",
+      "ask": "Who should be authorized to disable a URL?",
       "options": [
         {
-          "text": "Anyone who has the link",
-          "keep": "Turn off: anyone who has the link",
-          "effect": "Then anyone could break someone else's link.",
+          "text": "Anyone who has the URL",
+          "keep": "Disable: anyone who has the URL",
+          "effect": "Then anyone could break someone else's URL.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "The person who made it",
-          "keep": "Turn off: the person who made it",
-          "effect": "Useful, but people would need accounts. You'd still need a safety team for harmful links.",
+          "text": "The user who created it",
+          "keep": "Disable: the creator",
+          "effect": "Useful, but it needs user accounts. You'd still need a trust and safety team for harmful URLs.",
           "fit": "fine",
           "change": null
         },
         {
-          "text": "Only our safety team",
-          "keep": "Turn off: only our safety team",
-          "effect": "Anyone else gets 403, which means not allowed. We keep the link, marked as off, so its code is never given to someone else.",
+          "text": "Only our trust and safety team",
+          "keep": "Disable: only trust and safety",
+          "effect": "Everyone else gets 403 Forbidden. Mark the record as disabled instead of deleting it, so its code is never reused.",
           "fit": "ours",
           "change": null
         }
@@ -250,26 +250,26 @@
     {
       "id": "missing",
       "section": "API calls",
-      "ask": "Someone opens a code that doesn't exist. What do we answer?",
+      "ask": "A client requests a code that doesn't exist. Which status do you return?",
       "options": [
         {
-          "text": "200, with a page saying sorry",
-          "keep": "No such link: 200",
-          "effect": "200 means it worked. Programs that check links would think this one is fine.",
+          "text": "200, with an error page",
+          "keep": "Unknown code: 200",
+          "effect": "200 means success. Clients and link checkers would treat this URL as working.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "404",
-          "keep": "No such link: 404",
-          "effect": "It means there is nothing here. People and programs both understand it.",
+          "text": "404 Not Found",
+          "keep": "Unknown code: 404",
+          "effect": "It says that nothing exists here, and every client understands it.",
           "fit": "ours",
           "change": null
         },
         {
-          "text": "500",
-          "keep": "No such link: 500",
-          "effect": "500 means our server failed. Your alarms would ring each time someone mistypes a link.",
+          "text": "500 Internal Server Error",
+          "keep": "Unknown code: 500",
+          "effect": "500 means our server failed. Your error-rate alert would fire each time someone mistypes a URL.",
           "fit": "poor",
           "change": null
         }
@@ -280,26 +280,26 @@
     {
       "id": "again",
       "section": "API calls",
-      "ask": "Our reply to a create gets lost, so the person tries again. What should happen?",
+      "ask": "A create request times out, so the client retries. What should happen?",
       "options": [
         {
-          "text": "We refuse the second try",
-          "keep": "A repeated create is refused",
-          "effect": "They never saw the first link, so they would have nothing.",
+          "text": "Reject the retry",
+          "keep": "Retried create: rejected",
+          "effect": "The client never received the first short URL, so it would have nothing.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "They get a second link",
-          "keep": "A repeated create makes a second link",
-          "effect": "The first link is simply never used. That is harmless here, and it needs no extra work.",
+          "text": "Create a second short URL",
+          "keep": "Retried create: makes a second URL",
+          "effect": "The first one is simply never used. That is harmless here, and it needs no extra work.",
           "fit": "ours",
           "change": null
         },
         {
-          "text": "They get the first link again",
-          "keep": "A repeated create returns the first link",
-          "effect": "Each request must carry its own ID, and we must remember it. That is worth it for payments, but does little here.",
+          "text": "Return the first short URL again",
+          "keep": "Retried create: idempotent",
+          "effect": "Make the create idempotent: the client sends an idempotency key, and we store it with the result. This is standard for payments. Here a duplicate does no harm, so it adds little.",
           "fit": "fine",
           "change": null
         }
@@ -310,26 +310,26 @@
     {
       "id": "saved",
       "section": "High-level design",
-      "ask": "When do you tell someone their link is ready?",
+      "ask": "When do you confirm a create request?",
       "options": [
         {
-          "text": "Before it is saved",
-          "keep": "A link is ready before it is saved",
-          "effect": "They may open it before it exists. If saving fails, they have shared a link that never works.",
+          "text": "Before the write is saved",
+          "keep": "Confirm before the write is saved",
+          "effect": "The user may open the URL before it exists. If the write fails, they have shared a URL that never works.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "When the main copy has it",
-          "keep": "A link is ready when the main copy has it",
-          "effect": "Faster, but the other copy may be a second behind. If the main copy dies, you could lose about {at_risk} new links at the busiest time.",
+          "text": "After the primary has it",
+          "keep": "Confirm after the primary has it",
+          "effect": "This is asynchronous replication. Writes are faster, but the standby lags behind. With a lag of {delay_seconds} second, losing the primary could lose about {at_risk} new URLs at peak.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "When two database copies have it",
-          "keep": "A link is ready when two copies have it",
-          "effect": "If one copy dies a moment later, the link is still safe. Creating takes slightly longer.",
+          "text": "After the primary and a standby have it",
+          "keep": "Confirm after the primary and a standby have it",
+          "effect": "This is synchronous replication. If the primary fails a moment later, the URL is still safe. The cost is slightly higher write latency.",
           "fit": "ours",
           "change": null
         }
@@ -340,26 +340,26 @@
     {
       "id": "reads",
       "section": "High-level design",
-      "ask": "Which database copy should answer opens?",
+      "ask": "Which database server should answer reads?",
       "options": [
         {
-          "text": "Any copy",
-          "keep": "Opens read any copy",
-          "effect": "Another copy can be a little behind. Someone who tests a new link at once may be told it doesn't exist.",
+          "text": "Any replica",
+          "keep": "Reads: any replica",
+          "effect": "Replication lag means a replica can be behind. A user who tests a new URL at once may get a 404.",
           "fit": "poor",
           "change": null
         },
         {
-          "text": "Only the main copy",
-          "keep": "Opens read the main copy",
-          "effect": "It always has the newest links, so a link works straight after it is made.",
+          "text": "Only the primary",
+          "keep": "Reads: only the primary",
+          "effect": "The primary always has the latest write, so reads are strongly consistent. The trade-off is that the standby serves no traffic.",
           "fit": "ours",
           "change": null
         },
         {
-          "text": "Any copy, then the main one if it isn't found",
-          "keep": "Opens read any copy, then the main one",
-          "effect": "New links work, and the copies share the reading. But a change, such as turning a link off, may take a moment to show.",
+          "text": "A replica, then the primary if it isn't found",
+          "keep": "Reads: a replica, then the primary",
+          "effect": "New URLs work, and replicas share the read load. But replication lag still affects changes, so a disabled URL may keep working for a moment.",
           "fit": "fine",
           "change": null
         }
@@ -383,8 +383,8 @@
       ],
       "swaps": [
         [
-          "but we have only 35 creates a second",
-          "but we have only {creates_round} creates a second"
+          "only 35 write QPS",
+          "only {creates_round} write QPS"
         ]
       ],
       "changes": {
@@ -392,56 +392,56 @@
           "amount": "shards_needed",
           "limit": "1",
           "fit": "fine",
-          "effect": "It works, but your numbers need {shards_needed} shards, and splitting a relational database is work you do yourself."
+          "effect": "It works, but your numbers need {shards_needed} shards, and you would have to build and operate the sharding yourself."
         },
         "Key-value, such as DynamoDB": {
           "amount": "shards_needed",
           "limit": "1",
           "fit": "ours",
-          "effect": "Your links outgrow one server, and this kind splits them over many servers for you."
+          "effect": "Your numbers need {shards_needed} shards, and a key-value store splits data and traffic across servers for you."
         },
         "Wide-column, such as Cassandra": {
           "amount": "creates_busy",
           "limit": "limit_database",
           "fit": "fine",
-          "effect": "It is made for heavy writing, and your {creates_round} creates a second are more than one database in our model can take."
+          "effect": "It is built for high write throughput, and your peak of {creates_round} write QPS is more than one database in our model can handle."
         }
       }
     },
     {
       "id": "codes",
-      "question": "How do we make a code?",
+      "question": "How do we generate the short code?",
       "experienced": true,
       "only_if": null,
       "keep": [
-        "Codes: random symbols",
-        "Codes: a counter",
-        "Codes: a short hash",
-        "Codes: made in advance",
-        "Codes: time-based IDs"
+        "Codes: random base62",
+        "Codes: auto-increment counter",
+        "Codes: truncated hash",
+        "Codes: pre-generated",
+        "Codes: time-ordered IDs"
       ],
       "swaps": [
         [
-          "Yes, 7 symbols",
-          "Yes, {code_symbols} symbols"
+          "Yes, 7 characters",
+          "Yes, {code_symbols} characters"
         ],
         [
-          "Yes, up to 6 symbols",
-          "Yes, up to {counter_symbols} symbols"
+          "Yes, up to 6 characters",
+          "Yes, up to {counter_symbols} characters"
         ]
       ],
       "changes": {}
     },
     {
       "id": "redirect",
-      "question": "Which redirect do we use?",
+      "question": "Which redirect status code do we use?",
       "experienced": true,
       "only_if": "kept_2",
       "keep": [
-        "Redirect: 302, never remembered",
-        "Redirect: 307, never remembered",
-        "Redirect: 301 or 308, never remembered",
-        "Redirect: 301 or 308, remembered for a day"
+        "Redirect: 302 with no-store",
+        "Redirect: 307 with no-store",
+        "Redirect: 301 or 308 with no-store",
+        "Redirect: 301 or 308, cached for a day"
       ],
       "swaps": [],
       "changes": {}
@@ -451,21 +451,21 @@
     {
       "id": "why_parts",
       "section": "High-level design",
-      "ask": "Why is each part there, and what breaks without it?",
+      "ask": "Why is each component there, and what breaks without it?",
       "good_answer": [
-        "I gave a reason for every part, not only its name",
+        "I gave a reason for every component, not only its name",
         "I said what users would notice if it were missing",
-        "I used a number to explain how many I need"
+        "I used peak QPS or storage to explain how many I need"
       ]
     },
     {
       "id": "defend",
       "section": "Choices",
-      "ask": "Pick one of your choices and defend it.",
+      "ask": "Pick one of your decisions and defend it.",
       "good_answer": [
-        "I named the need that decided it",
-        "I named another option, and said when it would be better",
-        "I said what my choice gives up"
+        "I named the requirement that decided it",
+        "I named an alternative, and said when it would be better",
+        "I said what the trade-off is"
       ]
     }
   ]

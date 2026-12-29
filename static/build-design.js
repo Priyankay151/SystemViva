@@ -2,20 +2,20 @@
 // Steps 4 to 10: data, API calls, the design, its choices, failures, running it and security. It uses the helpers in build.js.
 // Everything here follows the numbers and features the learner chose in the first three steps.
 let design = null, run = null, designFor = "", runFor = "";
-const PARTS = { lb: "Load balancers", app: "App servers", cache: "Caches", db: "Copies of the database", shards: "Shards" };
+const PARTS = { lb: "Load balancers", app: "App servers", cache: "Cache servers", db: "Database servers per shard", shards: "Shards" };
 const cacheAt = () => design.parts.findIndex((p) => p.text === "Cache");
 const hasCache = () => state.parts.includes(cacheAt());
 const ourSizes = () => design.sizes[hasCache() ? "cache" : "plain"];
 const questions = () => [...design.questions, ...(run?.questions ?? [])];
 const question = (key) => questions().find((q) => q.id === key);
-const FACT = { ours: "Right.", poor: "Not this one." };
+const FACT = { ours: "Right.", fine: "Close.", poor: "Not this one." };
 
 // What the server needs to know: the learner's numbers, target and features.
 const decided = () => ({ assumptions: inputs(), target: fromGoals().target ?? null, kept: state.features });
 
 async function loadDesign() {
   if (!lesson.design) return;
-  const now = JSON.stringify(decided()), later = { ...decided(), counts: state.counts, choices: "saved" in state.choices ? { saved: state.choices.saved } : {} };
+  const now = JSON.stringify(decided()), later = { ...decided(), counts: state.counts, choices: Object.fromEntries(["saved", "reads"].filter((key) => key in state.choices).map((key) => [key, state.choices[key]])) };
   const [first, second] = await Promise.all([
     now === designFor ? design : post(`/api/practice/${encodeURIComponent(id)}/design`, decided()),
     !lesson.run ? null : JSON.stringify(later) === runFor ? run : post(`/api/practice/${encodeURIComponent(id)}/run`, later)]);
@@ -32,16 +32,16 @@ function designScreens() {
   const ask = (section, number) => mine(section).map((q, i, all) => ({ section: number, key: q.id, draw: () => chooseOne(q.id, i, all.length) }));
   const write = (key, number) => (level === "beginner" ? [] : [{ section: number, draw: () => explain([...design.writes, ...(run?.writes ?? [])].find((w) => w.id === key)) }]);
   return [
-    { section: 3, draw: () => tickItems("fields", "What must you keep for each link?", "Keep only what something needs. Every field is stored for every link.", "Tick what to store") },
+    { section: 3, draw: () => tickItems("fields", "Which fields does each URL record need?", "Store only what a requirement needs. Every field is repeated for every URL.", "Select the fields to store") },
     ...ask("Data model", 3), ...ask("API calls", 4),
-    { section: 5, draw: () => tickItems("parts", "Which parts does it need?", "Draw the simplest design that works for your numbers.", "Tick the parts to use") },
+    { section: 5, draw: () => tickItems("parts", "Which components does it need?", "Choose the simplest design that meets your peak QPS and storage.", "Select the components") },
     { section: 5, draw: howMany }, ...ask("High-level design", 5), ...write("why_parts", 5),
     ...ask("Choices", 6), ...write("defend", 6),
     ...(run ? [
       ...ask("Failures and growth", 7), ...write("fix_limits", 7),
-      { section: 8, draw: () => tickItems("watch", "How would you know it broke?", "Choose what to watch, so you find a problem before your users tell you.", "Tick what to watch") }, ...ask("Running it", 8),
+      { section: 8, draw: () => tickItems("watch", "Which metrics would you monitor?", "Choose the ones that show a problem before your users report it.", "Select the metrics") }, ...ask("Running it", 8),
       ...ask("Security and constraints", 9),
-      ...(level === "beginner" ? [] : [{ section: 9, draw: () => tickItems("protect", "What else would you do?", "Think about what could be stolen, leaked or misused.", "Tick what to include") }]),
+      ...(level === "beginner" ? [] : [{ section: 9, draw: () => tickItems("protect", "Which other security measures would you include?", "Think about data in transit, unsafe input and privacy.", "Select the measures") }]),
       ...write("sum_up", 9), { section: 9, key: "recap", draw: recap },
     ] : []),
   ];
@@ -49,18 +49,18 @@ function designScreens() {
 
 function designSoFar(group) {
   if (!design) return;
-  if (state.ticked.fields) group("Each link keeps", state.fields.map((i) => [design.fields[i].text]));
+  if (state.ticked.fields) group("URL record", state.fields.map((i) => [design.fields[i].text]));
   const picked = (section) => questions().filter((q) => q.section === section && q.id in state.choices && !q.fact).map((q) => [q.options[state.choices[q.id]].keep]);
   const show = (title, lines) => { if (lines.length) group(title, lines); };
-  show("Data", picked("Data model"));
-  show("Calls", picked("API calls"));
+  show("Data model", picked("Data model"));
+  show("API", picked("API calls"));
   if (state.counts) show("Your design", Object.keys(PARTS).filter((p) => state.counts[p] && !(p === "shards" && state.counts[p] === 1)).map((p) => [`${PARTS[p]}:`, state.counts[p].toLocaleString("en")]));
-  show("How it works", picked("High-level design"));
+  show("Consistency and replication", picked("High-level design"));
   show("Choices", picked("Choices"));
-  show("As it grows", picked("Failures and growth"));
-  if (run && state.ticked.watch) show("You watch", state.watch.map((i) => [run.watch[i].text]));
-  show("Running it", picked("Running it"));
-  show("Staying safe", [...picked("Security and constraints"), ...(run && state.ticked.protect ? state.protect.map((i) => [run.protect[i].text]) : [])]);
+  show("Scaling", picked("Failures and growth"));
+  if (run && state.ticked.watch) show("Monitoring", state.watch.map((i) => [run.watch[i].text]));
+  show("Operations", picked("Running it"));
+  show("Security", [...picked("Security and constraints"), ...(run && state.ticked.protect ? state.protect.map((i) => [run.protect[i].text]) : [])]);
 }
 
 function tickItems(key, title, lead, legend) {
@@ -163,29 +163,46 @@ function howMany() {
   }
   const run = async () => {
     const counts = read();
-    if (!counts) return says.replaceChildren(el("p", "Use whole numbers from 1. A database can have up to 10 copies.", "wrong"));
+    if (!counts) return says.replaceChildren(el("p", "Use whole numbers from 1. Each shard can have up to 10 database servers.", "wrong"));
     check.disabled = true;
     try {
       const result = await post(`/api/practice/${encodeURIComponent(id)}/design/test`, { ...decided(), counts });
       const list = el("ul", "", "checks");
-      list.append(...result.checks.map((c) => { const item = el("li", "", c.ok ? "ok" : "no"); item.append(el("strong", c.ok ? "Works: " : "Problem: "), c.say); return item; }));
-      says.replaceChildren(el("p", result.passed ? "Your design works." : "Not yet. Fix the problems, then test again.", result.passed ? "good" : "wrong"), list);
-      if (result.passed) says.append(...(result.extra ? [el("p", result.extra)] : []), ...explainSizes());
-      state.counts = counts; state.tested = result.passed || state.tested; save(); soFar();
-      if (result.passed) { help.hidden = true; next.querySelector("#next").disabled = false; }
+      list.append(...result.checks.map((c) => { const item = el("li", "", c.kind); item.append(el("strong", { works: "Works: ", watch: "Good to know: ", breaks: "Risk: " }[c.kind]), c.say); return item; }));
+      says.replaceChildren(el("p", !result.passed ? "This design has a risk. Change it and test again, or continue as it is." : result.checks.some((c) => c.kind === "watch") ? "Your design works at peak. There is something to improve." : "Your design works.", result.passed ? "good" : "wrong"), list);
+      if (result.passed) says.append(...explainSizes());
+      says.append(...whatIf(result.scenarios));
+      state.counts = counts; state.tested = true; save(); soFar();
+      help.hidden = result.passed; next.querySelector("#next").disabled = false; // the sizes are estimates, so a test never blocks anyone
     } catch (error) { says.replaceChildren(el("p", error.message, "wrong")); }
     check.disabled = false;
   };
   const explainSizes = () => {
     const list = el("dl", "", "results");
-    for (const r of ourSizes()) list.append(el("dt", `${r.name}: ${r.copies.toLocaleString("en")}${r.part === "db" ? " copies" : ""}${r.shards > 1 ? " of each shard" : ""}`),
-      el("dd", `${r.why}, plus ${r.spares.toLocaleString("en")} spare${r.part === "db" ? (r.spares === 1 ? " copy" : " copies") : r.spares === 1 ? "" : "s"}${r.shards > 1 ? " of each" : ""}.`));
-    return [el("h3", "How we worked it out"), list, el("p", "We assume each server works 99% of the time, and that servers fail separately. A standby also needs a minute or two to take over. Real teams test this.", "why")];
+    for (const r of ourSizes()) list.append(el("dt", `${r.name}: ${r.copies.toLocaleString("en")}${r.part === "db" ? " servers" : ""}${r.shards > 1 ? " of each shard" : ""}`),
+      el("dd", `${r.why}, plus ${r.spares.toLocaleString("en")}${r.part === "db" ? (r.spares === 1 ? " standby" : " standbys") : r.spares === 1 ? " spare" : " spares"}${r.shards > 1 ? " of each" : ""}.`));
+    return [el("h3", "How we sized it"), el("p", "Divide the peak QPS by what one server handles, and round up. Then add spares, so that one failure doesn't stop the system. Our rule of thumb is one spare for every ten servers, and at least one. For a 99.99% target, we add a second standby. Yours can differ, and real teams load-test.", "why"), list];
+  };
+  // One change at a time, to see which components it affects.
+  const whatIf = (cases) => {
+    const row = el("div", "", "row"), shown = el("div");
+    shown.setAttribute("role", "status");
+    row.append(...cases.map((c) => {
+      const pick = button(c.name, () => {
+        for (const other of row.children) other.setAttribute("aria-pressed", String(other === pick));
+        const list = el("dl", "", "change");
+        for (const r of c.rows) list.append(el("dt", r.name), el("dd", r.now === r.then ? "No change" : `${r.now === "none" ? "None" : `About ${r.now}`} → about ${r.then}`, r.now === r.then ? "same" : "changes"));
+        shown.replaceChildren(el("p", c.lesson), list);
+      });
+      pick.setAttribute("aria-pressed", "false");
+      return pick;
+    }));
+    return [el("h3", "What if something changes?"), el("p", "Guess which components change, then choose one to see. The counts are our sizes for your numbers, so yours may differ.", "why"), row, shown];
   };
   const check = el("button", "Test my design", "solid");
   const drawHints = () => {
     const used = state.hints.howMany ?? 0;
-    hints.replaceChildren(...[design.hint, ourSizes().map((r) => `${r.name}: ${r.why}`).join(". ") + ". These have no spares yet."].slice(0, used).map((h) => el("li", h)));
+    hints.replaceChildren(...[design.hint, ourSizes().map((r) => `${r.name}: ${r.why}`).join(". ") + ". This has no redundancy yet."].slice(0, used).map((h) => el("li", h)));
     help.textContent = ["Give me a hint", "Give me a bigger hint"][used] ?? "Show me the answer";
   };
   const help = button("", () => {
@@ -201,9 +218,9 @@ function howMany() {
   form.addEventListener("submit", (event) => { event.preventDefault(); run(); });
   picture.append(drawing(read()));
   if (state.counts) run();
-  return [el("h2", "How many of each?"), el("p", "Enter your counts, and our simulator will send your busiest traffic through the design and break each part in turn.", "lead"),
-    ...(added.length ? [el("p", `We added what you left out, because it can't work without: ${added.join(", ")}.`, "note")] : []),
-    ...(dropped ? [el("p", "We left the queue out of this drawing, because links must be saved before people get them.", "note")] : []), form, hints, says, next];
+  return [el("h2", "How many servers of each type?"), el("p", "Enter your counts. A rough guess is fine. Our simulator sends your peak QPS through the design, then fails one server of each type.", "lead"),
+    ...(added.length ? [el("p", `We added what the design can't work without: ${added.join(", ")}.`, "note")] : []),
+    ...(dropped ? [el("p", "We left the queue out of this diagram, because a URL must be saved before we return it.", "note")] : []), form, hints, says, next];
 }
 
 // The last screen of the ten: what they built, worked out by our server, and any choice worth another look.
@@ -220,6 +237,6 @@ function recap() {
     item.append(el("strong", w.text), el("p", w.why), button("Change this", () => { state.fixing = true; go(screens.findIndex((s) => s.key === w.key)); }, "quiet"));
     return item;
   }));
-  return [el("h2", "Your design in one page"), el("p", "In an interview, end like this: what you built, what it gives up, where it breaks first, and what you'd do next.", "lead"), list,
-    ...(weak.length ? [el("h3", "Worth another look"), again] : [el("p", "None of your choices are a poor fit for this problem.", "good")]), button("See the complete diagram", () => showDiagram(run.diagram, "Your complete design", level), "solid"), actions(true, "Finish")];
+  return [el("h2", "Your design in one page"), el("p", "Close an interview the same way: the design, its trade-offs, its bottleneck and how you would scale it.", "lead"), list,
+    ...(weak.length ? [el("h3", "Worth another look"), again] : [el("p", "None of your decisions is a poor fit for this problem.", "good")]), button("See the complete diagram", () => showDiagram(run.diagram, "Your complete design", level), "solid"), actions(true, "Finish")];
 }

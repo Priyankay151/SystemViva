@@ -38,7 +38,7 @@ def test_the_answer_for_a_problem_waits_for_its_own_approval(monkeypatch):
     assert client.get("/api/guide/caching").json()["problems"] == []
     monkeypatch.setattr(guide, "is_approved", lambda pack, stage: True)
     [found] = client.get("/api/guide/caching").json()["problems"]
-    assert found["use"] == "later" and found["when"] == "Opens near 1.4 times our busiest traffic."
+    assert found["use"] == "later" and found["when"] == "Read QPS nears 1.4 times today's peak."
 
 
 def test_unknown_names_are_not_looked_up_on_disk(monkeypatch):

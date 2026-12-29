@@ -2,45 +2,45 @@
   "id": "url-shortener",
   "features": [
     {
-      "text": "Create a short link.",
+      "text": "Create a short URL.",
       "kind": "core",
-      "note": "Without this there is nothing to open."
+      "note": "Without this, there is nothing to redirect."
     },
     {
-      "text": "Open a short link.",
+      "text": "Redirect a short URL to its long URL.",
       "kind": "core",
-      "note": "This is what people use most, by far."
+      "note": "This is most of the traffic, by far."
     },
     {
-      "text": "Turn a link off.",
+      "text": "Disable a short URL.",
       "kind": "ours",
-      "note": "Easy to forget. Without it, a link to a harmful page works forever."
+      "note": "Easy to forget. Without it, a URL that leads to a harmful page works forever."
     },
     {
-      "text": "Choosing your own short name.",
+      "text": "Custom aliases.",
       "kind": "extra",
-      "note": "If you add it, chosen names and generated codes must never clash."
+      "note": "If you add it, aliases and generated codes must share one unique constraint, so they never collide."
     },
     {
-      "text": "Click counts.",
+      "text": "Click analytics.",
       "kind": "extra",
-      "note": "If you add it, you store far more data than the links themselves."
+      "note": "If you add it, click events need far more storage than the URLs themselves."
     },
     {
-      "text": "Editing where a link goes.",
+      "text": "Editing the destination of a short URL.",
       "kind": "extra",
-      "note": "If you add it, nobody may remember the old address for long."
+      "note": "If you add it, a redirect can't be cached for long, or users keep going to the old destination."
     }
   ],
-  "features_write": "What can users do, and what would you leave out for now?",
+  "features_write": "What are the functional requirements, and what would you leave out of scope?",
   "goals": [
     {
       "kind": "scalability",
-      "ask": "How many years of new links should it have room for?",
+      "ask": "How many years of data should the design hold?",
       "options": [
         {
           "text": "1 year",
-          "keep": "Room for 1 year of links",
+          "keep": "Storage for 1 year",
           "effect": "Little to store, but you must plan again soon.",
           "fit": "fine",
           "sets": {
@@ -49,7 +49,7 @@
         },
         {
           "text": "5 years",
-          "keep": "Room for 5 years of links",
+          "keep": "Storage for 5 years",
           "effect": "Long enough to show what grows, without guessing too far ahead.",
           "fit": "ours",
           "sets": {
@@ -58,8 +58,8 @@
         },
         {
           "text": "10 years",
-          "keep": "Room for 10 years of links",
-          "effect": "Safer, but a guess that far ahead is likely to be wrong.",
+          "keep": "Storage for 10 years",
+          "effect": "Safer, but a forecast that far ahead is likely to be wrong.",
           "fit": "fine",
           "sets": {
             "years_kept": 10
@@ -69,26 +69,26 @@
     },
     {
       "kind": "performance",
-      "ask": "Which work must it do most of?",
+      "ask": "Is this system read-heavy or write-heavy?",
       "options": [
         {
-          "text": "Opening links",
-          "keep": "Opening links comes first",
-          "effect": "A link is made once and opened many times, so make reading fast.",
+          "text": "Read-heavy",
+          "keep": "Optimise for reads",
+          "effect": "A URL is created once and opened many times, so optimise the read path.",
           "fit": "ours",
           "sets": {}
         },
         {
-          "text": "Creating links",
-          "keep": "Creating links comes first",
-          "effect": "This would lead to a design built for saving. But a link is made once and opened many times.",
+          "text": "Write-heavy",
+          "keep": "Optimise for writes",
+          "effect": "This leads to a design built for write throughput. But a URL is created once and opened many times.",
           "fit": "poor",
           "sets": {}
         },
         {
-          "text": "Both about the same",
-          "keep": "Opening and creating are equal",
-          "effect": "Possible for some systems. Here, a link is made once and opened many times.",
+          "text": "Balanced",
+          "keep": "Reads and writes are equal",
+          "effect": "Some systems are. Here, a URL is created once and opened many times.",
           "fit": "poor",
           "sets": {}
         }
@@ -96,26 +96,26 @@
     },
     {
       "kind": "latency",
-      "ask": "How long may an open take on our side, for 95 of every 100 people?",
+      "ask": "What server-side p95 latency would you target for a redirect?",
       "options": [
         {
           "text": "Under 1 second",
-          "keep": "95 of 100 opens take under 1 second",
-          "effect": "People feel this on every link, before the real page even starts to load.",
+          "keep": "p95 redirect latency under 1 second",
+          "effect": "Users feel this on every click, before the real page even starts to load.",
           "fit": "poor",
           "sets": {}
         },
         {
           "text": "Under 200 ms",
-          "keep": "95 of 100 opens take under 200 ms",
-          "effect": "Still quick, and easier to reach. The page they are going to adds its own wait.",
+          "keep": "p95 redirect latency under 200 ms",
+          "effect": "Still quick, and easier to reach. The destination page adds its own latency.",
           "fit": "fine",
           "sets": {}
         },
         {
           "text": "Under 50 ms",
-          "keep": "95 of 100 opens take under 50 ms",
-          "effect": "People hardly notice it. An open can take only a few steps.",
+          "keep": "p95 redirect latency under 50 ms",
+          "effect": "Users hardly notice it. To meet it, a redirect must need only a few network calls.",
           "fit": "ours",
           "sets": {}
         }
@@ -123,30 +123,30 @@
     },
     {
       "kind": "availability",
-      "ask": "How often must opening a link work?",
+      "ask": "What availability target would you set for redirects?",
       "options": [
         {
-          "text": "99% of the time",
-          "keep": "Opening works 99% of the time",
-          "effect": "About {down_two} minutes of dead links a month. That's over 7 hours.",
+          "text": "99%",
+          "keep": "99% availability for redirects",
+          "effect": "That allows about {down_two} minutes of downtime a month, which is over 7 hours.",
           "fit": "poor",
           "sets": {
             "target": 0.99
           }
         },
         {
-          "text": "99.9% of the time",
-          "keep": "Opening works 99.9% of the time",
-          "effect": "About {down_three} minutes a month. Every part needs a spare.",
+          "text": "99.9%",
+          "keep": "99.9% availability for redirects",
+          "effect": "That allows about {down_three} minutes of downtime a month. Every component needs redundancy.",
           "fit": "ours",
           "sets": {
             "target": 0.999
           }
         },
         {
-          "text": "99.99% of the time",
-          "keep": "Opening works 99.99% of the time",
-          "effect": "About {down_four} minutes a month. One slow switch to a spare can use most of it, so it costs much more.",
+          "text": "99.99%",
+          "keep": "99.99% availability for redirects",
+          "effect": "That allows about {down_four} minutes of downtime a month. One slow failover can use most of it, so it costs much more.",
           "fit": "fine",
           "sets": {
             "target": 0.9999
@@ -156,26 +156,26 @@
     },
     {
       "kind": "reliability",
-      "ask": "One server breaks at 3 in the morning. What should happen?",
+      "ask": "A server fails at 3 AM. How should the system recover?",
       "options": [
         {
-          "text": "Someone is woken up to fix it",
-          "keep": "Someone is woken up to fix it",
-          "effect": "Links stay dead until that person is awake and done.",
+          "text": "Page an engineer to fix it",
+          "keep": "Recovery: an engineer fixes it",
+          "effect": "Redirects stay down until that person is awake and finished.",
           "fit": "poor",
           "sets": {}
         },
         {
-          "text": "A spare takes over by itself",
-          "keep": "A spare takes over by itself",
-          "effect": "Nobody has to wake up. No part may have only one copy.",
+          "text": "Fail over automatically",
+          "keep": "Recovery: automatic failover",
+          "effect": "Nobody has to wake up. This needs redundancy, with no single point of failure.",
           "fit": "ours",
           "sets": {}
         },
         {
-          "text": "It waits until morning",
-          "keep": "A broken server waits until morning",
-          "effect": "Links are dead for hours, far longer than most targets allow.",
+          "text": "Wait for the morning team",
+          "keep": "Recovery: wait until morning",
+          "effect": "Redirects are down for hours, far longer than most targets allow.",
           "fit": "poor",
           "sets": {}
         }
@@ -183,26 +183,26 @@
     },
     {
       "kind": "durability",
-      "ask": "A link has been created. May it ever be lost?",
+      "ask": "A create request has succeeded. How much data loss is acceptable?",
       "options": [
         {
-          "text": "Yes, they can make it again",
-          "keep": "A link may be lost",
-          "effect": "They can't. The short link is already in emails and on posters.",
+          "text": "Any, because users can create it again",
+          "keep": "Data loss is acceptable",
+          "effect": "They can't. The short URL is already in emails and on posters.",
           "fit": "poor",
           "sets": {}
         },
         {
-          "text": "Losing the last few seconds is fine",
+          "text": "The last few seconds of writes",
           "keep": "The last few seconds may be lost",
-          "effect": "Fine for view counts. But here, someone may already have shared that link.",
+          "effect": "Fine for click counts. But here, someone may already have shared that URL.",
           "fit": "poor",
           "sets": {}
         },
         {
-          "text": "Never",
-          "keep": "A saved link is never lost",
-          "effect": "People print links, so a lost one can't be fixed. Save it in two places before saying it is ready.",
+          "text": "None",
+          "keep": "No saved URL is ever lost",
+          "effect": "A printed URL can't be fixed, so durability comes first. Replicate each write before you confirm it. In interview terms, the RPO is zero.",
           "fit": "ours",
           "sets": {}
         }
@@ -210,26 +210,26 @@
     },
     {
       "kind": "consistency",
-      "ask": "Someone creates a link and opens it at once. What must happen?",
+      "ask": "A user creates a short URL and opens it immediately. What must happen?",
       "options": [
         {
           "text": "It works within a few minutes",
-          "keep": "A new link works within minutes",
-          "effect": "Most people test a link immediately, and would think it is broken.",
+          "keep": "A new URL works within minutes",
+          "effect": "Most users test a URL immediately, and would think it is broken.",
           "fit": "poor",
           "sets": {}
         },
         {
           "text": "It works within a few seconds",
-          "keep": "A new link works within seconds",
-          "effect": "This makes it easier to add more database copies. But the first try may fail, and people may think it is broken.",
+          "keep": "A new URL works within seconds",
+          "effect": "Eventual consistency makes read replicas easier to use. But the first try may fail, and users may think the URL is broken.",
           "fit": "fine",
           "sets": {}
         },
         {
-          "text": "It works at once",
-          "keep": "A new link works at once",
-          "effect": "People test a link right after making it. Opens must read the newest data.",
+          "text": "It works immediately",
+          "keep": "A new URL works immediately",
+          "effect": "This needs strong consistency, which limits which database servers can answer reads.",
           "fit": "ours",
           "sets": {}
         }
@@ -237,31 +237,31 @@
     }
   ],
   "goals_write": {
-    "ask": "Which goal matters most for this problem, and what does it force you to do?",
+    "ask": "Which non-functional requirement matters most here, and how does it shape the design?",
     "good_answer": [
-      "I named one goal, not all of them",
-      "I said what goes wrong for users if we miss it",
-      "I said what it changes in the design, such as spare copies or saving in two places"
+      "I named one requirement, not all of them",
+      "I said what users experience if we miss it",
+      "I said what it changes in the design, such as redundancy or synchronous replication"
     ]
   },
   "numbers": [
     {
       "id": "down_two",
-      "name": "Minutes down a month at 99%",
+      "name": "Minutes of downtime a month at 99%",
       "formula": "30 * 24 * 60 * (1 - 0.99)",
       "unit": "minutes",
       "decision": "Shown beside the choice."
     },
     {
       "id": "down_three",
-      "name": "Minutes down a month at 99.9%",
+      "name": "Minutes of downtime a month at 99.9%",
       "formula": "30 * 24 * 60 * (1 - 0.999)",
       "unit": "minutes",
       "decision": "Shown beside the choice."
     },
     {
       "id": "down_four",
-      "name": "Minutes down a month at 99.99%",
+      "name": "Minutes of downtime a month at 99.99%",
       "formula": "30 * 24 * 60 * (1 - 0.9999)",
       "unit": "minutes",
       "decision": "Shown beside the choice."
@@ -297,7 +297,7 @@
   "tasks": [
     {
       "id": "creates_average",
-      "ask": "How many links are created each second, on average?",
+      "ask": "What is the average write QPS?",
       "hints": [
         "A day has 86,400 seconds: 24 × 60 × 60.",
         "Divide {links_per_day} by 86,400."
@@ -313,24 +313,24 @@
         }
       ],
       "guided": true,
-      "says": "The next two answers build on this one.",
+      "says": "Read QPS and peak QPS both build on this number.",
       "rule": null
     },
     {
       "id": "opens_average",
-      "ask": "How many links are opened each second, on average?",
+      "ask": "What is the average read QPS?",
       "hints": [
-        "Each link is opened {opens_per_link} times.",
-        "Multiply your last answer, {creates_average}, by {opens_per_link}."
+        "Each URL gets {opens_per_link} redirects.",
+        "Multiply the average write QPS, {creates_average}, by {opens_per_link}."
       ],
       "traps": [
         {
           "formula": "creates_average",
-          "say": "That's how many are created. Each one is opened {opens_per_link} times."
+          "say": "That's the write QPS. Each URL gets {opens_per_link} redirects."
         },
         {
           "formula": "links_per_day * opens_per_link",
-          "say": "That's how many are opened in a whole day. We need one second."
+          "say": "That's the number of redirects in a whole day. QPS is for one second."
         }
       ],
       "guided": true,
@@ -338,25 +338,25 @@
       "rule": {
         "amount": "opens_average",
         "limit": "creates_average * 5",
-        "within": "With these numbers, creating is a big part of the work too, so both must be fast.",
-        "over": "Most of the work is reading, so make finding one link fast."
+        "within": "Writes are a big share of the traffic too, so the design must handle both well.",
+        "over": "The system is read-heavy, so make the lookup by code fast."
       }
     },
     {
       "id": "opens_busy",
-      "ask": "How many links are opened each second at the busiest time?",
+      "ask": "What is the peak read QPS?",
       "hints": [
-        "The busiest time has {busy_factor} times the average traffic.",
+        "Peak traffic is {busy_factor} times the average.",
         "Multiply {opens_average} by {busy_factor}."
       ],
       "traps": [
         {
           "formula": "opens_average",
-          "say": "That's the average. The system must also survive the busiest time."
+          "say": "That's the average. Size the system for the peak."
         },
         {
           "formula": "creates_busy",
-          "say": "That's creates at the busiest time. We need opens."
+          "say": "That's the peak write QPS. We need reads."
         }
       ],
       "guided": true,
@@ -364,21 +364,22 @@
       "rule": {
         "amount": "creates_busy + opens_busy",
         "limit": "limit_database",
-        "within": "In our model, one database can answer {limit_database} requests a second, so one is enough for this traffic. You don't need a cache (quick copies of popular answers) yet.",
-        "over": "In our model, one database can answer {limit_database} requests a second, so one can't do this alone. You'll need a cache (quick copies of popular answers), more database copies to read from, or shards (the data split over several servers)."
+        "within": "In our model, one database handles {limit_database} QPS, so one is enough for this traffic. You don't need a cache yet.",
+        "near": "In our model, one database handles about {limit_database} QPS, and this is right around that. One may be enough for now, but plan to add a cache as reads grow.",
+        "over": "In our model, one database handles {limit_database} QPS, so one can't handle this alone. You'll need a cache, read replicas or sharding."
       }
     },
     {
       "id": "creates_busy",
-      "ask": "How many links are created each second at the busiest time?",
+      "ask": "What is the peak write QPS?",
       "hints": [
-        "Start from the average, {creates_average} a second.",
+        "Start from the average write QPS, {creates_average}.",
         "Multiply {creates_average} by {busy_factor}."
       ],
       "traps": [
         {
           "formula": "creates_average",
-          "say": "That's the average. We need the busiest time."
+          "say": "That's the average. We need the peak."
         }
       ],
       "guided": false,
@@ -386,13 +387,14 @@
       "rule": {
         "amount": "creates_busy",
         "limit": "limit_database",
-        "within": "One database can save this many, so saving alone is no reason to split it.",
-        "over": "One database in our model handles {limit_database} requests a second. This is more, so the links must be split over several servers. Each part is called a shard."
+        "within": "One primary can handle this, so write throughput is no reason to shard.",
+        "near": "In our model, one database handles about {limit_database} QPS, and this is right around that. Plan to shard as writes grow.",
+        "over": "In our model, one database handles {limit_database} QPS. This is more, so the writes must be sharded."
       }
     },
     {
       "id": "links_total",
-      "ask": "How many links are stored after {years_kept} years?",
+      "ask": "How many URLs will you store after {years_kept} years?",
       "hints": [
         "A year has 365 days.",
         "Multiply {links_per_day} by 365, then by {years_kept}."
@@ -408,15 +410,15 @@
       "rule": {
         "amount": "links_total",
         "limit": "letters ** code_length / 100",
-        "within": "A 7-symbol code is long enough. By the end, about 1 new link in {one_clash_in} hits a code already in use, so it must be able to try again.",
-        "over": "A 7-symbol code is too short. By the end, more than 1 new link in 100 would hit a code already in use. Use a longer code."
+        "within": "A 7-character code is long enough. By the end, about 1 new URL in {one_clash_in} collides with an existing code, so creating must be able to retry.",
+        "over": "A 7-character code is too short. By the end, more than 1 new URL in 100 would collide with an existing code. Use a longer code."
       }
     },
     {
       "id": "storage_gb",
-      "ask": "How much space do the links need, in GB?",
+      "ask": "How much storage do the URLs need, in GB, without indexes?",
       "hints": [
-        "Multiply the number of links by the size of one. 1 GB is 1 billion bytes.",
+        "Multiply the number of URLs by the size of one. 1 GB is 1 billion bytes.",
         "Multiply {links_total} by {bytes_per_link}, then divide by 1 billion."
       ],
       "traps": [
@@ -434,8 +436,9 @@
       "rule": {
         "amount": "storage_gb * index_factor",
         "limit": "server_gb",
-        "within": "We double it to leave room for indexes, which make finding a link fast. It still fits on one server, where we allow {server_gb} GB.",
-        "over": "We double it to leave room for indexes, which make finding a link fast. That is more than the {server_gb} GB we allow on one server, so the links must be split over several servers. Each part is called a shard."
+        "within": "We double it to leave room for indexes. It still fits on one database server, where we allow {server_gb} GB.",
+        "near": "We double it to leave room for indexes. That is right around the {server_gb} GB we allow on one database server. One may be enough for now, but plan to shard as the data grows.",
+        "over": "We double it to leave room for indexes. That is more than the {server_gb} GB we allow on one database server, so the data must be sharded."
       }
     }
   ]

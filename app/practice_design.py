@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, model_validator
 from . import packs, practice
 from .attacks import HOLDS
 from .graph import Edge, Graph, Node
-from .packs import Strict, fill, show, work_out
+from .packs import ROUGH, Strict, fill, rough, show, work_out
 from .practice import Lesson, Write
 from .problems import PROBLEMS
 from .simulate import CAPACITY, simulate
@@ -104,14 +104,27 @@ class Counts(BaseModel):
 
 
 class Check(BaseModel):
-    ok: bool
+    kind: Literal["works", "watch", "breaks"]  # "watch" is a trade-off to know about, not a mistake
     say: str
 
 
+class Row(BaseModel):
+    name: str
+    now: str
+    then: str
+
+
+class Scenario(BaseModel):
+    """One thing changes. The rows show which components it affects, and which it leaves alone."""
+    name: str
+    lesson: str
+    rows: list[Row]
+
+
 class Tested(BaseModel):
-    passed: bool
+    passed: bool  # nothing clearly breaks. The learner can always go on
     checks: list[Check]
-    extra: str  # said when it passes with more than it needs
+    scenarios: list[Scenario]
 
 
 class DesignLesson(BaseModel):
@@ -166,12 +179,21 @@ def known(built: DesignLesson, assumptions: dict[str, float], target: float | No
     values = practice.values_for(built.lesson, assumptions)
     if target is not None:
         values["target"] = target
-    values |= {f"kept_{i}": float(i in kept) for i in range(len(built.lesson.steps.features))}
+    return _derive(values | {f"kept_{i}": float(i in kept) for i in range(len(built.lesson.steps.features))})
+
+
+def _shards(amount: float) -> int:
+    """Sharding is a big step, so a guess that is just over one server's limit isn't a reason for it."""
+    return 1 if amount <= ROUGH else math.ceil(amount)
+
+
+def _derive(values: dict[str, float]) -> dict[str, float]:
+    """What follows from the traffic and storage. Also used to ask "what if there were ten times more?"."""
     total = values["creates_busy"] + values["opens_busy"]
-    space = math.ceil(values["storage_gb"] * values["index_factor"] / values["server_gb"])
-    plain = max(space, math.ceil(total / values["limit_database"]))
+    space = _shards(values["storage_gb"] * values["index_factor"] / values["server_gb"])
+    plain = max(space, _shards(total / values["limit_database"]))
     missed = values["creates_busy"] + values["opens_busy"] * (1 - values["hit_share"])
-    helped = max(space, math.ceil(missed / values["limit_database"]))
+    helped = max(space, _shards(missed / values["limit_database"]))
     symbols = next(n for n in range(1, 50) if values["letters"] ** n >= 100 * values["links_total"])
     return values | {
         "total_busy": total, "missed_busy": missed, "shards_plain": plain, "shards_cache": helped,
@@ -179,20 +201,6 @@ def known(built: DesignLesson, assumptions: dict[str, float], target: float | No
         "creates_round": max(1, round(values["creates_busy"])), "at_risk": math.ceil(values["creates_busy"] * values["delay_seconds"]),
         "code_symbols": max(values["code_length"], symbols),
         "counter_symbols": next(n for n in range(1, 50) if values["letters"] ** n >= values["links_total"])}
-
-
-def too_few(need: int, spares: int, up: float) -> float:
-    """How often fewer than `need` of `need + spares` machines work. The same sum as packs.enough_running, for any size."""
-    n, down, total = need + spares, 1 - up, 0.0
-    j = spares + 1
-    term = math.exp(math.lgamma(n + 1) - math.lgamma(j + 1) - math.lgamma(n - j + 1) + j * math.log(down) + (n - j) * math.log(up))
-    while j <= n:
-        total += term
-        step = (n - j) / (j + 1) * down / up
-        if step < 1 and term < 1e-15:
-            break
-        term, j = term * step, j + 1
-    return min(1.0, total)
 
 
 def needs(values: dict[str, float], with_cache: bool) -> dict[str, int]:
@@ -204,14 +212,9 @@ def needs(values: dict[str, float], with_cache: bool) -> dict[str, int]:
 
 
 def sizing(built: DesignLesson, values: dict[str, float], with_cache: bool) -> list[dict]:
-    """Our own answer for these numbers: just enough, plus the fewest spares that meet the target."""
-    need, up = needs(values, with_cache), values["server_up"]
-    spares = {part: max(1, int(n * (1 - up) / up)) for part, n in need.items()}
-    chance = {part: too_few(n, spares[part], up) for part, n in need.items()}
-    while math.prod(1 - c for c in chance.values()) < values["target"]:
-        worst = max(chance, key=chance.get)
-        spares[worst] += 1
-        chance[worst] = too_few(need[worst], spares[worst], up)
+    """Our own answer: enough for the peak, plus one spare for every ten servers. A 99.99% target adds a second standby."""
+    need = needs(values, with_cache)
+    spares = {part: packs.spares_for(n, values["target"], part == "db") for part, n in need.items()}
     shards = int(values["shards_cache" if with_cache else "shards_plain"])
     by_traffic = values["missed_busy" if with_cache else "total_busy"]
     space = values["storage_gb"] * values["index_factor"]
@@ -220,10 +223,12 @@ def sizing(built: DesignLesson, values: dict[str, float], with_cache: bool) -> l
     rows = []
     for part, n in need.items():
         if part == "db":
-            why = (f"{show(round(by_traffic))} ÷ {show(values['limit_database'])} requests a second, and {show(space)} ÷ {show(values['server_gb'])} GB, "
+            why = (f"{rough(by_traffic)} ÷ {show(values['limit_database'])} QPS, and {rough(space)} ÷ {show(values['server_gb'])} GB, "
                    f"so {show(shards)} {'shard' if shards == 1 else 'shards'}")
         else:
-            why = f"{show(round(amount[part][0]))} ÷ {show(values[amount[part][1]])} requests a second, so {show(n)}"
+            why = f"{show(round(amount[part][0]))} ÷ {show(values[amount[part][1]])} QPS, so {show(n)}"
+            if math.ceil(float(f"{amount[part][0]:.2g}") / values[amount[part][1]]) == n:  # rounded, unless that would look wrong
+                why = f"{rough(amount[part][0])} ÷ {show(values[amount[part][1]])} QPS, so {show(n)}"
         rows.append({"part": part, "name": NAMES[part].capitalize(), "why": why, "spares": spares[part], "copies": n + spares[part],
                      "shards": shards if part == "db" else 1})
     return rows
@@ -241,53 +246,104 @@ def _graph(counts: Counts) -> Graph:
     return Graph.model_construct(nodes=nodes, edges=[Edge(source=a, target=b) for a, b in edges])
 
 
-def _percent(share: float) -> str:
-    """Rounded down, so a design that just misses its target never looks as if it met it."""
-    return f"{math.floor(share * 100_000) / 1000:g}%"
+def _servers(rows: list[dict]) -> dict[str, str]:
+    found = {}
+    for r in rows:
+        each = f"{rough(r['copies'])} server{'' if r['copies'] == 1 else 's'}"
+        found[r["part"]] = each if r["shards"] == 1 else f"{rough(r['shards'])} shards, {each} each"
+    return found
+
+
+def scenarios(built: DesignLesson, values: dict[str, float], with_cache: bool) -> list[Scenario]:
+    """Change one thing at a time, and size the design again by the same rule. Each lesson is built from what changed."""
+    grow = lambda **by: _derive(values | {name: values[name] * times for name, times in by.items()})
+    with_cache = with_cache or bool(values["cache_needed"])
+    now, found = _servers(sizing(built, values, with_cache)), []
+
+    def add(name: str, later: dict[str, float], explain) -> None:
+        then = _servers(sizing(built, later, with_cache or bool(later["cache_needed"])))
+        changed = {part for part in then if then[part] != now.get(part)}
+        found.append(Scenario(name=name, lesson=" ".join(x for x in explain(changed, later) if x), rows=[
+            Row(name=NAMES[part].capitalize(), now=now.get(part, "none"), then=then[part]) for part in NAMES if part in then]))
+
+    def reads(changed: set, later: dict) -> list[str]:
+        new_cache = "cache" in changed and not with_cache
+        return ["More reads mean more work for the app servers and the database.",
+                "App servers are stateless, so you add more of them." if "app" in changed else "Your app servers still have room.",
+                "The database is harder to scale, so add a cache first to absorb most reads." if new_cache else
+                "Your cache absorbs most of the extra reads." if with_cache else "",
+                "What the cache misses still needs more shards." if "db" in changed and (new_cache or with_cache) else
+                "The database needs more shards." if "db" in changed else "" if new_cache or with_cache else "The database still has room, so you don't need a cache yet."]
+
+    def writes(changed: set, later: dict) -> list[str]:
+        shards = later["shards_cache" if with_cache or later["cache_needed"] else "shards_plain"]
+        cause = ("storage" if _shards(later["storage_gb"] * later["index_factor"] / later["server_gb"]) >= shards else
+                 "write QPS" if _shards(later["creates_busy"] / later["limit_database"]) >= shards else "the total of reads and writes")
+        return ["More writes mean more load on the primary and more data to store.",
+                "A cache doesn't reduce either, but it takes reads away, which leaves the database more room for writes." if "cache" in changed and not with_cache else "A cache reduces neither.",
+                f"Sharding helps with both, and here {cause} is the main reason for it." if "db" in changed else
+                "" if "cache" in changed and not with_cache else "The database still has room for both.",
+                "The app servers handle these requests too, so you add more of them." if "app" in changed else "",
+                "In real life, more URLs usually bring more reads too, so combine this with the first case."]
+
+    def longer(changed: set, later: dict) -> list[str]:
+        return ["Only the database changes, because it has more data to store." if "db" in changed else "Even the database still has room for the extra data.",
+                "Storage has no effect on QPS, so the load balancers and app servers stay the same."]
+
+    add("Read traffic grows 10 times", grow(opens_busy=10), reads)
+    add("Writes grow 10 times, reads stay the same", grow(creates_busy=10, storage_gb=10, links_total=10), writes)
+    add("You keep data 10 times longer", grow(storage_gb=10, links_total=10), longer)
+    if values["target"] < 0.9999:
+        add("The availability target rises to 99.99%", values | {"target": 0.9999}, lambda changed, later: [
+            "The traffic is the same, so you don't need more capacity.",
+            "99.99% allows only about 4 minutes of downtime a month, so failover must be fast and automatic.",
+            "A second standby keeps you protected while a failed server is replaced. Both cost more."])
+    return found
 
 
 def test(built: DesignLesson, values: dict[str, float], counts: Counts) -> Tested:
+    """Says what the design does and why. It never fails a learner over a small difference in a guess."""
     graph, checks = _graph(counts), []
+
+    def add(kind: str, say: str) -> None:
+        checks.append(Check(kind=kind, say=say))
     have = {k: v for k, v in counts.model_dump().items() if k in NAMES and v}
     actions = [a.model_copy(update={"rps": values["creates_busy" if a.writes else "opens_busy"]}) for a in PROBLEMS[built.steps.id].actions]
-    normal = simulate(graph, actions)
-    busy = normal.success_rate >= HOLDS
-    if busy:
-        checks.append(Check(ok=True, say=f"It handles your busiest time: {show(round(values['total_busy']))} requests a second."))
-    else:
-        for part, node in normal.nodes.items():
-            if node.status == "overloaded":
-                checks.append(Check(ok=False, say=f"{NAMES[part].capitalize()}: {show(round(node.load))} requests a second arrive, but yours can handle {show(round(node.capacity))}."))
-        lost = []
-    if busy:
-        lost = [(part, simulate(graph, actions, killed=[part]).success_rate) for part in have]
-        failed = [(part, rate) for part, rate in lost if rate < HOLDS]
-        for part, rate in failed:
-            only = have[part] == 1
-            result = "nothing works" if rate == 0 else f"only about {rate:.0%} of requests work"
-            checks.append(Check(ok=False, say=f"If {'your only' if only else 'one'} {NAMES[part]}{' copy' if part == 'db' else ''} dies, {result}. Add a spare."
-                                if counts.shards == 1 or part != "db" else "If the only copy of one shard dies, its links stop working. Add a spare copy to each shard."))
-        if not failed:
-            checks.append(Check(ok=True, say="It keeps working when any one server dies."))
+    normal, more = simulate(graph, actions), {
+        "lb": "Add load balancers.", "app": "App servers are stateless, so you can add more of them.", "cache": "Add cache servers.",
+        "db": "A cache takes reads away from it, and sharding splits both reads and writes." if not counts.cache else "You already have a cache, so sharding is the next step."}
+    full = {part: node.load / node.capacity for part, node in normal.nodes.items() if part in have and node.capacity}
+    for part, share in full.items():
+        if share > ROUGH:
+            add("breaks", f"The {NAMES[part]} is a bottleneck: about {rough(normal.nodes[part].load)} QPS arrives, and yours can handle about {rough(normal.nodes[part].capacity)}. {more[part]}")
+        elif share > 1:
+            add("watch", f"The {NAMES[part]} is right at its limit at peak. That is fine for a rough estimate, and a load test would tell you more.")
+    if all(share <= 1 for share in full.values()):
+        add("works", f"It handles your peak traffic, about {rough(max(1, values['total_busy']))} QPS.")
+    single = [part for part in have if have[part] == 1]
+    database_copes = values["total_busy"] <= counts.shards * values["limit_database"] * ROUGH
+    for part in single:
+        if part == "cache":
+            add("watch" if database_copes else "breaks", "You have only one cache server. If it fails, all the reads go to the database. " +
+                ("Yours can handle them, but latency goes up." if database_copes else "That overloads it, so add a second one."))
+        elif part == "db":
+            add("breaks", "The database is a single point of failure, and the only place the data is stored. If it fails, you go back to the last backup. Add a standby.")
+        else:
+            add("breaks", f"The {NAMES[part]} is a single point of failure. If it fails, nothing works. Add a second one.")
+    if all(share <= ROUGH for share in full.values()):
+        for part in have:
+            rate = simulate(graph, actions, killed=[part]).success_rate
+            if part not in single and rate < min(HOLDS, normal.success_rate - 0.02):
+                add("watch", f"If one {NAMES[part]} fails at peak, the others can't carry all the traffic, and {'a few' if rate > 0.9 else f'about {round((1 - rate) * 10)} in 10'} requests fail. One more server gives you that headroom.")
+    single = [part for part in single if part != "cache" or not database_copes]
+    if not single:
+        add("works", "No single point of failure. If a primary database fails, requests fail for a minute or two, until failover to the standby.")
     space, room = values["storage_gb"] * values["index_factor"], values["server_gb"] * counts.shards
-    checks.append(Check(ok=space <= room, say=f"The links need {show(space)} GB with indexes, and you have room for {show(room)} GB."))
-    checks.append(Check(ok=counts.db > 1, say="Every link is kept in more than one place." if counts.db > 1
-                        else "Links are kept in only one place. If that server is lost, so are the links saved since the last backup."))
-    if all(c.ok for c in checks):
-        need = needs(values, bool(counts.cache))
-        chance = {part: too_few(n, have[part] - n, values["server_up"]) for part, n in need.items()}
-        running = math.prod(1 - c for c in chance.values())
-        ok = running >= values["target"]
-        say = f"Enough servers are running {_percent(running)} of the time. Your target is {values['target'] * 100:g}%."
-        checks.append(Check(ok=ok, say=say if ok else f"{say} The {NAMES[max(chance, key=chance.get)]} is the weakest part, so add a spare there."))
-    passed, extra = all(c.ok for c in checks), ""
-    if passed:
-        rows = {r["part"]: r for r in sizing(built, values, bool(counts.cache))}
-        more = [f"{show(r['copies'])} {NAMES[p]}{' copies' if p == 'db' else 's'}" for p, r in rows.items() if have[p] > r["copies"]]
-        if counts.shards > rows["db"]["shards"]:
-            more.append(f"{show(rows['db']['shards'])} {'shard' if rows['db']['shards'] == 1 else 'shards'}")
-        extra = f"You have more than your numbers need. This would be enough: {', '.join(more)}." if more else ""
-    return Tested(passed=passed, checks=checks, extra=extra)
+    add("works" if space <= room else "watch" if space <= room * ROUGH else "breaks",
+        f"The data needs {'less than 1' if space < 1 else 'about ' + rough(space)} GB with indexes, and you have room for about {rough(room)} GB." + ("" if space <= room else " That is close enough for a rough estimate, but plan to shard as the data grows." if space <= room * ROUGH else " Shard the database to add storage."))
+    if not single and values["target"] >= 0.9999 and counts.db == 2:
+        add("watch", "Your 99.99% target allows only about 4 minutes of downtime a month, and one failover can take 1 to 2 minutes. Automate failover and test it often. A second standby keeps you protected while a failed server is replaced.")
+    return Tested(passed=all(c.kind != "breaks" for c in checks), checks=checks, scenarios=scenarios(built, values, bool(counts.cache)))
 
 
 def _item(item: Item, values: dict[str, float]) -> dict:
@@ -325,7 +381,7 @@ def view(built: DesignLesson, values: dict[str, float]) -> dict:
             changed = change is not None and _over(change, values)
             effect = words(o.problem)
             if FITS[o.verdict] in ("ours", "fine"):  # a good option gets its reason first, then what it costs
-                effect = (f"{c.why} " if FITS[o.verdict] == "ours" else "") + f"The cost: {effect[0].lower()}{effect[1:]}"
+                effect = (f"{c.why} " if FITS[o.verdict] == "ours" else "") + f"The trade-off: {effect[0].lower()}{effect[1:]}"
             options.append({"text": o.name, "keep": keep, "fit": change.fit if changed else FITS[o.verdict],
                             "effect": fill(change.effect, values) if changed else effect,
                             "rows": [[need, words(answer)] for need, answer in zip(c.must, o.answers)] + [["Choose it when", o.choose_when]]})
@@ -336,11 +392,11 @@ def view(built: DesignLesson, values: dict[str, float]) -> dict:
     return {"approved": approved(built), "questions": questions,
             "fields": [_item(i, values) for i in s.fields], "parts": [_item(i, values) for i in s.parts],
             "writes": [w.model_dump() for w in s.writes], "sizes": sizes,
-            "limits": {part: f"One handles {show(values[name])} requests a second" for part, name in limits.items()} | {
-                "db": "Only the main copy answers. The others wait to take over",
-                "shards": f"Each holds up to {show(values['server_gb'])} GB and handles {show(values['limit_database'])} requests a second. 1 means the links aren't split"},
-            "hint": f"At your busiest time, {show(round(values['total_busy']))} requests arrive each second. Divide by what one part handles, and round up. Then add a spare. "
-                    f"The links also need {show(values['storage_gb'] * values['index_factor'])} GB with indexes."}
+            "limits": {part: f"One handles {show(values[name])} QPS" for part, name in limits.items()} | {
+                "db": "The total for each shard: one primary, and the rest are standbys",
+                "shards": f"Each holds up to {show(values['server_gb'])} GB and handles {show(values['limit_database'])} QPS. 1 means no sharding"},
+            "hint": f"Your peak is about {rough(max(1, values['total_busy']))} QPS. Divide it by the capacity of one server, and round up. Then add a spare for redundancy. "
+                    f"The data also needs {rough(values['storage_gb'] * values['index_factor'])} GB with indexes."}
 
 
 @cache
@@ -382,14 +438,14 @@ def review(built: DesignLesson) -> str:
             words = words.replace(f"kept_{i}", f'they chose "{f.text}"')
         if words == c.amount:
             words = {"cache_needed": "a cache would save shards", "shards_needed": "they need more than one shard",
-                     "creates_busy": "one database can't save this many"}.get(words, f"{c.amount} is more than {c.limit}")
+                     "creates_busy": "one database can't handle this write QPS"}.get(words, f"{c.amount} is more than {c.limit}")
         return words
 
     lines = [f"# {built.lesson.pack.title}: steps 4 to 7", "",
              f"**Status: {'approved' if approved(built) else 'waiting for the owner'}.** "
              "Made by `python -m app.practice_design review`. Change `practice-design.json`, not this file.", "",
              "Shown with our own numbers. Lines starting with **If** replace the one above them when the learner decided something different.", ""]
-    for title, items in (("4. Data model: what must you keep for each link?", s.fields), ("6. High-level design: which parts does it need?", s.parts)):
+    for title, items in (("4. Data model: what must you keep for each link?", s.fields), ("6. High-level design: which components does it need?", s.parts)):
         lines += [f"## {title}", "| Item | We say | Feedback |", "|---|---|---|"]
         for i in items:
             plain = i.model_copy(update={"change": None})

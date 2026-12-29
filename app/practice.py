@@ -17,9 +17,9 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from . import packs
-from .packs import GOALS, Calculation, Pack, Strict, design_numbers, fill, load_pack, show, work_out, working
+from .packs import GOALS, Calculation, Pack, Strict, ROUGH, about, design_numbers, fill, load_pack, show, work_out, working
 
-CLOSE = 0.05  # an estimate within 5% is right: nobody needs 1,157.41
+CLOSE = 0.25  # an estimate only has to be in the right range: nobody needs 1,157.41
 WORDS = {"k": 1e3, "thousand": 1e3, "lakh": 1e5, "lakhs": 1e5, "m": 1e6, "mn": 1e6, "million": 1e6, "crore": 1e7,
          "crores": 1e7, "b": 1e9, "bn": 1e9, "billion": 1e9, "t": 1e12, "tn": 1e12, "trillion": 1e12}
 
@@ -66,6 +66,7 @@ class Rule(Strict):
     amount: str
     limit: str
     within: str
+    near: str = ""  # said when it is just over the limit, because the numbers are guesses
     over: str
 
 
@@ -124,7 +125,7 @@ class Lesson(BaseModel):
             for o in g.options:
                 fill(o.effect, values)
         for t in s.tasks:
-            for text in (t.ask, t.says, *t.hints, *(x.say for x in t.traps), *((t.rule.within, t.rule.over) if t.rule else ())):
+            for text in (t.ask, t.says, *t.hints, *(x.say for x in t.traps), *((t.rule.within, t.rule.near, t.rule.over) if t.rule else ())):
                 fill(text, values)
             for trap in t.traps:
                 if near(work_out(trap.formula, values), values[t.id]):
@@ -137,8 +138,8 @@ class Checked(BaseModel):
     say: str
 
 
-def near(a: float, b: float) -> bool:
-    return abs(a - b) <= CLOSE * abs(b)
+def near(a: float, b: float, within: float = CLOSE) -> bool:
+    return abs(a - b) <= within * abs(b)
 
 
 def values_for(lesson: Lesson, assumptions: dict[str, float]) -> dict[str, float]:
@@ -156,17 +157,22 @@ def values_for(lesson: Lesson, assumptions: dict[str, float]) -> dict[str, float
 def meaning(task: Task, values: dict[str, float]) -> str:
     if not task.rule:
         return fill(task.says, values)
-    over = work_out(task.rule.amount, values) > work_out(task.rule.limit, values)
-    return fill(task.rule.over if over else task.rule.within, values)
+    share = work_out(task.rule.amount, values) / work_out(task.rule.limit, values)
+    return fill(task.rule.within if share <= 1 else task.rule.near if task.rule.near and share <= ROUGH else task.rule.over, values)
+
+
+def _inside(name: str) -> str:
+    """A name as it reads inside a sentence. QPS and URLs keep their capitals."""
+    return " ".join(w if w.isupper() or w == "URLs" else w.lower() for w in name.split())
 
 
 def tasks(lesson: Lesson, assumptions: dict[str, float]) -> list[dict]:
     values, r = values_for(lesson, assumptions), lesson.pack.requirements
-    name = {i.id: i.name.lower() for i in [*r.assumptions, *r.calculations]}
+    name = {i.id: _inside(i.name) for i in [*r.assumptions, *r.calculations]}
     calculation = {c.id: c for c in r.calculations}
     return [{"id": t.id, "name": calculation[t.id].name, "ask": fill(t.ask, values), "guided": t.guided,
              "hints": [fill(h, values) for h in t.hints], "working": working(calculation[t.id].formula, values, name),
-             "answer": f"{show(values[t.id])} {calculation[t.id].unit}", "meaning": meaning(t, values)}
+             "answer": f"{about(values[t.id])} {calculation[t.id].unit}", "meaning": meaning(t, values)}
             for t in lesson.steps.tasks]
 
 
@@ -194,7 +200,7 @@ def check(lesson: Lesson, assumptions: dict[str, float], task_id: str, answer: s
     if near(given, right):
         return Checked(right=True, say=meaning(task, values))
     for trap in task.traps:
-        if near(given, work_out(trap.formula, values)):
+        if near(given, work_out(trap.formula, values), 0.1):  # naming a mistake needs a closer match than being right
             return Checked(right=False, say=fill(trap.say, values))
     for zeros in range(1, 13):
         for factor, word in ((10 ** zeros, "big"), (10 ** -zeros, "small")):

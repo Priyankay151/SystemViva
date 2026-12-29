@@ -5,9 +5,9 @@ const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get("problem") || "url-shortener";
 const KEY = `build:${id}`;
 const FIT = { ours: "Our choice too.", fine: "Also a fine choice.", poor: "Not a good fit here.", possible: "It can work, but other options fit better." };
-let lesson, sections, level, screens = [], sums = [], online = false;
+let glossary = [], lesson, sections, level, screens = [], sums = [], online = false;
 const fresh = () => ({ at: 0, asked: [], features: [], compared: false, words: {}, goals: {}, inputs: {}, solved: {}, hints: {},
-  fields: [], parts: [], ticked: {}, choices: {}, counts: null, tested: false, watch: [], protect: [], fixing: false }); // the second line is for steps 4 to 10
+  fields: [], parts: [], ticked: {}, choices: {}, counts: null, tested: false, watch: [], protect: [], fixing: false, met: {} }); // the second line is for steps 4 to 10
 let state = fresh();
 
 function el(tag, text, className) {
@@ -64,6 +64,7 @@ async function go(to) {
 }
 function render(focus) {
   $("ask").replaceChildren(...screens[state.at].draw());
+  terms();
   progress();
   soFar();
   if (!focus) return;
@@ -81,6 +82,35 @@ function actions(ready = true, label = "Continue") {
   if (state.fixing) row.append(button("Back to my recap", () => go(screens.findIndex((s) => s.key === "recap")), "quiet"));
   if (state.at) row.append(button("Back", () => go(state.at - 1), "quiet"));
   return row;
+}
+
+// The interview terms on this screen. A beginner sees each definition the first time the term appears. Everyone can open the rest.
+function terms() {
+  const ask = $("ask"), opened = ask.querySelector(".terms details")?.open;
+  ask.querySelector(".terms")?.remove();
+  let text = ask.innerText.toLowerCase();
+  const found = glossary.flatMap((g) => [g.term, ...g.also].map((word) => [word.toLowerCase(), g])).sort((a, b) => b[0].length - a[0].length)
+    .filter(([word]) => { // the longest match wins, so "read replica" isn't also counted as something shorter
+      const match = new RegExp(`(?<![\\w-])${word.replace(/[-]/g, "\\-")}s?(?![\\w-])`, "g"), there = match.test(text);
+      text = text.replace(match, " ");
+      return there;
+    }).map(([, g]) => g);
+  const here = glossary.filter((g) => found.includes(g)), at = screens[state.at].key ?? String(state.at);
+  if (!here.length) return;
+  for (const g of here) state.met[g.term] ??= at;
+  save();
+  const fresh = level === "beginner" ? here.filter((g) => state.met[g.term] === at) : [], rest = here.filter((g) => !fresh.includes(g));
+  const list = (some) => { const dl = el("dl"); for (const g of some) dl.append(el("dt", g.term), el("dd", g.means)); return dl; };
+  const box = el("div", "", "terms");
+  if (fresh.length) box.append(el("h3", "New terms"), list(fresh));
+  if (rest.length) {
+    const more = el("details");
+    more.open = Boolean(opened);
+    more.append(el("summary", `${fresh.length ? "Other terms" : "Terms"} on this screen (${rest.length})`), list(rest));
+    box.append(more);
+  }
+  const buttons = [...ask.children].filter((node) => node.classList.contains("actions")).pop();
+  ask.insertBefore(box, buttons ?? null);
 }
 
 function progress() {
@@ -105,18 +135,18 @@ function soFar() {
     parts.unshift(el("h3", title), list); // the newest decisions come first, so they are always in view
   };
   if (state.compared) {
-    group("Users can", state.features.map((i) => [lesson.features[i].text]));
+    group("Functional requirements", state.features.map((i) => [lesson.features[i].text]));
     const left = lesson.features.filter((f, i) => !state.features.includes(i));
-    if (left.length) group("Left out for now", left.map((f) => [f.text]));
+    if (left.length) group("Out of scope", left.map((f) => [f.text]));
   }
   const goals = lesson.goals.filter((g) => g.kind in state.goals);
-  if (goals.length) group("Targets", goals.map((g) => [chosen(g.kind).keep]));
+  if (goals.length) group("Non-functional requirements", goals.map((g) => [chosen(g.kind).keep]));
   if (screens[state.at].section >= 2) {
     const now = inputs();
-    group("You assume", lesson.inputs.map((i) => [`${i.name}:`, `${readable(now[i.id])} ${i.unit}`]));
+    group("Assumptions", lesson.inputs.map((i) => [`${i.name}:`, `${readable(now[i.id])} ${i.unit}`]));
   }
   const solved = sums.filter((t) => state.solved[t.id]);
-  if (solved.length) group("So it must handle", solved.map((t) => [`${t.name}:`, t.answer]));
+  if (solved.length) group("Estimates", solved.map((t) => [`${t.name}:`, t.answer]));
   designSoFar(group);
   box.replaceChildren(...(parts.length ? parts : [el("p", "Nothing yet. Each decision you make is kept here, and later steps build on it.")]));
 }
@@ -138,8 +168,8 @@ function askFirst() {
     if (state.asked.includes(i)) answer();
     return item;
   }));
-  return [el("h2", "Ask before you design"), el("p", lesson.goal, "lead"),
-    el("p", "Good designers ask first. Choose the questions you would ask, and your interviewer will answer.", "why"), list, next];
+  return [el("h2", "Clarify the requirements"), el("p", lesson.goal, "lead"),
+    el("p", "Start an interview by asking about scope, scale and constraints. Choose a question, and your interviewer will answer.", "why"), list, next];
 }
 
 function features() {
@@ -149,7 +179,7 @@ function features() {
   }
   const own = level !== "beginner", box = el("fieldset", "", "ticks"), feedback = el("div"), next = actions(state.compared);
   feedback.setAttribute("role", "status");
-  box.append(el("legend", own ? "Tick what your answer said users can do" : "Tick what the first version must do"));
+  box.append(el("legend", own ? "Select the requirements your answer included" : "Select what the first version must do"));
   const rows = lesson.features.map((f, i) => {
     const row = el("div", "", "tick"), tick = el("input"), words = el("label", f.text), says = el("div");
     tick.type = "checkbox"; tick.id = `f${i}`; words.htmlFor = tick.id; tick.checked = state.features.includes(i);
@@ -173,9 +203,9 @@ function features() {
     check.remove(); next.querySelector("#next").disabled = false;
     feedback.replaceChildren(el("p", "You can still change your mind. There's more than one good first version."));
   });
-  return [el("h2", own ? "What did you include?" : "What must it do?"),
+  return [el("h2", own ? "Which requirements did you include?" : "What are the functional requirements?"),
     ...(own && state.words.features ? [el("p", `You said: ${state.words.features}`, "note")] : []),
-    el("p", "Keep the first version small. Everything you add must be built and kept running.", "lead"), box, ...(state.compared ? [] : [check]), feedback, next];
+    el("p", "Keep the scope small. Everything you add must be built and operated.", "lead"), box, ...(state.compared ? [] : [check]), feedback, next];
 }
 
 // Step 2: choose a target for each goal, and see what it leads to.
@@ -200,10 +230,10 @@ function chooseGoal(goal, i, count) {
     item.append(pick);
     return item;
   }));
-  const more = button("Show what each one leads to", () => { all = true; draw(); more.hidden = true; }, "quiet");
+  const more = button("Compare the options", () => { all = true; draw(); more.hidden = true; }, "quiet");
   more.hidden = !(goal.kind in state.goals);
   draw();
-  return [el("p", `${name(goal.kind)}, goal ${i + 1} of ${count}`, "count"), el("h2", goal.ask), list, more, next];
+  return [el("p", `${name(goal.kind)}, requirement ${i + 1} of ${count}`, "count"), el("h2", goal.ask), list, more, next];
 }
 
 const explainGoal = () => explain({ ...lesson.goals_write, id: "goals" });
@@ -232,7 +262,7 @@ function assumptions() {
     help.id = `${i.id}-help`; input.setAttribute("aria-describedby", help.id);
     field.append(label, input, help); form.append(field);
   }
-  const row = el("div", "", "actions"), use = el("button", "Use these numbers", "go");
+  const row = el("div", "", "actions"), use = el("button", "Use these assumptions", "go");
   row.append(use, button("Back", () => go(state.at - 1), "quiet"));
   form.append(problem, row);
   form.addEventListener("submit", async (event) => {
@@ -247,18 +277,18 @@ function assumptions() {
       go(state.at + 1);
     } catch (error) { problem.replaceChildren(el("p", error.message, "wrong")); use.disabled = false; }
   });
-  return [el("h2", "Choose your numbers"), el("p", "Nobody knows these for certain, so say what you assume. We filled in ours. Change any of them, and everything after this follows your numbers.", "lead"), form];
+  return [el("h2", "State your assumptions"), el("p", "Nobody knows these for certain, so say what you assume. We filled in ours. Change any of them, and every later estimate follows.", "lead"), form];
 }
 
 function solve(taskId) {
   const task = sums.find((t) => t.id === taskId), form = el("form"), row = el("div", "", "row"), input = el("input"), says = el("div"), next = actions(Boolean(state.solved[taskId]));
-  const hints = el("ol", "", "hints"), label = el("label", "Your answer. A rough one is fine: we accept anything within 5%."), check = el("button", "Check", "solid");
+  const hints = el("ol", "", "hints"), label = el("label", "Your estimate. Round as much as you like: only the rough size matters."), check = el("button", "Check", "solid");
   const mine = sums.filter((t) => level !== "beginner" || t.guided);
   input.type = "text"; input.id = "answer"; input.autocomplete = "off"; input.maxLength = 60; label.htmlFor = "answer"; input.placeholder = "Such as 3,500 or 1.8 billion";
   says.id = "feedback"; says.setAttribute("role", "status");
   const finish = (how, meaning) => {
     state.solved[taskId] = how; save(); soFar();
-    says.replaceChildren(el("p", how === "shown" ? `The answer is ${task.answer}.` : `Right: ${task.answer}.`, how === "shown" ? "" : "good"), el("p", task.working), el("p", meaning));
+    says.replaceChildren(el("p", how === "shown" ? `It's about ${task.answer}.` : `Right, it's about ${task.answer}.`, how === "shown" ? "" : "good"), el("p", task.working), el("p", meaning));
     next.querySelector("#next").disabled = false; help.hidden = true;
   };
   const drawHints = () => {
@@ -284,21 +314,21 @@ function solve(taskId) {
     check.disabled = false;
   });
   if (state.solved[taskId]) finish(state.solved[taskId], task.meaning);
-  return [el("p", `Number ${mine.indexOf(task) + 1} of ${mine.length}`, "count"), el("h2", task.ask), form, hints, says, next];
+  return [el("p", `Estimate ${mine.indexOf(task) + 1} of ${mine.length}`, "count"), el("h2", task.ask), form, hints, says, next];
 }
 
 function results() {
   const list = el("dl", "", "results"), rest = sums.filter((t) => !state.solved[t.id]);
   for (const t of sums) list.append(el("dt", t.name + (rest.includes(t) ? " (we worked this one out for you)" : "")), el("dd", t.answer, "big"), el("dd", t.meaning));
-  return [el("h2", "What your numbers tell you"), el("p", "A number is only useful if it decides something. The limits are for teaching. A real team would measure its own.", "lead"), list, actions()];
+  return [el("h2", "What your estimates decide"), el("p", "An estimate is only useful if it drives a decision. The capacity limits are for teaching. A real team would load-test its own.", "lead"), list, actions()];
 }
 
 function done() {
   const link = el("a", "Try the whole design in Interview mode", "go"), row = el("div", "", "actions"), alone = Object.values(state.solved).filter((how) => how === "alone").length;
   link.href = `/interview?problem=${encodeURIComponent(id)}`;
   row.append(link, button("Back", () => go(state.at - 1), "quiet"));
-  return [el("h2", run ? "You finished all ten steps" : design ? "You have a working design" : "You know what to build"), el("p", design ? "You went from a one-line problem to a design that handles your traffic, and keeps working when a server dies." : "You decided what it must do, how well it must work, and how much it must handle. That is what every later choice depends on.", "lead"),
-    el("p", `You worked out ${alone} of ${Object.keys(state.solved).length} numbers without a hint.`, "why"),
+  return [el("h2", run ? "You finished all ten steps" : design ? "You have a working design" : "You have clear requirements"), el("p", design ? "You went from a one-line problem to a complete design, and saw what changes when traffic grows or a server fails." : "You defined the functional and non-functional requirements, and estimated the scale. Every later decision depends on them.", "lead"),
+    el("p", `You worked out ${alone} of ${Object.keys(state.solved).length} estimates without a hint.`, "why"),
     el("p", run ? "Next, try Interview mode. You describe a design in your own words, and it gets attacked. It uses our numbers instead of yours." : `The next steps, from ${design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
     ...(run ? [button("See the complete diagram", () => showDiagram(run.diagram, "Your complete design", level), "solid")] : []),
     button("Start this problem again", () => { state = fresh(); refresh().then(() => go(0)); }, "quiet")];
@@ -378,13 +408,16 @@ function restore() {
 const load = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
 (async () => {
   let template, status;
-  [lesson, template, status] = await Promise.all([load(`/api/practice/${encodeURIComponent(id)}`), load("/api/template"), load("/api/status")]);
+  [lesson, template, status, glossary] = await Promise.all([load(`/api/practice/${encodeURIComponent(id)}`), load("/api/template"), load("/api/status"), load("/api/glossary")]);
   sections = template.flatMap((s) => s.sections.map((x) => x.name));
   online = status.mode === "sarvam";
   try { level = JSON.parse(localStorage.getItem("path"))?.level; } catch { /* use the default */ }
   if (level !== "experienced") level = "beginner";
   restore();
   state.level = level;
+  // Feedback can bring in new terms after the screen is drawn.
+  const watch = new MutationObserver(() => { watch.disconnect(); if (screens.length) terms(); watch.observe($("ask"), { childList: true, subtree: true }); });
+  watch.observe($("ask"), { childList: true, subtree: true });
   $("interview").href = `/interview?problem=${encodeURIComponent(id)}`;
   await refresh().catch(() => { state.inputs = {}; return refresh(); }); // saved numbers may no longer be allowed
   $("title").textContent = `${lesson.title} · ${name(level)}${lesson.approved && (!design || design.approved) && (!run || run.approved) ? "" : " · Preview"}`;

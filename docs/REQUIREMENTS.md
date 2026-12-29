@@ -261,3 +261,52 @@ A test with 3 to 5 people can find confusion. It cannot prove that the app works
 | 4 | Who is the second technical reviewer? | A working backend engineer |
 | 5 | May a non-Sarvam model look for mistakes while preparing content? | Yes, offline only |
 | 6 | Save progress only in the learner's browser at first? | Yes |
+
+## 16. Teaching rules from the owner's review
+
+**Status: from the owner's feedback on Dec 29, 2026. The rules are the owner's. The details marked "proposed" wait for approval.** These apply to every problem. Where they differ from an earlier section, these win.
+
+**1. Every step answers three questions first**
+
+| Question | What the screen says |
+|---|---|
+| Where are we? | The stage, the step, and which earlier decision it uses |
+| Why is it needed? | What it decides, and what goes wrong without it |
+| How do we do it? | A short method that works on any problem |
+
+**2. Use interview language**
+- The reader is an engineer. Use the standard term: throughput, QPS, p99 latency, replica, failover, idempotency.
+- Keep the sentences around the terms short and clear. Clear English is good. Replacing a term with an everyday phrase is not.
+- Beginners see a short definition the first time a term appears. Experienced learners can open one if they want it.
+- Use one name for one thing, everywhere.
+- Main decisions include "Say it in the interview": the decision, the reason and the trade-off.
+
+**3. Put the maths in one place**
+- One estimation sheet for each problem: a few inputs, then QPS and storage together. No separate screens for per day, per second and per year.
+- Our code does the arithmetic. The learner chooses the inputs and says what the result means.
+- Round the numbers. Each result names the decision it drives. Leave out an estimate that changes nothing.
+- The full working is one click away, so every number can still be checked. Per-day and per-year totals appear only there.
+- Every result shows the decision it drives, such as peak read QPS → app servers and cache, or total storage → sharding.
+- Ask "What does this number tell you?", not "What is this times that?"
+- Each problem names the one or two figures that matter most, and says which common estimates it can skip and why.
+
+**4. Teach how things are linked, not exact numbers**
+- The numbers are guesses, so they only need to be in the right range. Never fail or block a learner over a small difference.
+- Say what happens and why: which component is the bottleneck, what fails, and what each fix costs.
+- Show what changes what. More reads affect the app servers and database. More data affects only storage. A higher availability target needs redundancy, not capacity.
+- Don't show precision we don't have, such as "99.989%".
+
+**5. Keep people going (proposed)**
+- The learner's diagram is visible from the start and grows with each decision.
+- Something can be broken and fixed early, not only near the end.
+- No screen that only repeats. No long reading without a decision to make.
+- No streaks, points or leaderboards for now.
+
+**6. Check it every time**
+- The `problem-reviewer` agent (`.claude/agents/problem-reviewer.md`) reviews every new or changed problem against these rules before the owner sees it.
+- Past mistakes are kept in [FEEDBACK.md](FEEDBACK.md) as rules for every problem. The agent reads it before each review, and new feedback is added to it.
+- Code checks what it can first, such as sums, missing parts and banned phrases. The agent handles what needs judgement.
+- It runs three separate jobs, each starting fresh: correct, language and flow. A fourth run tries to disprove what they found.
+- It can answer "not sure", which goes to the owner. It cannot approve, and it does not write the fixes.
+- Before we rely on it, test it on a copy with planted mistakes and some correct text that looks suspicious. Record what it missed and its false alarms. Test again after changing its instructions or model.
+- It does not replace testing with real learners, or a review by a working backend engineer.

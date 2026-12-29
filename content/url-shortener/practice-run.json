@@ -4,100 +4,143 @@
     {
       "id": "main_dies",
       "section": "Failures and growth",
-      "ask": "Your main database copy dies at the busiest time. What do users see?",
+      "ask": "The primary database fails at peak. What do users see?",
       "fact": true,
       "experienced": false,
       "only_if": null,
       "options": [
         {
-          "text": "Nothing, because the standby is already answering",
+          "text": "Nothing, because the standby already serves reads",
           "keep": null,
-          "effect": "In our design a standby only waits. It answers nobody until it takes over.",
+          "effect": "In our design the standby serves no traffic until failover.",
           "fit": "poor",
-          "instead": [],
+          "instead": [
+            {
+              "amount": "no_standby",
+              "effect": "Your design has no standby, so nothing can take over.",
+              "fit": null
+            },
+            {
+              "amount": "reads_replica",
+              "effect": "Your replicas can still serve some reads, but creates fail until failover finishes.",
+              "fit": null
+            }
+          ],
           "also": []
         },
         {
-          "text": "Links fail for a minute or two",
+          "text": "Requests fail for a minute or two",
           "keep": null,
-          "effect": "Creating and opening fail until the standby takes over. One cloud provider says this usually takes 1 to 2 minutes. Your target allows about {down} minutes a month.",
+          "effect": "Creates fail, and so do reads that need the primary, until failover to the standby finishes. Amazon RDS says this typically takes 1 to 2 minutes. Your target allows about {down} minutes of downtime a month.",
           "fit": "ours",
-          "instead": [],
+          "instead": [
+            {
+              "amount": "no_standby",
+              "effect": "Your design has no standby to fail over to. Requests that need this server fail until you restore a backup, which takes about {restore_hours} hours by our estimate.",
+              "fit": "poor"
+            }
+          ],
           "also": [
             {
               "amount": "cache_used",
-              "say": "Your cache can still open many popular links."
+              "say": "Your cache can still answer many popular URLs."
             },
             {
               "amount": "shards - 1",
-              "say": "Only the links on that shard are affected."
+              "say": "Only the URLs on that shard are affected."
             },
             {
-              "amount": "1 - good_saved",
-              "say": "You chose not to wait for the standby, so the newest links may be lost."
+              "amount": "standby * (1 - good_saved)",
+              "say": "You confirm a create before the standby has it, so the newest URLs may be lost."
+            },
+            {
+              "amount": "reads_replica",
+              "say": "You chose to read from replicas, so some redirects may still work."
             }
           ]
         },
         {
-          "text": "Every link is lost",
+          "text": "Every URL saved since the last backup is lost",
           "keep": null,
-          "effect": "The standby has the links too, so they come back when it takes over.",
+          "effect": "The standby has a copy of the data, so redirects work again after failover.",
           "fit": "poor",
-          "instead": [],
-          "also": []
+          "instead": [
+            {
+              "amount": "no_standby",
+              "effect": "Your design has no standby. You restore the last backup, and the URLs saved after it are lost. Add a standby to avoid this.",
+              "fit": "ours"
+            }
+          ],
+          "also": [
+            {
+              "amount": "no_standby * (shards - 1)",
+              "say": "Only the URLs on that shard are affected."
+            }
+          ]
         }
       ]
     },
     {
       "id": "standby_dies",
       "section": "Failures and growth",
-      "ask": "Only a standby dies. What stops working?",
+      "ask": "Only a standby fails. What stops working?",
       "fact": true,
       "experienced": true,
-      "only_if": null,
+      "only_if": "standby",
       "options": [
         {
-          "text": "Opening links",
+          "text": "Redirects",
           "keep": null,
-          "effect": "Opens are answered by the main copy, which is still there.",
+          "effect": "The primary serves all reads, and it is still running.",
           "fit": "poor",
-          "instead": [],
-          "also": []
-        },
-        {
-          "text": "Creating links",
-          "keep": null,
-          "effect": "You promised to save every link in two places, and now there is only one. Replace the standby quickly, or keep two.",
-          "fit": "ours",
           "instead": [
             {
-              "amount": "more_standbys",
-              "fit": "poor",
-              "effect": "You have another standby, so each link can still be saved in two places."
-            },
-            {
-              "amount": "1 - good_saved",
-              "fit": "poor",
-              "effect": "You chose not to wait for the standby, so creating carries on."
+              "amount": "reads_replica",
+              "effect": "Reads can go to the primary, which is still running.",
+              "fit": null
             }
           ],
           "also": []
         },
         {
+          "text": "Creating URLs",
+          "keep": null,
+          "effect": "With synchronous replication, a write needs both servers, and now there is only one. Replace the standby quickly, or run two.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "more_standbys",
+              "fit": "poor",
+              "effect": "You have another standby, so each write can still be replicated."
+            },
+            {
+              "amount": "1 - good_saved",
+              "fit": "poor",
+              "effect": "You confirm a create without waiting for the standby, so creates carry on."
+            }
+          ],
+          "also": [
+            {
+              "amount": "kept_2 * good_saved * (1 - more_standbys)",
+              "say": "Disabling a URL is a write, so it has to wait too."
+            }
+          ]
+        },
+        {
           "text": "Nothing",
           "keep": null,
-          "effect": "You promised to save every link in two places, so creating must wait.",
+          "effect": "With synchronous replication, a write needs both servers, so creates must wait.",
           "fit": "poor",
           "instead": [
             {
               "amount": "more_standbys",
               "fit": "ours",
-              "effect": "You have another standby, so links can still be opened, and saved in two places."
+              "effect": "You have another standby, so redirects keep working and each write is still replicated."
             },
             {
               "amount": "1 - good_saved",
               "fit": "ours",
-              "effect": "You chose not to wait for the standby, so creating carries on. But new links are now in only one place, and could be lost."
+              "effect": "You confirm a create without waiting for the standby, so creates carry on. But new URLs are now on only one server, and could be lost."
             }
           ],
           "also": []
@@ -107,31 +150,31 @@
     {
       "id": "mistake",
       "section": "Failures and growth",
-      "ask": "Someone deletes many links by mistake. What brings them back?",
+      "ask": "An engineer deletes many URLs by mistake. How do you recover them?",
       "fact": true,
       "experienced": false,
       "only_if": null,
       "options": [
         {
-          "text": "The standby",
+          "text": "Fail over to the standby",
           "keep": null,
-          "effect": "The standby copies the mistake too, almost at once.",
+          "effect": "Replication copies the delete too, almost at once.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
-          "text": "A backup",
+          "text": "Restore from a backup",
           "keep": null,
-          "effect": "A backup is an older version, from before the mistake. Links made since then need the database's change log too.",
+          "effect": "Restore a backup from before the mistake to a separate server, and replay the change log up to just before the delete. This is called point-in-time recovery. Then copy the deleted URLs back.",
           "fit": "ours",
           "instead": [],
           "also": []
         },
         {
-          "text": "People can make them again",
+          "text": "Ask users to create them again",
           "keep": null,
-          "effect": "The old short links are already printed and shared. A new one would have a different code.",
+          "effect": "The old short URLs are already printed and shared. New ones would have different codes.",
           "fit": "poor",
           "instead": [],
           "also": []
@@ -141,7 +184,7 @@
     {
       "id": "hot_link",
       "section": "Failures and growth",
-      "ask": "One link gets so popular that it alone is too much for a database. What helps?",
+      "ask": "One URL goes viral, and its traffic alone overloads a database. What helps?",
       "fact": true,
       "experienced": true,
       "only_if": null,
@@ -149,7 +192,7 @@
         {
           "text": "More shards",
           "keep": null,
-          "effect": "One link lives on one shard, so the others can't help.",
+          "effect": "This is a hot key. One URL lives on one shard, so the others can't help.",
           "fit": "poor",
           "instead": [],
           "also": []
@@ -157,21 +200,27 @@
         {
           "text": "More standbys",
           "keep": null,
-          "effect": "In our design a standby answers no opens. It only waits.",
+          "effect": "In our design a standby serves no reads. It only waits for failover.",
           "fit": "poor",
-          "instead": [],
+          "instead": [
+            {
+              "amount": "reads_replica",
+              "effect": "More replicas could share the reads, but each one is a full copy of the database. A local cache handles one hot key with no new servers.",
+              "fit": null
+            }
+          ],
           "also": []
         },
         {
-          "text": "Each app server remembers it for a few seconds",
+          "text": "A short-lived cache in each app server",
           "keep": null,
-          "effect": "Most opens then never reach the database.",
+          "effect": "Keep the hot key in local memory with a TTL of a few seconds. Most requests for it then never reach the database.",
           "fit": "ours",
           "instead": [],
           "also": [
             {
               "amount": "kept_2",
-              "say": "The cost: a link you turn off may keep working for those few seconds."
+              "say": "The trade-off: a URL you disable may keep working until the TTL expires."
             }
           ]
         }
@@ -180,53 +229,53 @@
     {
       "id": "growth_fix",
       "section": "Failures and growth",
-      "ask": "Opens grow until your database can't keep up. What do you add first?",
+      "ask": "Read traffic grows until your database is the bottleneck. What do you add first?",
       "fact": false,
       "experienced": false,
       "only_if": null,
       "options": [
         {
           "text": "More app servers",
-          "keep": "When opens grow: add app servers",
-          "effect": "They would only send the database more work.",
+          "keep": "When reads grow: add app servers",
+          "effect": "App servers aren't the bottleneck. More of them only send the database more work.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
           "text": "A cache",
-          "keep": "When opens grow: add a cache",
-          "effect": "Most of the work is opening links, and a cache can answer most opens. It is far less work than splitting the data.",
+          "keep": "When reads grow: add a cache",
+          "effect": "The system is read-heavy, and a cache can answer most reads. It is far less work than sharding.",
           "fit": "ours",
           "instead": [
             {
               "amount": "1 - reads_most",
               "fit": "fine",
-              "effect": "With your numbers, creating is a big part of the work, and a cache doesn't help with that."
+              "effect": "With your numbers, writes are a big share of the load, and a cache doesn't reduce writes."
             },
             {
               "amount": "cache_used",
               "fit": "possible",
-              "effect": "You already have one, and it already helps as much as we assume it can."
+              "effect": "You already have one, and it already has the hit rate we assume."
             }
           ],
           "also": []
         },
         {
           "text": "Shards",
-          "keep": "When opens grow: split into shards",
-          "effect": "It works, but moving links between servers is a lot of work. Try a cache first.",
+          "keep": "When reads grow: add shards",
+          "effect": "It works, but moving data between servers is a lot of work. Try a cache first.",
           "fit": "fine",
           "instead": [
             {
               "amount": "1 - reads_most",
               "fit": "ours",
-              "effect": "With your numbers, creating is a big part of the work, and shards share out both creating and opening."
+              "effect": "With your numbers, writes are a big share of the load, and sharding splits both reads and writes."
             },
             {
               "amount": "cache_used",
               "fit": "ours",
-              "effect": "You already have a cache, so the next step is to share the work between more databases."
+              "effect": "You already have a cache, so the next step is to split the load across more databases."
             }
           ],
           "also": []
@@ -236,33 +285,39 @@
     {
       "id": "release",
       "section": "Running it",
-      "ask": "How do you put a new version on your app servers?",
+      "ask": "How do you deploy a new version to your app servers?",
       "fact": false,
       "experienced": false,
       "only_if": null,
       "options": [
         {
-          "text": "All at once",
-          "keep": "Release: all at once",
+          "text": "All servers at once",
+          "keep": "Deploy: all at once",
           "effect": "If the new version is broken, everything breaks together.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
-          "text": "Stop everything for an hour at night",
-          "keep": "Release: stop at night",
-          "effect": "Links are opened at night too. Your target allows only about {down} minutes a month.",
+          "text": "In a one-hour maintenance window at night",
+          "keep": "Deploy: maintenance window",
+          "effect": "People open short URLs at night too. Your target allows only about {down} minutes of downtime a month.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
-          "text": "A few at a time",
-          "keep": "Release: a few servers at a time",
-          "effect": "The others keep answering. Never take out more than your spares: you have {app_spares}. If errors rise, go back to the old version.",
+          "text": "In a rolling deployment",
+          "keep": "Deploy: rolling",
+          "effect": "Update a few servers at a time, while the others keep serving. You have {app_spares} spare, so never take out more than that at once. If the error rate rises, roll back.",
           "fit": "ours",
-          "instead": [],
+          "instead": [
+            {
+              "amount": "1 - app_spares",
+              "effect": "Update one server at a time. You have no spare app server, so add one first, or deploy when traffic is low. If the error rate rises, roll back.",
+              "fit": null
+            }
+          ],
           "also": []
         }
       ]
@@ -270,31 +325,31 @@
     {
       "id": "wake",
       "section": "Running it",
-      "ask": "What should wake someone at night?",
+      "ask": "Which alert should page an engineer at night?",
       "fact": false,
       "experienced": false,
       "only_if": null,
       "options": [
         {
-          "text": "One app server died, but the others are coping",
-          "keep": "Wake someone: any server dies",
-          "effect": "Users notice nothing, so it can wait until morning. Alarms that can wait teach people to ignore alarms.",
-          "fit": "fine",
+          "text": "One app server is down, but the others have enough capacity",
+          "keep": "Page on: one app server down",
+          "effect": "Users notice nothing, so a ticket for the morning is usually enough. Paging can make sense when no spare is left, but alerts that can wait teach people to ignore alerts.",
+          "fit": "possible",
           "instead": [],
           "also": []
         },
         {
-          "text": "Too many opens are failing",
-          "keep": "Wake someone: opens are failing",
-          "effect": "People are being hurt right now. Your target allows about 1 failure in {one_in} opens.",
+          "text": "The redirect error rate is too high",
+          "keep": "Page on: redirect error rate",
+          "effect": "Users are affected right now. Your target allows about 1 failure in {one_in} redirects.",
           "fit": "ours",
           "instead": [],
           "also": []
         },
         {
-          "text": "The disk is half full",
-          "keep": "Wake someone: half-full disk",
-          "effect": "That takes a long time to become a problem. Plan for it during the day.",
+          "text": "The database disk is half full",
+          "keep": "Page on: half-full disk",
+          "effect": "That takes a long time to become a problem. Plan more capacity during the day.",
           "fit": "poor",
           "instead": [],
           "also": []
@@ -304,23 +359,23 @@
     {
       "id": "backup",
       "section": "Running it",
-      "ask": "When do you know that a backup works?",
+      "ask": "When can you trust a backup?",
       "fact": false,
       "experienced": true,
       "only_if": null,
       "options": [
         {
-          "text": "When it finishes without an error",
-          "keep": "Backups: trust them when they finish",
-          "effect": "It may still be missing something, or nobody may know how to use it.",
+          "text": "When the backup job succeeds",
+          "keep": "Backups: trust the job status",
+          "effect": "It may still be missing data, or nobody may know how to restore it.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
-          "text": "After you have restored one",
-          "keep": "Backups: practise restoring",
-          "effect": "Practise it, and time it. By our guess, restoring yours takes about {restore_hours} hours.",
+          "text": "After a successful restore test",
+          "keep": "Backups: test restores",
+          "effect": "Practise restoring, and time it. By our estimate, restoring yours takes about {restore_hours} hours. Check that this meets your RTO.",
           "fit": "ours",
           "instead": [],
           "also": []
@@ -328,8 +383,42 @@
         {
           "text": "When it is as big as the last one",
           "keep": "Backups: compare sizes",
-          "effect": "The size doesn't show that the links inside can be read.",
+          "effect": "The size doesn't show that the data inside can be read.",
           "fit": "poor",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "cost",
+      "section": "Running it",
+      "ask": "You must cut the running cost. What do you do first?",
+      "fact": false,
+      "experienced": true,
+      "only_if": null,
+      "options": [
+        {
+          "text": "Remove the standby and spare servers",
+          "keep": "Cost: remove redundancy",
+          "effect": "That also removes your availability target. The next failure becomes an outage.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Migrate to a cheaper database",
+          "keep": "Cost: migrate the database",
+          "effect": "It may pay off later, but a migration takes engineering time and adds risk. Measure first.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Right-size servers from their peak utilisation",
+          "keep": "Cost: right-size servers",
+          "effect": "You run {servers} servers. Keep the redundancy, and shrink what stays idle even at peak. The databases are likely to cost the most, because they need the most disk and memory. Check real prices with a provider.",
+          "fit": "ours",
           "instead": [],
           "also": []
         }
@@ -338,7 +427,7 @@
     {
       "id": "harmful",
       "section": "Security and constraints",
-      "ask": "Someone hides a harmful page behind one of your links. What do you do?",
+      "ask": "Someone hides a harmful page behind a short URL. What do you do?",
       "fact": false,
       "experienced": false,
       "only_if": null,
@@ -346,29 +435,29 @@
         {
           "text": "Nothing, because it isn't our page",
           "keep": "Harmful pages: do nothing",
-          "effect": "People trusted your link. They get hurt, and other services may start blocking all your links.",
+          "effect": "Users trusted your domain. They get hurt, and other services may start blocking all your URLs.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
-          "text": "Check each address once, when the link is made",
-          "keep": "Harmful pages: check once",
-          "effect": "A good start, but a page can turn bad later.",
+          "text": "Scan each long URL once, on create",
+          "keep": "Harmful pages: scan once",
+          "effect": "A good start, but a page can turn harmful later.",
           "fit": "possible",
           "instead": [],
           "also": []
         },
         {
-          "text": "Check now and again later, and let people report links",
-          "keep": "Harmful pages: check again, and take reports",
-          "effect": "Pages change, and checks miss some, so you need both. Then turn harmful links off.",
+          "text": "Scan on create and again later, and accept abuse reports",
+          "keep": "Harmful pages: scan again, and accept reports",
+          "effect": "Pages change, and scans miss some, so you need both. Then disable the harmful URLs.",
           "fit": "ours",
           "instead": [],
           "also": [
             {
               "amount": "1 - kept_2",
-              "say": "You left out turning links off in step 1. This is why we include it."
+              "say": "You left out disabling URLs in step 1. This is why we include it."
             }
           ]
         }
@@ -377,31 +466,31 @@
     {
       "id": "too_fast",
       "section": "Security and constraints",
-      "ask": "One person makes thousands of links a minute. What do you do?",
+      "ask": "One client creates thousands of URLs a minute. What do you do?",
       "fact": false,
       "experienced": true,
       "only_if": null,
       "options": [
         {
-          "text": "Limit how many each person can make",
-          "keep": "Too many links: limit each person",
-          "effect": "Answer 429, which means too many. Be careful with network addresses, because many real people can share one.",
+          "text": "Add rate limiting",
+          "keep": "Abuse: rate limiting",
+          "effect": "Return 429 Too Many Requests. Be careful when you limit by IP address, because many real users can share one.",
           "fit": "ours",
           "instead": [],
           "also": []
         },
         {
           "text": "Add more servers",
-          "keep": "Too many links: add servers",
+          "keep": "Abuse: add servers",
           "effect": "You would pay to help someone misuse your service.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
-          "text": "Block their network address for good",
-          "keep": "Too many links: block the address",
-          "effect": "It stops them for now, but many real people can share one address, and they can move to another.",
+          "text": "Block their IP address permanently",
+          "keep": "Abuse: block the IP address",
+          "effect": "It stops them for now, but many real users can share one IP address, and an attacker can move to another.",
           "fit": "possible",
           "instead": [],
           "also": []
@@ -411,31 +500,31 @@
     {
       "id": "who_off",
       "section": "Security and constraints",
-      "ask": "How do you stop strangers from turning links off?",
+      "ask": "How do you stop strangers from disabling URLs?",
       "fact": false,
       "experienced": true,
       "only_if": "kept_2",
       "options": [
         {
-          "text": "Hide the button from them",
-          "keep": "Turning off: hide the button",
-          "effect": "Anyone can still send the request without the button.",
+          "text": "Hide the button in the UI",
+          "keep": "Disable: hide the button",
+          "effect": "Anyone can still call the endpoint directly.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
-          "text": "Check who is asking, on every call",
-          "keep": "Turning off: check every call",
-          "effect": "Check it on the server each time, and record who did what.",
+          "text": "Authenticate and authorize every request",
+          "keep": "Disable: check every request",
+          "effect": "Check the caller's identity and permission on the server each time, and keep an audit log.",
           "fit": "ours",
           "instead": [],
           "also": []
         },
         {
-          "text": "Keep the address of the call secret",
-          "keep": "Turning off: secret address",
-          "effect": "Secrets like this leak. It is not a lock.",
+          "text": "Keep the endpoint's URL secret",
+          "keep": "Disable: secret endpoint",
+          "effect": "A secret URL leaks sooner or later. It is not access control.",
           "fit": "poor",
           "instead": [],
           "also": []
@@ -445,23 +534,23 @@
     {
       "id": "guess",
       "section": "Security and constraints",
-      "ask": "Someone tries random codes to find private pages. What do you do?",
+      "ask": "An attacker tries random codes to find private pages. This is called enumeration. How do you respond?",
       "fact": false,
       "experienced": true,
       "only_if": null,
       "options": [
         {
-          "text": "Make the codes longer",
+          "text": "Use longer codes",
           "keep": "Guessing: longer codes",
-          "effect": "It makes lucky guesses rarer, but a link can still be passed on or found another way.",
+          "effect": "Lucky guesses get rarer, but a URL can still be shared or leaked.",
           "fit": "fine",
           "instead": [],
           "also": []
         },
         {
-          "text": "Slow them down, and tell people a short link isn't private",
-          "keep": "Guessing: slow down, and warn people",
-          "effect": "Someone who hits many missing links is probably guessing. In one study, 42% of random 6-symbol bit.ly codes led to a real address.",
+          "text": "Rate-limit lookups, and tell users that short URLs aren't private",
+          "keep": "Guessing: rate-limit, and warn users",
+          "effect": "A client with many 404s is probably guessing. In a study published in 2016, 42% of random 6-character bit.ly codes led to a real URL.",
           "fit": "ours",
           "instead": [],
           "also": []
@@ -469,7 +558,7 @@
         {
           "text": "Nothing, because codes are random",
           "keep": "Guessing: do nothing",
-          "effect": "Random codes stop people working out the next one. They don't stop someone trying millions.",
+          "effect": "Random codes stop people predicting the next one. They don't stop someone trying millions.",
           "fit": "poor",
           "instead": [],
           "also": []
@@ -479,43 +568,43 @@
     {
       "id": "region",
       "section": "Security and constraints",
-      "ask": "The whole region your servers are in goes down. What is your plan?",
+      "ask": "The whole region goes down. What is your plan?",
       "fact": false,
       "experienced": true,
       "only_if": null,
       "options": [
         {
-          "text": "The standby takes over",
-          "keep": "Region fails: rely on the standby",
-          "effect": "Not if it is in the same region, as ours is. It goes down too.",
+          "text": "Fail over to the standby",
+          "keep": "Region failure: rely on the standby",
+          "effect": "Not if the standby is in the same region, as ours is. It goes down too.",
           "fit": "poor",
           "instead": [],
           "also": []
         },
         {
-          "text": "Accept it, and say so",
-          "keep": "Region fails: accept it",
-          "effect": "Links stop opening until it is back. With this target and a small team, we accept that.",
+          "text": "Accept the risk, and say so",
+          "keep": "Region failure: accept the risk",
+          "effect": "Redirects stop until the region is back. With this target, one region and a small team, we accept that.",
           "fit": "ours",
           "instead": [
             {
               "amount": "strict",
               "fit": "possible",
-              "effect": "It is simpler, but your target allows only about {down} minutes a month. One region failure could use far more."
+              "effect": "It is simpler, but your target allows only about {down} minutes of downtime a month. One region failure could use far more."
             }
           ],
           "also": []
         },
         {
           "text": "Run in a second region too",
-          "keep": "Region fails: use a second region",
-          "effect": "It protects you, but it is much more to run. We left it out for a small team.",
+          "keep": "Region failure: go multi-region",
+          "effect": "It protects you, but it is much more to operate. We left it out for a small team.",
           "fit": "fine",
           "instead": [
             {
               "amount": "strict",
               "fit": "ours",
-              "effect": "Your target allows only about {down} minutes a month, so one region is a real risk. It is much more to run, so check that you truly need that target."
+              "effect": "Your target allows only about {down} minutes of downtime a month, so a single region is a real risk. Multi-region is much more to operate, so check that you truly need that target."
             }
           ],
           "also": []
@@ -525,61 +614,61 @@
   ],
   "watch": [
     {
-      "text": "How long opens take",
+      "text": "p95 redirect latency",
       "kind": "core",
-      "note": "Look at the slowest 5 of every 100, not the average. Act when they pass 50 ms."
+      "note": "Watch p95, not the average. Act when it passes your target."
     },
     {
-      "text": "How many opens and creates arrive",
+      "text": "Read and write QPS",
       "kind": "core",
-      "note": "Act before you {full}. That is where your first part runs out."
+      "note": "Act before you {full}. That is where your bottleneck is."
     },
     {
-      "text": "How many opens fail because of us",
+      "text": "Redirect error rate",
       "kind": "core",
-      "note": "Your target allows 1 in {one_in}. A code that doesn't exist is not our failure."
+      "note": "Your target allows 1 failure in {one_in}. A 404 for an unknown code is not our error."
     },
     {
-      "text": "How busy and how full the database is",
+      "text": "Database utilisation: CPU and disk",
       "kind": "core",
-      "note": "Act at about 80%, because a fix takes time. The 80% is our choice."
+      "note": "Act at about 80%, because adding capacity takes time. The 80% is our choice."
     },
     {
-      "text": "Whether every spare is healthy",
+      "text": "Health of every spare server and standby",
       "kind": "core",
-      "note": "Nobody notices when a spare dies. The next failure is the one that hurts."
+      "note": "Users don't notice when a spare fails. The next failure is the one that hurts."
     },
     {
-      "text": "The average speed over a month",
+      "text": "Average latency over a month",
       "kind": "poor",
-      "note": "An average over a month hides a bad hour."
+      "note": "A monthly average hides a bad hour."
     },
     {
-      "text": "Who opened which link",
+      "text": "Which user opened which URL",
       "kind": "poor",
-      "note": "It doesn't show whether the system works, and it is private."
+      "note": "It doesn't show whether the system works, and it is private data."
     }
   ],
   "protect": [
     {
-      "text": "HTTPS everywhere, with disks and backups encrypted",
+      "text": "TLS in transit, and encryption for disks and backups",
       "kind": "core",
-      "note": "It stops others from reading or changing links on the way. Someone must look after the keys."
+      "note": "It stops others from reading or changing data. Someone must manage the certificates and keys."
     },
     {
-      "text": "Only http and https addresses, and none that lead back to us",
+      "text": "Allow only http and https URLs, and none that point back to us",
       "kind": "core",
-      "note": "Other kinds of address can be dangerous, and a link to ourselves could go round in a loop."
+      "note": "Other URL schemes can be dangerous, and a URL that points to our own domain can cause a redirect loop."
     },
     {
-      "text": "Delete network addresses soon",
+      "text": "Delete stored IP addresses after a short time",
       "kind": "core",
-      "note": "A network address can point to a person. The cost: less detail when you look into misuse."
+      "note": "An IP address can identify a person. The trade-off is less detail when you investigate abuse."
     },
     {
-      "text": "Tell people their short links are secret",
+      "text": "Tell users their short URLs are secret",
       "kind": "poor",
-      "note": "They aren't. Anyone who has the link can open it."
+      "note": "They aren't. Anyone who has the URL can open it."
     }
   ],
   "writes": [
@@ -596,12 +685,12 @@
     {
       "id": "sum_up",
       "section": "Security and constraints",
-      "ask": "Sum up your design, as if to an interviewer.",
+      "ask": "Summarise your design, as if to an interviewer.",
       "good_answer": [
-        "I said what I chose, and which need decided it",
-        "I said what it gives up",
-        "I named its weakest part, with a number",
-        "I said what I would change first as it grows"
+        "I said what I chose, and which requirement decided it",
+        "I said what the trade-offs are",
+        "I named the bottleneck, with a number",
+        "I said what I would change first as traffic grows"
       ]
     }
   ]

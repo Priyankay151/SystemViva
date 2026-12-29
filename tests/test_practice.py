@@ -42,12 +42,12 @@ def test_the_review_page_is_up_to_date(built):
 
 def test_numbers_follow_the_learners_assumptions(built):
     ours = {t["id"]: t for t in tasks(built, {})}
-    assert ours["opens_busy"]["answer"] == "3,472 a second" and "one is enough" in ours["opens_busy"]["meaning"]
+    assert ours["opens_busy"]["answer"] == "3,472 QPS" and "one is enough" in ours["opens_busy"]["meaning"]
     theirs = {t["id"]: t for t in tasks(built, {"links_per_day": 100_000_000})}
-    assert theirs["opens_busy"]["answer"] == "347,222 a second" and "can't do this alone" in theirs["opens_busy"]["meaning"]
-    assert "called a shard" in theirs["storage_gb"]["meaning"] and "too short" in theirs["links_total"]["meaning"]
+    assert theirs["opens_busy"]["answer"] == "347,222 QPS" and "can't handle this alone" in theirs["opens_busy"]["meaning"]
+    assert "must be sharded" in theirs["storage_gb"]["meaning"] and "too short" in theirs["links_total"]["meaning"]
     assert "100 million" in theirs["creates_average"]["hints"][1]
-    assert "creating is a big part" in {t["id"]: t for t in tasks(built, {"opens_per_link": 1})}["opens_average"]["meaning"]
+    assert "Writes are a big share" in {t["id"]: t for t in tasks(built, {"opens_per_link": 1})}["opens_average"]["meaning"]
 
 
 def test_our_own_numbers_never_contradict_the_pack(built):
@@ -59,8 +59,8 @@ def test_our_own_numbers_never_contradict_the_pack(built):
 
 
 @pytest.mark.parametrize("answer, right, says", [
-    ("3472", True, "one is enough"), ("3.5k", True, ""), ("3,472 a second", True, ""), ("1000000*100/86400*3", True, ""),
-    ("1157", False, "That's the average"), ("35", False, "That's creates"), ("34,722", False, "10 times too big"),
+    ("3472", True, "one is enough"), ("3.5k", True, ""), ("3000", True, ""), ("4000", True, ""), ("3,472 a second", True, ""), ("1000000*100/86400*3", True, ""),
+    ("1157", False, "That's the average"), ("35", False, "That's the peak write QPS"), ("34,722", False, "10 times too big"),
     ("347", False, "10 times too small"), ("900", False, "too low"), ("9000", False, "too high")])
 def test_answers_get_useful_feedback(built, answer, right, says):
     found = check(built, {}, "opens_busy", answer)
@@ -90,7 +90,7 @@ def test_anything_else_is_refused_politely(built, text):
 def test_bad_requests_are_refused(preview):
     def post(path, **body):
         return client.post(f"{URL}/{path}", json=body)
-    assert post("numbers", assumptions={"links_per_day": 5}).json()["detail"] == "New links a day: choose between 1,000 and 1 billion."
+    assert post("numbers", assumptions={"links_per_day": 5}).json()["detail"] == "New URLs per day: choose between 1,000 and 1 billion."
     assert post("numbers", assumptions={"limit_database": 5}).status_code == 422
     assert post("check", assumptions={}, task="nothing", answer="5").status_code == 422
     assert post("check", assumptions={}, task="opens_busy", answer="9" * 61).status_code == 422

@@ -8,138 +8,138 @@
     "a few very popular links"
   ],
   "requirements": {
-    "goal": "Design a service that turns a long web address into a short link, and sends anyone who opens the short link to the long address.",
+    "goal": "Design a service that turns a long URL into a short URL, and redirects anyone who opens the short URL to the original.",
     "actions": [
       {
-        "text": "Create a short link.",
-        "why": "Someone gives a long address and gets a short one back."
+        "text": "Create a short URL.",
+        "why": "A client sends a long URL and gets a short one back."
       },
       {
-        "text": "Open a short link.",
-        "why": "Anyone with the link is sent to the long address."
+        "text": "Redirect a short URL to its long URL.",
+        "why": "Anyone who opens the short URL is redirected."
       },
       {
-        "text": "Turn a link off.",
-        "why": "Links to harmful pages must stop working soon after they are found."
+        "text": "Disable a short URL.",
+        "why": "URLs that lead to harmful pages must stop working soon after they are found."
       }
     ],
     "goals": [
       {
         "kind": "scalability",
-        "target": "Room for {links_total} links after 5 years, with a plan for more.",
-        "why": "Links are never removed, so storage only grows.",
-        "changes": "Whether one database is enough, or we need shards."
+        "target": "Room for {links_total} short URLs after 5 years, with a plan for more.",
+        "why": "URLs never expire, so storage only grows.",
+        "changes": "Whether one database is enough, or we need sharding."
       },
       {
         "kind": "performance",
-        "target": "{opens_busy} opens and {creates_busy} creates a second at the busiest time.",
-        "why": "This is how much work must get done each second.",
+        "target": "{opens_busy} read QPS and {creates_busy} write QPS at peak.",
+        "why": "This is the throughput the system must handle.",
         "changes": "How many app servers and databases we need."
       },
       {
         "kind": "latency",
-        "target": "95 of every 100 opens take less than 50 ms on our side.",
-        "why": "People expect a link to open at once. This is how long one person waits.",
-        "changes": "How few steps an open can take, and whether a cache is needed."
+        "target": "Server-side p95 redirect latency under 50 ms.",
+        "why": "Users wait for the redirect before their page even starts to load.",
+        "changes": "How few steps a redirect can take, and whether a cache is needed."
       },
       {
         "kind": "availability",
-        "target": "Opening works 99.9% of the time. This target is an assumption.",
-        "why": "A failed create can be tried again, but a broken link looks dead.",
-        "changes": "How many spare copies each part needs."
+        "target": "Redirects are available 99.9% of the time. This target is an assumption.",
+        "why": "A failed create can be retried, but a failed redirect looks like a dead link.",
+        "changes": "How much redundancy each component needs."
       },
       {
         "kind": "reliability",
-        "target": "Losing any one server must not stop links from opening for more than a few minutes.",
-        "why": "Servers break. The service should carry on correctly when one does.",
-        "changes": "No part may have only one copy, and a standby must take over by itself."
+        "target": "Losing any one server must not stop redirects for more than a few minutes.",
+        "why": "Servers fail. The service must recover without anyone stepping in.",
+        "changes": "No single point of failure, and automatic failover to a standby."
       },
       {
         "kind": "durability",
-        "target": "A saved link is never lost.",
-        "why": "People print links and send them in emails, so they can't be corrected later.",
-        "changes": "A new link is saved in two places before we say it is ready. Backups cover mistakes."
+        "target": "A saved URL is never lost.",
+        "why": "People print short URLs and send them in emails, so they can't be corrected later.",
+        "changes": "Synchronous replication before we confirm a create. Backups cover mistakes."
       },
       {
         "kind": "consistency",
-        "target": "A new link works at once. A turned-off link stops at the next open. A code never points to someone else's page.",
-        "why": "Going to the wrong page is worse than a broken link, because nobody notices.",
-        "changes": "Which database copy answers opens, and which redirect we use."
+        "target": "A new URL works at once. A disabled URL stops at the next request. A code never points to someone else's page.",
+        "why": "Going to the wrong page is worse than an error, because nobody notices.",
+        "changes": "Which database server answers reads, and which redirect status we use."
       }
     ],
     "out_of_scope": [
       {
-        "text": "Choosing your own short name.",
-        "why": "A good follow-up, because chosen names and generated codes must never clash."
+        "text": "Custom aliases.",
+        "why": "A good follow-up, because custom aliases and generated codes must never collide."
       },
       {
-        "text": "Click counts.",
-        "why": "A good follow-up, because it changes which redirect to use and adds far more data than the links."
+        "text": "Click analytics.",
+        "why": "A good follow-up, because it affects the redirect status and stores far more data than the URLs do."
       },
       {
-        "text": "Editing where a link goes.",
-        "why": "It changes how long anyone may remember the answer."
+        "text": "Editing the destination of a short URL.",
+        "why": "It limits how long a redirect may be cached."
       },
       {
-        "text": "Running in several regions.",
+        "text": "Multi-region deployment.",
         "why": "Nothing in the requirements needs it."
       }
     ],
     "clarify": [
       {
-        "question": "How many links are created and opened each day?",
-        "our_answer": "1 million created, 100 million opened.",
-        "if_different": "At 100 times this size, the links no longer fit comfortably in one database, so they must be split."
+        "question": "What traffic should we expect each day?",
+        "our_answer": "1 million new URLs and 100 million redirects.",
+        "if_different": "At 100 times this size, the data no longer fits on one database server, so it must be sharded."
       },
       {
-        "question": "Can a link be turned off or changed?",
-        "our_answer": "It can be turned off, but not changed.",
-        "if_different": "If links could never change or be turned off, browsers could safely remember them for a long time, and we would handle fewer requests."
+        "question": "Can a short URL be disabled or edited?",
+        "our_answer": "It can be disabled, but not edited.",
+        "if_different": "If URLs could never change or be disabled, browsers could cache redirects for a long time, and our QPS would drop."
       },
       {
-        "question": "Should the same long address always get the same short link?",
-        "our_answer": "No. Each request makes a new link.",
-        "if_different": "We would have to look up links by long address too, and people would share a link that only one of them controls."
+        "question": "Should the same long URL always return the same short URL?",
+        "our_answer": "No. Each request creates a new one.",
+        "if_different": "We would also need an index on the long URL, and people would share a short URL that only one of them controls."
       },
       {
-        "question": "Must links be hard to guess?",
-        "our_answer": "Nobody should be able to work out the next link from the last one. Links are not secret.",
-        "if_different": "Truly private pages need a login where the link leads. A longer code only makes guessing harder."
+        "question": "Must short codes be hard to predict?",
+        "our_answer": "Nobody should be able to work out the next code from the last one. Short URLs are not secret.",
+        "if_different": "Truly private pages need authentication at the destination. A longer code only makes guessing harder."
       },
       {
-        "question": "Must a new link work straight away?",
+        "question": "Must a new short URL work immediately?",
         "our_answer": "Yes.",
-        "if_different": "If a short delay were fine, extra database copies could answer without any special care."
+        "if_different": "If a short delay were fine, we could read from replicas and accept some replication lag."
       },
       {
-        "question": "Who can create links?",
+        "question": "Who can create short URLs?",
         "our_answer": "Anyone.",
-        "if_different": "If only staff could create links, limits and checks for harmful pages would matter less."
+        "if_different": "If only staff could create them, rate limiting and checks for harmful pages would matter less."
       },
       {
-        "question": "Are there limits we must work within?",
-        "our_answer": "One region, a small team, and common tools.",
-        "if_different": "Limits such as a fixed budget, or a law about where data is kept, can rule out a design. Ask early, then check them again at the end."
+        "question": "What constraints must we work within?",
+        "our_answer": "One region, a small team, and widely used tools.",
+        "if_different": "A fixed budget, or a law about where data is stored, can rule out a design. Ask early, then check again at the end."
       }
     ],
     "assumptions": [
       {
         "id": "links_per_day",
-        "name": "New links a day",
+        "name": "New URLs per day",
         "value": 1000000,
-        "unit": "links",
+        "unit": "URLs",
         "why": "Large enough to need thought, and smaller than Bitly."
       },
       {
         "id": "opens_per_link",
-        "name": "Opens for each link",
+        "name": "Redirects per URL",
         "value": 100,
-        "unit": "opens",
-        "why": "Links are opened far more often than they are created."
+        "unit": "redirects",
+        "why": "This makes the system read-heavy, with 100 reads for each write."
       },
       {
         "id": "busy_factor",
-        "name": "Busiest time compared with average",
+        "name": "Peak-to-average ratio",
         "value": 3,
         "unit": "times",
         "why": "Traffic is not even through the day. Three is a common starting guess."
@@ -149,91 +149,91 @@
         "name": "Years to plan for",
         "value": 5,
         "unit": "years",
-        "why": "Links should not stop working, so storage only grows."
+        "why": "Short URLs should not stop working, so storage only grows."
       },
       {
         "id": "bytes_per_link",
-        "name": "Space for one link",
+        "name": "Storage per URL",
         "value": 500,
         "unit": "bytes",
-        "why": "A long address, a short code, dates and an owner."
+        "why": "A long URL, a short code, timestamps and an owner."
       },
       {
         "id": "letters",
-        "name": "Symbols in a code",
+        "name": "Characters available",
         "value": 62,
-        "unit": "symbols",
-        "why": "0-9, a-z and A-Z are safe in a web address."
+        "unit": "characters",
+        "why": "Base62: 0-9, a-z and A-Z are all safe in a URL."
       },
       {
         "id": "code_length",
-        "name": "Length of a code",
+        "name": "Code length",
         "value": 7,
-        "unit": "symbols",
-        "why": "Short enough to type. The calculations below test whether it is long enough."
+        "unit": "characters",
+        "why": "Short enough to type. The estimates below test whether it is long enough."
       }
     ],
     "calculations": [
       {
         "id": "creates_average",
-        "name": "Average creates",
+        "name": "Average write QPS",
         "formula": "links_per_day / 86400",
-        "unit": "a second",
-        "decision": "Small. There are 86,400 seconds in a day, and the numbers below build on this one."
+        "unit": "QPS",
+        "decision": "Small. There are 86,400 seconds in a day, and the estimates below build on this one."
       },
       {
         "id": "creates_busy",
-        "name": "Creates at the busiest time",
+        "name": "Peak write QPS",
         "formula": "creates_average * busy_factor",
-        "unit": "a second",
-        "decision": "Very few writes. Writing is not a reason to split the database."
+        "unit": "QPS",
+        "decision": "Very few writes, so write throughput is no reason to shard."
       },
       {
         "id": "opens_average",
-        "name": "Average opens",
+        "name": "Average read QPS",
         "formula": "creates_average * opens_per_link",
-        "unit": "a second",
-        "decision": "Reading is the main work, so make looking up one code fast."
+        "unit": "QPS",
+        "decision": "The system is read-heavy, so make the lookup by code fast."
       },
       {
         "id": "opens_busy",
-        "name": "Opens at the busiest time",
+        "name": "Peak read QPS",
         "formula": "opens_average * busy_factor",
-        "unit": "a second",
-        "decision": "One well-indexed database may well handle this, but test it. A cache is a choice here, not a must."
+        "unit": "QPS",
+        "decision": "One well-indexed database may well handle this, but load-test it. A cache is optional here."
       },
       {
         "id": "links_total",
-        "name": "Links after the planned years",
+        "name": "Total URLs stored",
         "formula": "links_per_day * 365 * years_kept",
-        "unit": "links",
-        "decision": "This is how many different codes we need."
+        "unit": "URLs",
+        "decision": "This is how many unique codes we need."
       },
       {
         "id": "storage_gb",
-        "name": "Space for all links",
+        "name": "Total storage",
         "formula": "links_total * bytes_per_link / 1000000000",
         "unit": "GB",
-        "decision": "Fits on one server, even if indexes double it. Size is not a reason to split the database yet."
+        "decision": "Fits on one server, even if indexes double it. Storage is no reason to shard yet."
       },
       {
         "id": "codes_possible",
         "name": "Possible codes",
         "formula": "letters ** code_length",
         "unit": "codes",
-        "decision": "Far more codes than links, so 7 symbols are enough."
+        "decision": "Far more codes than URLs, so 7 characters are enough."
       },
       {
         "id": "one_clash_in",
-        "name": "New links for each clash, at the end",
+        "name": "New URLs per collision, at the end",
         "formula": "codes_possible / links_total",
-        "unit": "links",
-        "decision": "If codes are random, about 1 new link in this many hits a code already in use. Clashes are rare but certain to happen, so the design must handle them."
+        "unit": "URLs",
+        "decision": "If codes are random, about 1 new URL in this many collides with an existing code. Collisions are rare but certain to happen, so the design must handle them."
       }
     ],
     "reality_check": [
       {
-        "text": "In 2023, Bitly reported about 360 million clicks and QR scans a day, and 6 to 7 million new links or QR codes. That averages about 4,200 opens a second, so our numbers are smaller but realistic.",
+        "text": "In 2023, Bitly reported about 360 million clicks and QR scans a day, and 6 to 7 million new links or QR codes. That averages about 4,200 read QPS, so our numbers are smaller but realistic.",
         "source": "bitly"
       },
       {
@@ -403,24 +403,17 @@
     "assumptions": [
       {
         "id": "target",
-        "name": "Time that opening must work",
+        "name": "Availability target for redirects",
         "value": 0.999,
         "unit": "of the time",
         "why": "The 99.9% target from the approved requirements."
       },
       {
-        "id": "server_up",
-        "name": "Time that one server works",
-        "value": 0.99,
-        "unit": "of the time",
-        "why": "Low on purpose: about 7 hours broken each month. We also assume servers fail separately, but real ones can fail together."
-      },
-      {
         "id": "index_factor",
-        "name": "Space with indexes, compared with the links alone",
+        "name": "Storage with indexes, compared with the data alone",
         "value": 2,
         "unit": "times",
-        "why": "A rough guess for the index and unused space."
+        "why": "A rough estimate for indexes and unused space."
       },
       {
         "id": "server_gb",
@@ -431,23 +424,23 @@
       },
       {
         "id": "delay_seconds",
-        "name": "How far a copy may be behind, if we don't wait for it",
+        "name": "Replication lag, if replication is asynchronous",
         "value": 1,
         "unit": "second",
         "why": "A round number for teaching. It can be shorter or much longer."
       },
       {
         "id": "remembered",
-        "name": "Part of a day's opens to keep in the cache",
+        "name": "Share of a day's reads to keep in the cache",
         "value": 0.2,
-        "unit": "of them",
+        "unit": "of reads",
         "why": "A common starting guess. Measure it with real traffic."
       },
       {
         "id": "hit_share",
-        "name": "Opens the cache answers",
+        "name": "Cache hit rate",
         "value": 0.8,
-        "unit": "of them",
+        "unit": "of reads",
         "why": "The simulator uses this too. Real ones vary a lot."
       },
       {
@@ -455,39 +448,39 @@
         "name": "Speed of restoring a backup",
         "value": 0.1,
         "unit": "GB a second",
-        "why": "A guess, to compare with the standby. Real speed must be tested."
+        "why": "A guess, to compare with failover. Real speed must be tested."
       },
       {
         "id": "lb_ms",
-        "name": "Slow case for a load balancer",
+        "name": "Load balancer latency, slow case",
         "value": 2,
         "unit": "ms",
         "why": "A guess. Measure it."
       },
       {
         "id": "app_ms",
-        "name": "Slow case for our own code",
+        "name": "App server latency, slow case",
         "value": 5,
         "unit": "ms",
-        "why": "A guess. It only checks and answers."
+        "why": "A guess. It only validates and responds."
       },
       {
         "id": "db_ms",
-        "name": "Slow case for a database lookup",
+        "name": "Database lookup latency, slow case",
         "value": 15,
         "unit": "ms",
         "why": "A guess. Reading from disk is slower than reading from memory."
       },
       {
         "id": "cache_ms",
-        "name": "Slow case for a cache lookup",
+        "name": "Cache lookup latency, slow case",
         "value": 2,
         "unit": "ms",
         "why": "A guess. Everything is in memory."
       },
       {
         "id": "trip_ms",
-        "name": "One trip there and back between our servers",
+        "name": "Network round trip between our servers",
         "value": 1,
         "unit": "ms",
         "why": "A guess for servers in one region."
@@ -495,69 +488,69 @@
     ],
     "data": [
       {
-        "name": "Link",
+        "name": "URL",
         "fields": [
-          "code: the short code, and the key we look links up by",
-          "long_address: where the link goes",
-          "status: on, or turned off",
-          "created_at: when it was made",
-          "made_by: who made it, if known"
+          "code: the short code, and the primary key",
+          "long_url: the redirect destination",
+          "status: active or disabled",
+          "created_at: creation timestamp",
+          "creator_id: who created it, if known"
         ],
-        "note": "The code is the primary key, so the database itself refuses two links with the same code."
+        "note": "The code is the primary key, so the database itself rejects a duplicate."
       }
     ],
     "lookups": [
       {
-        "what": "Find one link by its code",
-        "how_often": "Very often: 3,472 a second at the busiest time",
+        "what": "Look up a URL by its code",
+        "how_often": "Very often: 3,472 QPS at peak",
         "served_by": "The primary key on code"
       },
       {
-        "what": "Save a link if its code is free",
-        "how_often": "35 a second at the busiest time",
-        "served_by": "The same key. A clash is refused, and the app tries another code"
+        "what": "Insert a URL if its code is free",
+        "how_often": "35 QPS at peak",
+        "served_by": "The primary key. A collision is rejected, and the app server retries with another code"
       },
       {
-        "what": "Turn a link off",
+        "what": "Disable a URL",
         "how_often": "Rarely",
-        "served_by": "The same key"
+        "served_by": "The primary key"
       }
     ],
     "apis": [
       {
-        "action": "Create a short link.",
-        "call": "POST /api/links with the long address",
+        "action": "Create a short URL.",
+        "call": "POST /api/urls with the long URL in the body",
         "answers": [
-          "201 with the short link",
-          "400 if the address isn't a valid http or https address",
-          "429 if someone creates too many too fast"
+          "201 with the short URL",
+          "400 if it isn't a valid http or https URL",
+          "429 if the client exceeds its rate limit"
         ],
-        "note": "If the reply is lost and the person tries again, they get a second link. That is harmless here, because every request makes a new link anyway."
+        "note": "If the response is lost and the client retries, it gets a second short URL. That is harmless here, because every request creates a new one anyway."
       },
       {
-        "action": "Open a short link.",
+        "action": "Redirect a short URL to its long URL.",
         "call": "GET /{code}",
         "answers": [
-          "302 with the long address, and Cache-Control: no-store",
-          "404 if there is no such link, or it is turned off"
+          "302 with the long URL in the Location header, and Cache-Control: no-store",
+          "404 if the code doesn't exist, or the URL is disabled"
         ],
-        "note": "The browser then goes to the long address by itself. We never load that page."
+        "note": "The browser then goes to the long URL by itself. We never proxy that page."
       },
       {
-        "action": "Turn a link off.",
-        "call": "POST /api/links/{code}/turn-off",
+        "action": "Disable a short URL.",
+        "call": "POST /api/urls/{code}/disable",
         "answers": [
-          "200 when it is off",
-          "403 if the caller isn't allowed",
-          "404 if there is no such link"
+          "200 when it is disabled",
+          "403 if the caller isn't authorized",
+          "404 if the code doesn't exist"
         ],
-        "note": "Only our safety team can do this. The link stays in the database as turned off, so its code is never given to someone else."
+        "note": "Only our trust and safety team can do this. The record stays, marked as disabled, so its code is never reused."
       }
     ],
     "reference": {
       "id": "simple",
-      "name": "One database with a standby",
-      "summary": "The simplest design that meets every requirement, with no more parts than the numbers ask for.",
+      "name": "One relational database with a standby",
+      "summary": "The simplest design that meets every requirement, with no more components than the estimates ask for.",
       "graph": {
         "nodes": [
           {
@@ -604,108 +597,108 @@
       "parts": [
         {
           "part": "lb",
-          "why": "Spreads requests over the app servers and stops using one that dies.",
-          "without_it": "Users would have to know which app server is working."
+          "why": "Spreads requests across the app servers, and stops sending traffic to one that fails.",
+          "without_it": "Clients would have to know which app server is healthy."
         },
         {
           "part": "app",
-          "why": "Makes codes, checks addresses and answers with the redirect. It keeps no links itself, so any copy can answer any request.",
-          "without_it": "Nothing would run our rules."
+          "why": "Generates codes, validates URLs and serves redirects. It is stateless, so any server can handle any request.",
+          "without_it": "Nothing would run our application logic."
         },
         {
           "part": "db",
-          "why": "Keeps every link safely and refuses a code that is already used. The standby holds the same links and takes over if the main copy dies.",
-          "without_it": "Links would be lost."
+          "why": "Stores every URL durably, and rejects a code that is already used. The standby holds the same data and takes over if the primary fails.",
+          "without_it": "URLs would be lost."
         }
       ],
       "traces": [
         {
-          "action": "Create a short link.",
+          "action": "Create a short URL.",
           "steps": [
             {
               "from": "users",
               "to": "lb",
-              "does": "Send the long address."
+              "does": "Send the long URL."
             },
             {
               "from": "lb",
               "to": "app",
-              "does": "Pass it to a working app server."
+              "does": "Forward it to a healthy app server."
             },
             {
               "from": "app",
               "to": "db",
-              "does": "After checking the address, pick 7 random symbols and save the link. If the code is taken, pick again."
+              "does": "Validate the URL, generate 7 random base62 characters and insert the record. If the code collides, retry with another."
             },
             {
               "from": "db",
               "to": "app",
-              "does": "Confirm only when both the main copy and the standby have the link."
+              "does": "Confirm only when both the primary and the standby have the write."
             },
             {
               "from": "app",
               "to": "users",
-              "does": "Return the short link."
+              "does": "Return the short URL."
             }
           ]
         },
         {
-          "action": "Open a short link.",
+          "action": "Redirect a short URL to its long URL.",
           "steps": [
             {
               "from": "users",
               "to": "lb",
-              "does": "Ask for the short link."
+              "does": "Request the short URL."
             },
             {
               "from": "lb",
               "to": "app",
-              "does": "Pass it to a working app server."
+              "does": "Forward it to a healthy app server."
             },
             {
               "from": "app",
               "to": "db",
-              "does": "Look up the code in the main copy, so a new link works straight away."
+              "does": "Look up the code on the primary, so a new URL works immediately."
             },
             {
               "from": "db",
               "to": "app",
-              "does": "Return the long address and whether the link is on."
+              "does": "Return the long URL and its status."
             },
             {
               "from": "app",
               "to": "users",
-              "does": "Answer 302 with the long address, or 404."
+              "does": "Return 302 with the long URL, or 404."
             }
           ]
         },
         {
-          "action": "Turn a link off.",
+          "action": "Disable a short URL.",
           "steps": [
             {
               "from": "users",
               "to": "lb",
-              "does": "The safety team asks to turn off a code."
+              "does": "The trust and safety team asks to disable a code."
             },
             {
               "from": "lb",
               "to": "app",
-              "does": "Pass it to a working app server."
+              "does": "Forward it to a healthy app server."
             },
             {
               "from": "app",
               "to": "db",
-              "does": "After checking they are allowed, mark the link as turned off."
+              "does": "Check that the caller is authorized, then mark the URL as disabled."
             },
             {
               "from": "db",
               "to": "app",
-              "does": "Confirm that it is saved."
+              "does": "Confirm the write."
             },
             {
               "from": "app",
               "to": "users",
-              "does": "Say it is off. The next person to open the link gets 404."
+              "does": "Confirm that it is disabled. The next request for the URL gets 404."
             }
           ]
         }
@@ -716,10 +709,10 @@
           "part": "lb",
           "reasons": [
             {
-              "what": "All requests",
+              "what": "Total QPS",
               "amount": "(creates_busy + opens_busy) * traffic",
               "one_handles": "limit_load_balancer",
-              "unit": "a second"
+              "unit": "QPS"
             }
           ],
           "spares": 1
@@ -728,10 +721,10 @@
           "part": "app",
           "reasons": [
             {
-              "what": "All requests",
+              "what": "Total QPS",
               "amount": "(creates_busy + opens_busy) * traffic",
               "one_handles": "limit_service",
-              "unit": "a second"
+              "unit": "QPS"
             }
           ],
           "spares": 1
@@ -740,13 +733,13 @@
           "part": "db",
           "reasons": [
             {
-              "what": "All requests, answered by the main copy",
+              "what": "Total QPS, served by the primary",
               "amount": "(creates_busy + opens_busy) * traffic",
               "one_handles": "limit_database",
-              "unit": "a second"
+              "unit": "QPS"
             },
             {
-              "what": "Links after 5 years, with indexes",
+              "what": "Storage after 5 years, with indexes",
               "amount": "storage_gb * index_factor * traffic",
               "one_handles": "server_gb",
               "unit": "GB"
@@ -760,7 +753,7 @@
       {
         "id": "with-cache",
         "name": "Add a cache",
-        "summary": "App servers look in a cache first, and in the database only if the link isn't there. Sized for the same links opened twice as often, because at our traffic a cache isn't needed.",
+        "summary": "App servers check the cache first, and read the database only on a cache miss. Sized for the same URLs with twice the reads, because at our traffic a cache isn't needed.",
         "graph": {
           "nodes": [
             {
@@ -779,7 +772,7 @@
               "id": "app",
               "type": "service",
               "label": "App Server",
-              "replicas": 6
+              "replicas": 5
             },
             {
               "id": "cache",
@@ -814,8 +807,8 @@
             }
           ]
         },
-        "right_when": "Opens outgrow what one database can answer, or tests show it is too slow.",
-        "gives_up": "A turned-off link can keep working until it leaves the cache, so remove it from the cache too. At this size the database can't cope alone, so losing both cache copies takes the service down.",
+        "right_when": "Read QPS outgrows one database, or load tests show high read latency.",
+        "gives_up": "A disabled URL can keep working until it leaves the cache, so delete it from the cache too. At this size the database can't handle the load alone, so losing both cache servers causes an outage.",
         "sources": [
           "aws-cache"
         ],
@@ -825,10 +818,10 @@
             "part": "lb",
             "reasons": [
               {
-                "what": "All requests",
+                "what": "Total QPS",
                 "amount": "(creates_busy + opens_busy) * traffic",
                 "one_handles": "limit_load_balancer",
-                "unit": "a second"
+                "unit": "QPS"
               }
             ],
             "spares": 1
@@ -837,22 +830,22 @@
             "part": "app",
             "reasons": [
               {
-                "what": "All requests",
+                "what": "Total QPS",
                 "amount": "(creates_busy + opens_busy) * traffic",
                 "one_handles": "limit_service",
-                "unit": "a second"
+                "unit": "QPS"
               }
             ],
-            "spares": 2
+            "spares": 1
           },
           {
             "part": "cache",
             "reasons": [
               {
-                "what": "All opens",
+                "what": "Read QPS",
                 "amount": "opens_busy * traffic",
                 "one_handles": "limit_cache",
-                "unit": "a second"
+                "unit": "QPS"
               }
             ],
             "spares": 1
@@ -861,13 +854,13 @@
             "part": "db",
             "reasons": [
               {
-                "what": "All creates, and the opens the cache misses",
+                "what": "Write QPS, plus cache misses",
                 "amount": "(creates_busy + opens_busy * (1 - hit_share)) * traffic",
                 "one_handles": "limit_database",
-                "unit": "a second"
+                "unit": "QPS"
               },
               {
-                "what": "Links after 5 years, with indexes",
+                "what": "Storage after 5 years, with indexes",
                 "amount": "storage_gb * index_factor",
                 "one_handles": "server_gb",
                 "unit": "GB"
@@ -879,8 +872,8 @@
       },
       {
         "id": "sharded-store",
-        "name": "Split the links into shards",
-        "summary": "A database split by code, with a main copy and a standby for each shard. Sized for ten times the links and opens, because at our size one shard is enough. Many key-value stores work in a similar way.",
+        "name": "Shard the database",
+        "summary": "The database is sharded by code, with a primary and a standby for each shard. Sized for ten times the URLs and reads, because at our size one shard is enough. Many key-value stores work in a similar way.",
         "graph": {
           "nodes": [
             {
@@ -899,7 +892,7 @@
               "id": "app",
               "type": "service",
               "label": "App Server",
-              "replicas": 21
+              "replicas": 20
             },
             {
               "id": "db",
@@ -925,8 +918,8 @@
             }
           ]
         },
-        "right_when": "Storage, writes or restore time outgrow one database. By our numbers that starts just after five years, or sooner if links grow faster.",
-        "gives_up": "More to run and more ways to fail. It must still refuse a used code in one step, and a new link must be read from an up-to-date copy.",
+        "right_when": "Storage, write QPS or restore time outgrows one database. By our estimate that starts just after five years, or sooner if growth is faster.",
+        "gives_up": "More to operate, and more ways to fail. It must still enforce unique codes atomically, and a new URL needs a strongly consistent read.",
         "sources": [
           "bitly"
         ],
@@ -936,10 +929,10 @@
             "part": "lb",
             "reasons": [
               {
-                "what": "All requests",
+                "what": "Total QPS",
                 "amount": "(creates_busy + opens_busy) * traffic",
                 "one_handles": "limit_load_balancer",
-                "unit": "a second"
+                "unit": "QPS"
               }
             ],
             "spares": 1
@@ -948,25 +941,25 @@
             "part": "app",
             "reasons": [
               {
-                "what": "All requests",
+                "what": "Total QPS",
                 "amount": "(creates_busy + opens_busy) * traffic",
                 "one_handles": "limit_service",
-                "unit": "a second"
+                "unit": "QPS"
               }
             ],
-            "spares": 3
+            "spares": 2
           },
           {
             "part": "db",
             "reasons": [
               {
-                "what": "All requests, answered by the main copy",
+                "what": "Total QPS, served by the primary",
                 "amount": "(creates_busy + opens_busy) * traffic",
                 "one_handles": "limit_database",
-                "unit": "a second"
+                "unit": "QPS"
               },
               {
-                "what": "Links after 5 years, with indexes",
+                "what": "Storage after 5 years, with indexes",
                 "amount": "storage_gb * index_factor * traffic",
                 "one_handles": "server_gb",
                 "unit": "GB"
@@ -979,7 +972,7 @@
     ],
     "bad": [
       {
-        "name": "Links kept only in a cache",
+        "name": "URLs stored only in a cache",
         "graph": {
           "nodes": [
             {
@@ -1022,7 +1015,7 @@
             }
           ]
         },
-        "wrong": "A cache is allowed to forget. When it restarts or fills up, links disappear.",
+        "wrong": "A cache may evict data. When it restarts or fills up, URLs disappear.",
         "seen_by_simulator": true,
         "attack": {
           "killed": [],
@@ -1030,7 +1023,7 @@
         }
       },
       {
-        "name": "One copy of the database",
+        "name": "A single database server",
         "graph": {
           "nodes": [
             {
@@ -1073,7 +1066,7 @@
             }
           ]
         },
-        "wrong": "When it dies, nobody can open any link, and links saved since the last backup are gone.",
+        "wrong": "It is a single point of failure. When it fails, every redirect fails, and URLs saved since the last backup are lost.",
         "seen_by_simulator": true,
         "attack": {
           "killed": [
@@ -1083,7 +1076,7 @@
         }
       },
       {
-        "name": "Just enough app servers",
+        "name": "App servers with no redundancy",
         "graph": {
           "nodes": [
             {
@@ -1127,7 +1120,7 @@
             }
           ]
         },
-        "wrong": "Two servers cope on a normal day. When one dies, the other can't carry all the traffic.",
+        "wrong": "Two servers handle normal peak traffic. When one fails, the other can't carry the full load.",
         "seen_by_simulator": true,
         "attack": {
           "killed": [
@@ -1137,7 +1130,7 @@
         }
       },
       {
-        "name": "Opening links from a delayed copy",
+        "name": "Redirects served from a lagging replica",
         "graph": {
           "nodes": [
             {
@@ -1191,7 +1184,7 @@
             }
           ]
         },
-        "wrong": "The read copy is slightly behind, so a link opened straight after it was made may not be found.",
+        "wrong": "With replication lag, a URL opened right after it was created may return 404.",
         "seen_by_simulator": false,
         "attack": {
           "killed": [],
@@ -1199,7 +1192,7 @@
         }
       },
       {
-        "name": "Saving links later, through a queue",
+        "name": "Asynchronous creates through a queue",
         "graph": {
           "nodes": [
             {
@@ -1267,7 +1260,7 @@
             }
           ]
         },
-        "wrong": "People get their link before it is saved, so it may not work yet. With 35 creates a second there is nothing to gain.",
+        "wrong": "Users get a URL before it is saved, so it may not work yet. With 35 write QPS at peak, there is nothing to gain.",
         "seen_by_simulator": false,
         "attack": {
           "killed": [],
@@ -1279,51 +1272,51 @@
       {
         "question": "Which kind of database?",
         "choice": "A relational database, such as PostgreSQL or MySQL.",
-        "why": "It meets every need below with its normal features, our links fit on one server, and many teams already know how to run it.",
-        "gives_up": "Splitting it into shards later is work we would have to do ourselves.",
+        "why": "It meets every requirement below with standard features, our data fits on one server, and many teams already know how to operate it.",
+        "gives_up": "We would have to build sharding ourselves later.",
         "numbers": [
           {
             "id": "two_copies_gb",
-            "name": "Storage with a main copy and a standby",
+            "name": "Storage with a primary and a standby",
             "formula": "storage_gb * index_factor * 2",
             "unit": "GB",
             "decision": "Ordinary disk space on two servers."
           },
           {
             "id": "memory_gb",
-            "name": "Memory for one copy, if every link stayed in memory",
+            "name": "Memory for one server, if all the data stayed in memory",
             "formula": "storage_gb * index_factor",
             "unit": "GB",
-            "decision": "Memory costs far more than disk, and most old links are rarely opened. This counts against an in-memory store."
+            "decision": "Memory costs far more than disk, and most old URLs are rarely opened. This counts against an in-memory store."
           },
           {
             "id": "one_link_limit",
-            "name": "If every open were for the same link, compared with one DynamoDB partition",
+            "name": "If every read were for the same URL, compared with one DynamoDB partition",
             "formula": "opens_busy / 3000",
             "unit": "times its limit",
-            "decision": "One partition gives 3,000 up-to-date reads a second. A very popular link could pass that, so a key-value store may still need a cache."
+            "decision": "One partition gives 3,000 strongly consistent reads a second. A hot key could pass that, so a key-value store may still need a cache."
           }
         ],
         "must": [
-          "Finds a link by its code",
-          "Refuses a used code",
-          "Keeps a saved link if a server dies",
-          "New link works at once"
+          "Looks up a URL by its code",
+          "Enforces unique codes",
+          "Durable if a server fails",
+          "A new URL works at once"
         ],
-        "instead": "A key-value store is just as right. Say which need made you choose, not which one is popular.",
+        "instead": "A key-value store is just as right. Say which requirement decided it, not which one is popular.",
         "sources": [],
         "options": [
           {
             "name": "Relational, such as PostgreSQL or MySQL",
             "verdict": "our choice",
             "answers": [
-              "Yes, with the primary key",
-              "Yes, with the primary key",
-              "Yes, if we wait for the standby",
-              "Yes, from the main copy"
+              "Yes, by primary key",
+              "Yes, the primary key is unique",
+              "Yes, with synchronous replication to the standby",
+              "Yes, when we read from the primary"
             ],
-            "choose_when": "The data fits on one server, or you will want to search it in new ways later.",
-            "problem": "Splitting it into shards takes planning.",
+            "choose_when": "The data fits on one server, or you will need flexible queries later.",
+            "problem": "You must plan and build sharding yourself.",
             "sources": [
               "pg-unique",
               "pg-standby"
@@ -1333,13 +1326,13 @@
             "name": "Key-value, such as DynamoDB",
             "verdict": "also right",
             "answers": [
-              "Yes, this is what it is made for",
-              "Yes, if we ask it to check",
-              "Yes, it keeps copies in three places",
-              "Yes, if we ask for an up-to-date read. The default may be slightly old"
+              "Yes, this is what it is built for",
+              "Yes, with a conditional write",
+              "Yes, it stores copies in three places",
+              "Yes, with a strongly consistent read. The default is eventually consistent"
             ],
-            "choose_when": "Links will outgrow one server, or you want the cloud provider to run it.",
-            "problem": "Up-to-date reads cost twice as much as the default ones, and new kinds of search need planning.",
+            "choose_when": "The data will outgrow one server, or you want a fully managed service.",
+            "problem": "Strongly consistent reads cost twice as much as the default ones, and new query patterns need planning.",
             "sources": [
               "dynamo-check",
               "dynamo-reads",
@@ -1353,11 +1346,11 @@
             "answers": [
               "Yes, with an index",
               "Yes, with a unique index",
-              "Yes, if most copies confirm. This is the usual default",
-              "Yes, from the main copy"
+              "Yes, with a majority write. This is the usual default",
+              "Yes, when we read from the primary"
             ],
             "choose_when": "Your team already runs it, or each record has a different shape.",
-            "problem": "It works, but our links all have the same few fields, so its main strength isn't used.",
+            "problem": "It works, but our records all have the same few fields, so the flexible schema isn't used.",
             "sources": [
               "mongo-unique",
               "mongo-write"
@@ -1368,12 +1361,12 @@
             "verdict": "possible",
             "answers": [
               "Yes, with the code as the key",
-              "Yes, but with a slower kind of write",
-              "Yes, if most copies confirm",
-              "Yes, if most copies answer both writes and reads"
+              "Yes, but with a slower, conditional write",
+              "Yes, with a quorum write",
+              "Yes, with quorum writes and quorum reads"
             ],
-            "choose_when": "There are far more writes than one server can take, often in several regions.",
-            "problem": "Made for heavy writing, but we have only 35 creates a second. It is also more to run.",
+            "choose_when": "Write throughput is more than one server can take, often across several regions.",
+            "problem": "Built for very high write throughput, but our peak is only 35 write QPS. It is also more to operate.",
             "sources": [
               "cassandra-insert",
               "cassandra-levels"
@@ -1385,11 +1378,11 @@
             "answers": [
               "Yes, very fast",
               "Yes",
-              "**No.** With its usual settings, new links can be lost",
-              "Yes, from the main copy"
+              "**No.** With its default settings, new writes can be lost",
+              "Yes, when we read from the primary"
             ],
             "choose_when": "The data can be lost or rebuilt, such as in a cache.",
-            "problem": "It breaks our rule that a saved link is never lost, and every link must fit in memory. It is a good cache.",
+            "problem": "It breaks our durability requirement, and all the data must fit in memory. It is a good cache.",
             "sources": [
               "redis-save",
               "redis-copies"
@@ -1398,11 +1391,11 @@
         ]
       },
       {
-        "question": "How do we make a code?",
-        "choice": "Pick 7 random symbols and let the database refuse a clash.",
-        "why": "App servers don't need to agree with each other, and nobody can guess the next code.",
-        "gives_up": "About 1 new link in 1,930 needs a second try after five years.",
-        "instead": "Every option still needs the database to refuse a used code. That rule is what really keeps codes unique.",
+        "question": "How do we generate the short code?",
+        "choice": "Generate 7 random base62 characters, and let the database reject a collision.",
+        "why": "App servers don't need to coordinate, and nobody can predict the next code.",
+        "gives_up": "About 1 new URL in 1,930 needs a retry after five years.",
+        "instead": "Every option still needs a unique constraint in the database. That is what really keeps codes unique.",
         "sources": [
           "pg-insert",
           "pg-unique"
@@ -1410,115 +1403,115 @@
         "numbers": [
           {
             "id": "codes_five",
-            "name": "Codes with 5 symbols",
+            "name": "Codes with 5 characters",
             "formula": "letters ** 5",
             "unit": "codes",
-            "decision": "Fewer than our 1.825 billion links, so 5 is impossible."
+            "decision": "Fewer than our 1.825 billion URLs, so 5 is impossible."
           },
           {
             "id": "clash_six",
-            "name": "With 6 symbols, one clash in",
+            "name": "With 6 characters, one collision in",
             "formula": "letters ** 6 / links_total",
-            "unit": "new links",
-            "decision": "This would work too, but someone trying random codes would find a real link just as often."
+            "unit": "new URLs",
+            "decision": "This would work too, but someone trying random codes would find a real URL just as often."
           },
           {
             "id": "clash_seven",
-            "name": "With 7 symbols, one clash in",
+            "name": "With 7 characters, one collision in",
             "formula": "letters ** 7 / links_total",
-            "unit": "new links",
-            "decision": "One more symbol makes clashes and lucky guesses 62 times rarer, so we choose 7."
+            "unit": "new URLs",
+            "decision": "One more character makes collisions and lucky guesses 62 times rarer, so we choose 7."
           },
           {
             "id": "second_tries",
-            "name": "Second tries a day, after 5 years",
+            "name": "Retries a day, after 5 years",
             "formula": "links_per_day * links_total / letters ** code_length",
-            "unit": "tries",
-            "decision": "So few that making codes in advance would save almost nothing."
+            "unit": "retries",
+            "decision": "So few that pre-generating codes would save almost nothing."
           },
           {
             "id": "time_id_size",
-            "name": "Largest time-based ID, compared with all 10-symbol codes",
+            "name": "Largest time-ordered ID, compared with all 10-character codes",
             "formula": "2 ** 63 / 62 ** 10",
             "unit": "times as many",
-            "decision": "So the longest of these codes need 11 symbols, not 7."
+            "decision": "So the longest of these codes need 11 characters, not 7."
           }
         ],
         "must": [
-          "No two links share a code",
-          "The next code can't be worked out",
-          "Short",
-          "No extra part to keep running"
+          "Codes are unique",
+          "Codes are hard to predict",
+          "Codes are short",
+          "No extra component to run"
         ],
         "options": [
           {
-            "name": "Random symbols",
+            "name": "Random base62 characters",
             "verdict": "our choice",
             "answers": [
-              "Yes, the database refuses a clash",
+              "Yes, the database rejects a collision",
               "Yes",
-              "Yes, 7 symbols",
+              "Yes, 7 characters",
               "Yes"
             ],
             "choose_when": "You want the simplest option that is hard to predict.",
-            "problem": "A rare second try.",
+            "problem": "A rare retry after a collision.",
             "sources": [
               "pg-insert",
               "pg-unique"
             ]
           },
           {
-            "name": "A counter, written in 62 symbols",
+            "name": "Auto-increment counter in base62",
             "verdict": "wrong here",
             "answers": [
               "Yes",
-              "**No.** It is one higher",
-              "Yes, up to 6 symbols",
+              "**No.** The next code is one higher",
+              "Yes, up to 6 characters",
               "Yes, one database can count"
             ],
-            "choose_when": "Guessing the next link does no harm.",
-            "problem": "Anyone can walk through every link and see how many we make. Writing the number in 62 symbols hides nothing. With many databases, the counter must be shared.",
+            "choose_when": "Predicting the next code does no harm.",
+            "problem": "Anyone can list every URL and see how many we create. Base62 only changes how the number looks. With several shards, the counter must be coordinated.",
             "sources": [
               "pg-sequence"
             ]
           },
           {
-            "name": "A hash of the long address, cut short",
+            "name": "Truncated hash of the long URL",
             "verdict": "possible",
             "answers": [
-              "Yes, if the database refuses a clash",
-              "Mostly. Anyone who knows the long address can work out its code",
-              "Yes, 7 symbols",
+              "Yes, if the database rejects a collision",
+              "Mostly. Anyone who knows the long URL can compute its code",
+              "Yes, 7 characters",
               "Yes"
             ],
-            "choose_when": "The same address must always give the same link.",
-            "problem": "We want a new link each time, but the same address always gives the same code. Something extra must be mixed in.",
+            "choose_when": "The same long URL must always return the same short URL.",
+            "problem": "We want a new short URL each time, but the same input always gives the same hash. We would have to mix in something extra.",
             "sources": []
           },
           {
-            "name": "Codes made in advance",
+            "name": "Pre-generated codes (key generation service)",
             "verdict": "possible",
             "answers": [
-              "Yes, if each code is taken in one step",
+              "Yes, if each code is claimed atomically",
               "Yes, if they are random",
-              "Yes, 7 symbols",
+              "Yes, 7 characters",
               "**No.** Unused codes must be stored and refilled"
             ],
-            "choose_when": "Creates are so frequent that second tries slow you down.",
-            "problem": "One more part that can run out or break, to save very few second tries.",
+            "choose_when": "Write QPS is so high that retries slow you down.",
+            "problem": "One more component that can run out or fail, to save very few retries.",
             "sources": []
           },
           {
-            "name": "Time-based IDs, such as Snowflake",
+            "name": "Time-ordered IDs, such as Snowflake",
             "verdict": "possible",
             "answers": [
-              "Yes, if each server has its own number and a correct clock",
-              "Partly. Codes made close together look alike",
-              "**No.** Up to 11 symbols",
-              "Partly. Servers need their own numbers"
+              "Yes, if each server has its own ID and a correct clock",
+              "Partly. Codes created close together look alike",
+              "**No.** Up to 11 characters",
+              "Partly. Each server needs its own ID"
             ],
-            "choose_when": "Many servers must make IDs in rough time order, and length doesn't matter.",
-            "problem": "The code is too long for a short link, and cutting it brings clashes back.",
+            "choose_when": "Many servers must generate IDs in rough time order, and length doesn't matter.",
+            "problem": "The code is too long for a short URL, and truncating it brings collisions back.",
             "sources": [
               "snowflake"
             ]
@@ -1526,27 +1519,27 @@
         ]
       },
       {
-        "question": "Which redirect do we use?",
+        "question": "Which redirect status code do we use?",
         "choice": "302, with Cache-Control: no-store.",
-        "why": "Browsers ask us every time, so a link we turn off stops working at once.",
-        "gives_up": "More requests reach us. Our numbers already allow for this, because they count every open.",
-        "instead": "The number says what kind of move it is. Cache-Control says whether browsers may remember it. They are two separate choices.",
+        "why": "Browsers ask us every time, so a disabled URL stops working at once.",
+        "gives_up": "Every redirect reaches our servers. Our estimate already counts them all.",
+        "instead": "The status code says what kind of move it is. Cache-Control says whether the redirect may be cached. They are two separate choices.",
         "sources": [
           "rfc-9110",
           "rfc-9111"
         ],
         "must": [
-          "What it means",
-          "If we send no caching rule",
-          "A turned-off link stops at the next open"
+          "What the status means",
+          "Without a Cache-Control header",
+          "A disabled URL stops at the next request"
         ],
         "numbers": [
           {
             "id": "late_hours",
-            "name": "Longest a harmful link could keep working, if browsers remember it for a day",
+            "name": "Longest a harmful URL could keep working, if browsers cache the redirect for a day",
             "formula": "24 * 60 * 60 / 3600",
             "unit": "hours",
-            "decision": "Far too long for a harmful page, so browsers must not remember it."
+            "decision": "Far too long for a harmful page, so the redirect must not be cached."
           }
         ],
         "options": [
@@ -1554,12 +1547,12 @@
             "name": "302 with no-store",
             "verdict": "our choice",
             "answers": [
-              "Moved for now",
-              "Browsers shouldn't reuse it",
+              "Temporary redirect",
+              "Not cached by default",
               "Yes"
             ],
-            "choose_when": "Links can be turned off or changed, or you count opens.",
-            "problem": "Every open reaches us.",
+            "choose_when": "URLs can be disabled or edited, or you count clicks.",
+            "problem": "Every redirect reaches our servers.",
             "sources": [
               "rfc-9110",
               "rfc-9111"
@@ -1569,12 +1562,12 @@
             "name": "307 with no-store",
             "verdict": "also right",
             "answers": [
-              "Moved for now",
-              "Browsers shouldn't reuse it",
+              "Temporary redirect",
+              "Not cached by default",
               "Yes"
             ],
-            "choose_when": "You also redirect forms, because 307 never changes the kind of request.",
-            "problem": "Nothing for us. Opening a link is always a simple GET, so 302 and 307 act the same.",
+            "choose_when": "You also redirect POST requests, because 307 never changes the HTTP method.",
+            "problem": "None for us. Opening a short URL is always a GET, so 302 and 307 behave the same.",
             "sources": [
               "rfc-9110"
             ]
@@ -1583,27 +1576,27 @@
             "name": "301 or 308 with no-store",
             "verdict": "possible",
             "answers": [
-              "Moved for good",
-              "Browsers may remember it",
-              "Yes, because no-store forbids remembering"
+              "Permanent redirect",
+              "May be cached",
+              "Yes, because no-store forbids caching"
             ],
-            "choose_when": "The move really is for good.",
-            "problem": "It works, but it says something untrue: our links can be turned off.",
+            "choose_when": "The move really is permanent.",
+            "problem": "It works, but the status is misleading: our URLs can be disabled.",
             "sources": [
               "rfc-9110",
               "rfc-9111"
             ]
           },
           {
-            "name": "301 or 308, remembered for a day",
+            "name": "301 or 308, cached for a day",
             "verdict": "wrong here",
             "answers": [
-              "Moved for good",
-              "Browsers may remember it",
+              "Permanent redirect",
+              "May be cached",
               "**No.** It can keep working for up to a day"
             ],
-            "choose_when": "Links never change and are never turned off. It then saves many requests.",
-            "problem": "We can't reach into someone's browser to remove it.",
+            "choose_when": "URLs never change and are never disabled. Caching then removes many requests.",
+            "problem": "We can't invalidate a redirect that a browser has cached.",
             "sources": [
               "rfc-9110",
               "rfc-9111"
@@ -1612,59 +1605,59 @@
         ]
       },
       {
-        "question": "Which copy of the database answers opens?",
-        "choice": "The main copy.",
-        "why": "A link must work straight after it is made, and one copy can handle our traffic in this model.",
-        "gives_up": "The standby does no useful work until something breaks.",
-        "instead": "Read copies help when opens outgrow one database, but they can be slightly behind.",
+        "question": "Which database server answers reads?",
+        "choice": "The primary.",
+        "why": "A URL must work immediately after it is created, and one server can handle our QPS in this model.",
+        "gives_up": "The standby serves no traffic until failover.",
+        "instead": "Read replicas help when read QPS outgrows one server, but they have replication lag.",
         "sources": [
           "pg-standby"
         ],
         "numbers": [
           {
             "id": "main_load",
-            "name": "How busy the main copy is",
+            "name": "Utilisation of the primary at peak",
             "formula": "(creates_busy + opens_busy) / limit_database",
             "unit": "of its limit",
-            "decision": "About 70%, so one copy is enough, with some room left."
+            "decision": "About 70%, so one server is enough, with some headroom."
           }
         ]
       },
       {
-        "question": "When do we tell someone their link is saved?",
-        "choice": "After the main copy and the standby both have it.",
-        "why": "A saved link must never be lost, even if the main copy dies a moment later.",
-        "gives_up": "Creating is a little slower, and it pauses while a broken standby is replaced. Our 99.9% target covers opening, not creating.",
-        "instead": "Not waiting is faster, but the newest links can be lost when the main copy dies.",
+        "question": "When do we confirm a create?",
+        "choice": "After the primary and the standby both have it.",
+        "why": "A saved URL must never be lost, even if the primary fails a moment later.",
+        "gives_up": "Write latency is slightly higher, and creates pause while a failed standby is replaced. Our 99.9% target covers redirects, not creates.",
+        "instead": "Asynchronous replication is faster, but the newest URLs can be lost when the primary fails.",
         "sources": [
           "pg-standby"
         ],
         "numbers": [
           {
             "id": "links_at_risk",
-            "name": "Links we could lose if we didn't wait",
+            "name": "URLs at risk with asynchronous replication",
             "formula": "creates_busy * delay_seconds",
-            "unit": "links",
-            "decision": "Each one was promised to someone. Losing none is worth a slightly slower create."
+            "unit": "URLs",
+            "decision": "Each one was promised to someone. Losing none is worth slightly higher write latency."
           }
         ]
       },
       {
-        "question": "Will opening feel instant?",
-        "choice": "It should, but only a test can prove it.",
-        "why": "An open takes few steps, and it finds the link by its key.",
-        "gives_up": "These are guesses for slow cases, so they don't prove the target.",
+        "question": "Will we meet the latency target?",
+        "choice": "We should, but only a load test can prove it.",
+        "why": "A redirect takes few steps, and it looks up the record by primary key.",
+        "gives_up": "These are estimates for slow cases, so they don't prove the target.",
         "numbers": [
           {
             "id": "open_ms",
-            "name": "Time on our side",
+            "name": "Server-side latency",
             "formula": "lb_ms + trip_ms + app_ms + trip_ms + db_ms",
             "unit": "ms",
-            "decision": "Under half of the 50 ms we allow, so there is room for surprises."
+            "decision": "Under half of the 50 ms we allow, so there is headroom."
           },
           {
             "id": "open_cache_ms",
-            "name": "Time with a cache, when it has the link",
+            "name": "Latency on a cache hit",
             "formula": "lb_ms + trip_ms + app_ms + trip_ms + cache_ms",
             "unit": "ms",
             "decision": "Faster, but the target is already met without it."
@@ -1672,75 +1665,75 @@
         ],
         "must": [],
         "options": [],
-        "instead": "If a test shows more than 50 ms, first check that the lookup uses the key, then consider a cache. People far away also wait for distance, which this leaves out.",
+        "instead": "If a test shows p95 above 50 ms, first check that the lookup uses the primary key, then consider a cache. Users far away also wait for network distance, which this leaves out.",
         "sources": []
       },
       {
         "question": "Do we need a cache?",
         "choice": "Not at this size.",
-        "why": "One database copy can answer every open, and one part less means one thing less to break or go out of date.",
-        "gives_up": "The database does all the work, so watch how busy it is.",
+        "why": "One database server can handle every read, and one component less means one less thing to fail or go stale.",
+        "gives_up": "The database carries the full load, so monitor its utilisation.",
         "numbers": [
           {
             "id": "growth_left",
-            "name": "How much busier before the database is full",
+            "name": "Growth before the database reaches its limit",
             "formula": "limit_database / (creates_busy + opens_busy)",
-            "unit": "times our busiest traffic",
+            "unit": "times our peak QPS",
             "decision": "Plan the cache before traffic grows this much."
           },
           {
             "id": "cache_leaves",
-            "name": "What the database would do with a cache",
+            "name": "Database load with a cache",
             "formula": "creates_busy + opens_busy * (1 - hit_share)",
-            "unit": "requests a second",
+            "unit": "QPS",
             "decision": "A cache would help a lot, but it solves a problem we don't have yet."
           },
           {
             "id": "cache_gb",
-            "name": "Memory it would need, at most",
+            "name": "Cache memory needed, at most",
             "formula": "links_per_day * opens_per_link * remembered * bytes_per_link / 1000000000",
             "unit": "GB",
-            "decision": "Fits on one server. This is a high guess, because it treats every open as a different link."
+            "decision": "Fits on one server. This is a high estimate, because it treats every read as a different URL."
           }
         ],
-        "instead": "Adding one early is not wrong. It makes opens faster, but a turned-off link must then be removed from two places.",
+        "instead": "Adding one early is not wrong. It lowers read latency, but a disabled URL must then be removed from two places.",
         "sources": [
           "aws-cache"
         ]
       },
       {
-        "question": "Do we need shards?",
+        "question": "Do we need sharding?",
         "choice": "Not in the five years we plan for.",
-        "why": "The links fit on one server, and there are few writes.",
+        "why": "The data fits on one server, and write QPS is low.",
         "gives_up": "After five years the server is nearly full, so plan the split before then.",
         "numbers": [
           {
             "id": "space_full",
-            "name": "Space after 5 years, with indexes",
+            "name": "Storage after 5 years, with indexes",
             "formula": "storage_gb * index_factor",
             "unit": "GB",
             "decision": "Just under the 2,000 GB we allow on one server."
           },
           {
             "id": "write_share",
-            "name": "How busy writes keep the database",
+            "name": "Database utilisation from writes alone",
             "formula": "creates_busy / limit_database",
             "unit": "of its limit",
-            "decision": "Under 1%, so writes are no reason to split."
+            "decision": "Under 1%, so write throughput is no reason to shard."
           }
         ],
-        "instead": "Splitting from the start avoids moving data later, but it is more work every day until then.",
+        "instead": "Sharding from the start avoids moving data later, but it is more operational work every day until then.",
         "sources": []
       },
       {
         "question": "Is one standby enough?",
-        "choice": "Yes, if it takes over by itself.",
-        "why": "Fixing a database by hand would use up the whole month's allowance.",
-        "gives_up": "A second server that mostly waits.",
+        "choice": "Yes, with automatic failover.",
+        "why": "Repairing a database by hand would use up the whole month's allowed downtime.",
+        "gives_up": "A second server that serves no traffic.",
         "numbers": [
           {
             "id": "minutes_allowed",
-            "name": "Time opening may fail each month",
+            "name": "Allowed downtime a month",
             "formula": "30 * 24 * 60 * (1 - target)",
             "unit": "minutes",
             "decision": "This is what 99.9% allows."
@@ -1750,10 +1743,10 @@
             "name": "Time to restore from a backup instead",
             "formula": "storage_gb * index_factor / restore_speed / 60",
             "unit": "minutes",
-            "decision": "About 5 hours, far more than we allow. A standby takes over in about 1 to 2 minutes."
+            "decision": "About 5 hours, far more than we allow. Failover to a standby takes about 1 to 2 minutes."
           }
         ],
-        "instead": "Two standbys would keep creating links even while one is broken. That is worth it if creating must also work 99.9% of the time.",
+        "instead": "Two standbys would keep creates working even while one is down. That is worth it if creates also need 99.9% availability.",
         "sources": [
           "aws-failover"
         ]
@@ -1761,55 +1754,55 @@
     ],
     "failures": [
       {
-        "what": "An app server dies",
+        "what": "An app server fails",
         "users_see": "Almost nothing. The other two carry the traffic.",
-        "fix": "Keep one more app server than the busiest time needs.",
-        "cost": "One server is mostly spare."
+        "fix": "Run one more app server than peak QPS needs.",
+        "cost": "One server is mostly idle."
       },
       {
-        "what": "The main database copy dies",
-        "users_see": "Creating and opening both fail while the standby takes over. One cloud provider says this usually takes 1 to 2 minutes. The simulator shows it as instant.",
-        "fix": "A standby that takes over by itself. Our 99.9% target allows about 43 minutes a month.",
+        "what": "The primary database fails",
+        "users_see": "Reads and writes both fail until failover finishes. Amazon RDS says this typically takes 1 to 2 minutes. The simulator shows it as instant.",
+        "fix": "Automatic failover to a standby. Our 99.9% target allows about 43 minutes of downtime a month.",
         "cost": "A second database server.",
         "sources": [
           "aws-failover"
         ]
       },
       {
-        "what": "The standby dies",
-        "users_see": "Opening still works. Creating pauses, because we promised to save every link in two places. The simulator doesn't show this.",
-        "fix": "Replace the standby quickly, or keep two standbys and wait for either one.",
-        "cost": "A pause in creating, or a third database server.",
+        "what": "The standby fails",
+        "users_see": "Redirects still work. Creates pause, because replication is synchronous. The simulator doesn't show this.",
+        "fix": "Replace the standby quickly, or run two standbys and wait for either one.",
+        "cost": "A pause in creates, or a third database server.",
         "sources": [
           "pg-standby"
         ]
       },
       {
-        "what": "Someone deletes links by mistake",
-        "users_see": "Those links stop working. The standby copies the mistake, so it doesn't help.",
-        "fix": "Backups, and practice at restoring them.",
+        "what": "Someone deletes URLs by mistake",
+        "users_see": "Those URLs stop working. Replication copies the mistake, so the standby doesn't help.",
+        "fix": "Backups with point-in-time recovery, and regular restore tests.",
         "cost": "Storage, and time to test."
       },
       {
-        "what": "Two new links get the same code",
+        "what": "Two new URLs get the same code",
         "users_see": "Nothing.",
-        "fix": "The database refuses the second one, and the app tries another code.",
-        "cost": "One extra try, very rarely.",
+        "fix": "The database rejects the second one, and the app server retries with another code.",
+        "cost": "One retry, very rarely.",
         "sources": [
           "pg-insert"
         ]
       },
       {
-        "what": "One link becomes very popular",
-        "users_see": "Nothing at first, because the database already copes with all our opens. If this one link outgrows it, opening gets slow for everyone.",
-        "fix": "Let each app server remember popular links for a few seconds. Adding shards doesn't help, because one link lives on one shard.",
-        "cost": "A turned-off link may work for a few more seconds."
+        "what": "One URL becomes a hot key",
+        "users_see": "Nothing at first, because the database already handles our whole read load. If this one URL outgrows it, redirects slow down for everyone.",
+        "fix": "Cache hot URLs in each app server with a TTL of a few seconds. Sharding doesn't help, because one URL lives on one shard.",
+        "cost": "A disabled URL may work for a few more seconds."
       },
       {
-        "what": "Someone tries random codes to find links",
-        "users_see": "Nothing, but private pages may be found. In one study, 42% of random 6-symbol bit.ly codes led to a real address.",
-        "fix": "Limit people who hit many missing links, and tell users that a short link is not a lock.",
-        "cost": "Limits need care, because many real people can share one address.",
+        "what": "Someone tries random codes to find URLs",
+        "users_see": "Nothing, but private pages may be found. In a study published in 2016, 42% of random 6-character bit.ly codes led to a real URL.",
+        "fix": "Rate-limit clients with many 404s, and tell users that a short URL is not access control.",
+        "cost": "Limits need care, because many real users can share one IP address.",
         "sources": [
           "scan-study"
         ]
@@ -1817,194 +1810,194 @@
     ],
     "growth": [
       {
-        "when": "Opens reach the database's limit",
-        "do": "Add a cache, or read copies if a short delay is fine.",
-        "because": "Opens are 99 of every 100 requests, so help reading first."
+        "when": "Read QPS reaches the database's limit",
+        "do": "Add a cache, or read replicas if some replication lag is fine.",
+        "because": "Redirects are 99 of every 100 requests, so scale reads first."
       },
       {
-        "when": "Restoring a backup takes longer than you can accept, or the links outgrow one server",
-        "do": "Split the links into shards by code.",
-        "because": "Every open already has the code, so it goes straight to the right shard."
+        "when": "Restoring a backup takes longer than you can accept, or the data outgrows one server",
+        "do": "Shard the database by code.",
+        "because": "Every redirect already carries the code, so it goes straight to the right shard."
       },
       {
-        "when": "People around the world need faster opens",
-        "do": "Answer from places close to them.",
-        "because": "Distance adds delay that a faster database can't remove."
+        "when": "Users around the world need lower latency",
+        "do": "Serve redirects from regions close to them.",
+        "because": "Network distance adds latency that a faster database can't remove."
       }
     ],
     "running": {
       "watch": [
         {
           "signal": "latency",
-          "measure": "How long opens take, for 95 of every 100",
+          "measure": "p95 redirect latency",
           "act_when": "It goes over 50 ms"
         },
         {
           "signal": "traffic",
-          "measure": "Opens and creates a second",
-          "act_when": "It nears 1.4 times our busiest time, where the database reaches its limit"
+          "measure": "Read and write QPS",
+          "act_when": "It nears 1.4 times our peak, where the database reaches its limit"
         },
         {
           "signal": "errors",
-          "measure": "Opens that fail because of us. A missing link is not our error",
+          "measure": "Redirect error rate. A 404 for an unknown code is not our error",
           "act_when": "More than 1 in 1,000 fail, which is all that 99.9% allows"
         },
         {
           "signal": "fullness",
-          "measure": "How busy the database is, and how full its disk is",
-          "act_when": "Either passes about 80%, because a fix takes time. The 80% is our choice"
+          "measure": "Database CPU and disk utilisation",
+          "act_when": "Either passes about 80%, because adding capacity takes time. The 80% is our choice"
         },
         {
           "signal": "copies",
-          "measure": "Whether each spare and the standby are healthy, and the age of the last good backup",
-          "act_when": "Any spare is missing. Links still open, but the next failure could stop them"
+          "measure": "Health of each spare server and the standby, and the age of the last good backup",
+          "act_when": "Any of them is unhealthy. Redirects still work, but the next failure could stop them"
         }
       ],
-      "release": "Change one app server at a time. Two of the three can carry the busiest traffic. If errors rise, go back to the old version.",
-      "recover": "Make a backup every day, keep the database's change log, and practise restoring. A backup that was never restored is only a hope.",
+      "release": "Use a rolling deployment, one app server at a time. Two of the three can carry peak traffic. If the error rate rises, roll back.",
+      "recover": "Take a backup every day, keep the database's change log for point-in-time recovery, and test restores. A backup that was never restored is only a hope.",
       "cost": "7 servers: 2 load balancers, 3 app servers and 2 databases. The databases are likely to cost the most, because they need the most disk and memory. Check real prices with a provider."
     },
     "security": [
       {
-        "what": "Someone hides a harmful page behind our link",
-        "protect": "Check new addresses against a list of known harmful pages, and check again later, because a page can turn bad. Let people report links, and turn them off.",
-        "cost": "Checks take time and miss some pages.",
+        "what": "Someone hides a harmful page behind our URL",
+        "protect": "Scan new long URLs against a list of known harmful pages, and scan again later, because a page can turn harmful. Accept abuse reports, and disable harmful URLs.",
+        "cost": "Scans take time and miss some pages.",
         "sources": [
           "owasp-redirect"
         ]
       },
       {
-        "what": "Someone creates links far too fast",
-        "protect": "Limit how many each person or network address can make, and answer 429.",
-        "cost": "Limits can also stop real people who share one address.",
+        "what": "Someone creates URLs far too fast",
+        "protect": "Rate-limit by account or IP address, and return 429.",
+        "cost": "Limits can also stop real users who share one IP address.",
         "sources": [
           "owasp-api"
         ]
       },
       {
-        "what": "Someone turns off a link without permission",
-        "protect": "Check who is asking, and what they are allowed to do, on every call. Hiding the button is not enough.",
-        "cost": "A login for the safety team, and a record of who did what.",
+        "what": "Someone disables a URL without permission",
+        "protect": "Authenticate the caller and check their authorization on every request. Hiding the button is not enough.",
+        "cost": "Authentication for the trust and safety team, and an audit log.",
         "sources": [
           "owasp-api"
         ]
       },
       {
-        "what": "Someone guesses links",
-        "protect": "Use random codes, slow down people who hit many missing links, and never call a link private.",
-        "cost": "None of this makes a link secret.",
+        "what": "Someone guesses short codes",
+        "protect": "Use random codes, rate-limit clients with many 404s, and never call a short URL private.",
+        "cost": "None of this makes a short URL secret.",
         "sources": [
           "scan-study"
         ]
       },
       {
-        "what": "Someone saves a dangerous address",
-        "protect": "Accept only http and https addresses, and refuse links back to ourselves, which could loop.",
-        "cost": "Some unusual but honest links are refused.",
+        "what": "Someone saves a dangerous URL",
+        "protect": "Accept only http and https URLs, and refuse URLs that point to our own domain, which could cause a redirect loop.",
+        "cost": "Some unusual but honest URLs are refused.",
         "sources": [
           "owasp-redirect"
         ]
       },
       {
-        "what": "Someone reads or changes traffic on the way",
-        "protect": "Use HTTPS everywhere, and encrypt disks and backups.",
-        "cost": "Certificates and keys must be looked after.",
+        "what": "Someone reads or changes traffic in transit",
+        "protect": "Use TLS everywhere, and encrypt disks and backups.",
+        "cost": "Certificates and keys must be managed.",
         "sources": []
       },
       {
-        "what": "We leak personal details",
-        "protect": "Store as little as possible. A network address can point to a person, so delete it soon.",
-        "cost": "Less detail when looking into abuse.",
+        "what": "We leak personal data",
+        "protect": "Store as little as possible. An IP address can identify a person, so delete it soon.",
+        "cost": "Less detail when investigating abuse.",
         "sources": []
       }
     ],
     "constraints": [
       {
         "text": "One region",
-        "changes": "If the whole region fails, links stop opening until it is back. We accept that at 99.9%."
+        "changes": "If the whole region fails, redirects stop until it is back. We accept that at 99.9%."
       },
       {
         "text": "A small team runs it",
-        "changes": "Fewer parts is better. This is one more reason to leave out the cache and shards."
+        "changes": "Fewer components are better. This is one more reason to leave out the cache and sharding."
       },
       {
-        "text": "Common, well-known tools",
+        "text": "Widely used tools",
         "changes": "A relational database fits. A new kind of database would need a strong reason."
       }
     ],
     "recap": {
-      "choice": "One relational database with a standby, and random codes.",
-      "gives_up": "The standby mostly waits, and creating pauses if it breaks.",
-      "weakness": "The database is about 70% busy at the busiest time. It is the first part to run out.",
-      "next": "Add a cache when opens grow, then shards when storage grows."
+      "choice": "One relational database with a standby, and random base62 codes.",
+      "gives_up": "The standby serves no traffic, and creates pause if it fails.",
+      "weakness": "The database is about 70% utilised at peak. It is the first bottleneck.",
+      "next": "Add a cache when read QPS grows, then shard when storage grows."
     }
   },
   "concepts": {
     "focus": [
       {
         "goal": "durability",
-        "why": "A printed link can't be corrected, so a saved link must never be lost."
+        "why": "A printed short URL can't be corrected, so a saved URL must never be lost."
       },
       {
         "goal": "availability",
-        "why": "A link that doesn't open looks dead, so spare copies matter most here."
+        "why": "A failed redirect looks like a dead link, so redundancy matters most here."
       },
       {
         "goal": "performance",
-        "why": "Opens are 99 of every 100 requests, and they decide how many servers we need."
+        "why": "Redirects are 99 of every 100 requests, and peak QPS decides how many servers we need."
       }
     ],
     "uses": [
       {
         "concept": "load-balancing",
         "use": "now",
-        "why": "Two app servers are needed for the traffic, and a third in case one breaks."
+        "why": "Peak QPS needs two app servers, plus a third for redundancy."
       },
       {
         "concept": "indexes",
         "use": "now",
-        "why": "Every open finds one link by its code."
+        "why": "Every redirect looks up one record by its code."
       },
       {
         "concept": "unique-ids",
         "use": "now",
-        "why": "Three app servers make codes at the same time, and no two links may share one."
+        "why": "Three app servers generate codes at the same time, and every code must be unique."
       },
       {
         "concept": "copies",
         "use": "now",
-        "why": "A standby keeps every saved link if the main database breaks."
+        "why": "A standby has every saved URL if the primary fails."
       },
       {
         "concept": "backups",
         "use": "now",
-        "why": "A standby copies mistakes too, so we also need old versions."
+        "why": "Replication copies mistakes too, so we also need backups."
       },
       {
         "concept": "rate-limits",
         "use": "now",
-        "why": "Anyone can create links, so one person could make millions."
+        "why": "Anyone can create short URLs, so one client could create millions."
       },
       {
         "concept": "logins",
         "use": "now",
-        "why": "Only the safety team may turn links off."
+        "why": "Only the trust and safety team may disable URLs."
       },
       {
         "concept": "monitoring",
         "use": "now",
-        "why": "We must know when a spare is missing or the database fills up."
+        "why": "We must know when redundancy is lost or the database fills up."
       },
       {
         "concept": "caching",
         "use": "later",
-        "why": "One database can answer every open today.",
-        "when": "Opens near {growth_left} times our busiest traffic."
+        "why": "One database can handle all of today's reads.",
+        "when": "Read QPS nears {growth_left} times today's peak."
       },
       {
         "concept": "sharding",
         "use": "later",
-        "why": "All links fit on one server for the years we plan for.",
+        "why": "All the data fits on one server for the years we plan for.",
         "when": "After about {years_to_full} years, when storage passes 2,000 GB.",
         "number": {
           "id": "years_to_full",
@@ -2017,29 +2010,29 @@
       {
         "concept": "hot-keys",
         "use": "later",
-        "why": "The database already copes with all our opens, even if they are for one link.",
-        "when": "One link alone nears what the database can answer."
+        "why": "The database can handle our whole read load, even if it is all for one URL.",
+        "when": "One URL alone nears the QPS the database can handle."
       },
       {
         "concept": "cdn",
         "use": "later",
-        "why": "It would answer near users, but a turned-off link could keep working there.",
-        "when": "Many people far away find links slow to open."
+        "why": "It would redirect close to users, but a disabled URL could stay cached there.",
+        "when": "Users far away see high redirect latency."
       },
       {
         "concept": "queues",
         "use": "not needed",
-        "why": "There are only 35 creates a second, and a new link must work at once."
+        "why": "We have only 35 write QPS at peak, and a new URL must work at once."
       },
       {
         "concept": "search-index",
         "use": "not needed",
-        "why": "People open a link by its code. Nobody searches by words."
+        "why": "People look up a URL by its code. Nobody searches by words."
       },
       {
         "concept": "transactions",
         "use": "not needed",
-        "why": "Creating a link saves one record, and the database already does that as a whole."
+        "why": "Creating a URL writes one record, and a single-record write is already atomic."
       }
     ]
   }

@@ -5,7 +5,7 @@ import re
 import pytest
 
 from app import packs
-from app.packs import Pack, design_numbers, enough_running, first_limit, is_approved, load_pack, numbers, review, review_designs, run, show, work_out, works
+from app.packs import Pack, design_numbers, first_limit, is_approved, load_pack, numbers, review, review_designs, run, show, work_out, spares_for
 from app.problems import PROBLEMS
 
 ALL = [p.parent.name for p in packs.CONTENT.glob("*/pack.json")]
@@ -95,8 +95,8 @@ def test_mistakes_in_a_design_are_refused(raw):
     broken(lambda d: d["reference"]["traces"][0]["steps"][1].update({"from": "users", "to": "db"}), "no connection between users and db")
     broken(lambda d: d["reference"]["graph"]["nodes"][2].update(replicas=2), "but the numbers say")
     broken(lambda d: d["alternatives"][0]["graph"]["nodes"][-1].update(replicas=1), "Add a cache: Database is drawn")
-    broken(lambda d: (d["reference"]["graph"]["nodes"][2].update(replicas=4), d["reference"]["sizes"][1].update(spares=2)), "a spare it doesn't need")
-    broken(lambda d: (d["reference"]["graph"]["nodes"][2].update(replicas=2), d["reference"]["sizes"][1].update(spares=0)), "misses the target")
+    broken(lambda d: (d["reference"]["graph"]["nodes"][2].update(replicas=4), d["reference"]["sizes"][1].update(spares=2)), "but our rule gives 1")
+    broken(lambda d: (d["reference"]["graph"]["nodes"][2].update(replicas=2), d["reference"]["sizes"][1].update(spares=0)), "but our rule gives 1")
     broken(lambda d: d["alternatives"][1]["graph"]["nodes"][3].update(shards=4), "Link Store is drawn")
     broken(lambda d: d["reference"]["sizes"].pop(), "needs its size explained")
     broken(lambda d: d["bad"][3].update(seen_by_simulator=True), "passes the bad design")
@@ -144,9 +144,8 @@ def test_design_numbers_checked_by_hand():
     assert n["cache_leaves"] == pytest.approx(34.72 + 694.44, abs=0.1)
     assert n["restore_minutes"] == pytest.approx(304.2, abs=0.1) and n["minutes_allowed"] == pytest.approx(43.2)
     assert n["clash_six"] == pytest.approx(31.1, abs=0.1) and n["codes_five"] == 916_132_832 < n["links_total"]
-    assert enough_running(1, 2, 0.99) == pytest.approx(0.9999)
-    assert enough_running(2, 3, 0.99) == pytest.approx(0.99 ** 3 + 3 * 0.99 ** 2 * 0.01)
-    assert works(pack, pack.designs.reference) == pytest.approx(0.9995, abs=1e-5)
+    assert [spares_for(n, 0.999) for n in (1, 2, 10, 18)] == [1, 1, 1, 2]
+    assert spares_for(1, 0.9999, True) == 2 and spares_for(2, 0.9999) == 1
 
 
 def test_the_cache_design_really_needs_its_cache():

@@ -1,4 +1,5 @@
 """Steps 4 to 7: the learner's own design is tested with the learner's own numbers, and never contradicts the pack."""
+import itertools
 import json
 
 import pytest
@@ -7,7 +8,7 @@ from fastapi.testclient import TestClient
 from app import packs, practice
 from app import practice_design as steps
 from app.main import app
-from app.practice_design import Counts, DesignLesson, DesignSteps, known, sizing, too_few, view
+from app.practice_design import Counts, DesignLesson, DesignSteps, known, sizing, view
 
 client = TestClient(app)
 URL = "/api/practice/url-shortener/design"
@@ -59,36 +60,95 @@ def test_our_answer_is_the_packs_own_design(built, assumptions, design):
 def test_our_answer_passes_for_every_allowed_number(built, edge, target, with_cache):
     values = known(built, {i.id: getattr(i, edge) for i in built.lesson.steps.inputs}, target, KEPT)
     result = steps.test(built, values, counts(sizing(built, values, with_cache)))
-    assert result.passed and not result.extra, result
+    assert result.passed and all(c.kind == "works" for c in result.checks), result
 
 
-def test_the_spares_sum_agrees_with_the_packs():
-    for need, spares in ((1, 1), (2, 1), (4, 2), (18, 3)):
-        assert too_few(need, spares, 0.99) == pytest.approx(1 - packs.enough_running(need, need + spares, 0.99))
+def test_a_stricter_target_adds_a_standby_and_not_capacity(built):
+    size = lambda target: {r["part"]: r["copies"] for r in sizing(built, known(built, {}, target, KEPT), False)}
+    assert size(0.99) == size(0.999) == {"lb": 2, "app": 3, "db": 2} and size(0.9999) == {"lb": 2, "app": 3, "db": 3}
 
 
-@pytest.mark.parametrize("change, says", [
-    ({"app": 1}, "3,507 requests a second arrive, but yours can handle 2,000"), ({"app": 2}, "If one app server dies, only about 57%"),
-    ({"lb": 1}, "If your only load balancer dies, nothing works"), ({"db": 1}, "kept in only one place")])
-def test_a_weak_design_is_told_exactly_what_is_wrong(built, change, says):
-    result = steps.test(built, known(built, {}, None, KEPT), Counts(**{"lb": 2, "app": 3, "cache": 0, "db": 2, "shards": 1} | change))
-    assert not result.passed and any(says in c.say for c in result.checks if not c.ok)
+def tried(built, target=None, assumptions=None, **change):
+    return steps.test(built, known(built, assumptions or {}, target, KEPT), Counts(**{"lb": 2, "app": 3, "cache": 0, "db": 2, "shards": 1} | change))
 
 
-def test_the_learners_own_target_counts(built):
-    ours = Counts(lb=2, app=3, cache=0, db=2, shards=1)
-    result = steps.test(built, known(built, {}, 0.9999, KEPT), ours)
-    assert not result.passed and "Your target is 99.99%" in result.checks[-1].say
+@pytest.mark.parametrize("change, kind, says", [
+    ({"app": 1}, "breaks", "about 3,500 QPS arrives, and yours can handle about 2,000"), ({"app": 2}, "watch", "about 4 in 10 requests fail"),
+    ({"lb": 1}, "breaks", "load balancer is a single point of failure"), ({"db": 1}, "breaks", "only place the data is stored"),
+    ({"assumptions": {"years_kept": 10}}, "breaks", "3,600 GB")])
+def test_a_weak_design_is_told_what_happens_and_why(built, change, kind, says):
+    assert [c.kind for c in tried(built, **change).checks if says in c.say] == [kind]
 
 
-def test_links_must_fit(built):
-    result = steps.test(built, known(built, {"years_kept": 10}, None, KEPT), Counts(lb=2, app=3, cache=0, db=2, shards=1))
-    assert not result.passed and any("3,650 GB" in c.say for c in result.checks if not c.ok)
+@pytest.mark.parametrize("change", [{"target": 0.9999}, {"assumptions": {"opens_per_link": 120}}, {"assumptions": {"years_kept": 6}}, {"app": 9}, {"lb": 5}, {"db": 3}])
+def test_nobody_fails_over_a_small_difference_in_a_guess(built, change):
+    """A design near our own is fine. No made-up precision, such as 99.989% against 99.99%."""
+    result = tried(built, **change)
+    assert result.passed and not any("Estimated availability" in c.say or "99.98" in c.say for c in result.checks), result
 
 
-def test_too_many_parts_pass_but_are_pointed_out(built):
-    result = steps.test(built, known(built, {}, None, KEPT), Counts(lb=2, app=9, cache=0, db=2, shards=1))
-    assert result.passed and "3 app servers" in result.extra
+def test_each_change_affects_only_what_it_should(built):
+    found = {s.name: {r.name: (r.now, r.then) for r in s.rows} for s in tried(built).scenarios}
+    reads, urls, longer, strict = (found[n] for n in ("Read traffic grows 10 times", "Writes grow 10 times, reads stay the same", "You keep data 10 times longer", "The availability target rises to 99.99%"))
+    same = lambda rows, part: rows[part][0] == rows[part][1]
+    assert not same(reads, "App server") and reads["Cache"][0] == "none"
+    assert "shards" in urls["Database"][1] and "Cache" not in urls and "shards" in longer["Database"][1]
+    assert same(longer, "App server") and same(longer, "Load balancer")
+    assert "shards" not in strict["Database"][1] and not same(strict, "Database")
+
+
+@pytest.mark.parametrize("urls", [1e3, 1e5, 1e6, 1e7, 1e9])
+@pytest.mark.parametrize("opens", [1, 100, 10000])
+@pytest.mark.parametrize("years", [1, 5, 50])
+@pytest.mark.parametrize("cache", [0, 2])
+def test_each_lesson_agrees_with_its_rows(built, urls, opens, years, cache):
+    reads, writes, longer, strict = tried(built, assumptions={"links_per_day": urls, "opens_per_link": opens, "years_kept": years}, cache=cache).scenarios
+    moved = lambda s: {r.name for r in s.rows if r.now != r.then}
+    assert ("you add more of them" in reads.lesson) is ("App server" in moved(reads))
+    assert ("add a cache first" in reads.lesson) is any(r.name == "Cache" and r.now == "none" for r in reads.rows)
+    assert ("more shards" in reads.lesson) is ("Database" in moved(reads))
+    assert ("Sharding helps" in writes.lesson) is ("Database" in moved(writes)) and ("App server" in moved(writes)) is ("you add more of them" in writes.lesson)
+    assert moved(longer) == ({"Database"} if "Only the database changes" in longer.lesson else set())
+    assert moved(strict) == {"Database"}
+
+
+def test_the_reason_for_sharding_is_the_real_one(built):
+    """Checked by hand from the three inputs, for hundreds of combinations."""
+    for urls, opens, busy, years, size in itertools.product((1e3, 5e5, 1e6, 1e7), (1, 100, 200, 5000), (1, 3, 20), (1, 5, 50), (100, 500, 5000)):
+        numbers = {"links_per_day": urls, "opens_per_link": opens, "busy_factor": busy, "years_kept": years, "bytes_per_link": size}
+        s = tried(built, assumptions=numbers).scenarios[1]
+        rows = {r.name: (r.now, r.then) for r in s.rows}
+        new_cache = rows.get("Cache", ("",))[0] == "none"
+        assert new_cache is ("takes reads away" in s.lesson), numbers
+        if rows["Database"][0] == rows["Database"][1]:
+            assert "Sharding helps" not in s.lesson and ("still has room for both" in s.lesson) is not new_cache, numbers
+        elif "storage is the main" in s.lesson:
+            assert urls * 10 * 365 * years * size * 2 / 1e9 > 2000, numbers
+        elif "write QPS is the main" in s.lesson:
+            assert urls * 10 / 86400 * busy > 5000, numbers
+        else:
+            assert "the total of reads and writes" in s.lesson, numbers
+
+
+def test_the_design_test_never_contradicts_itself(built):
+    for opens, urls, lb, app, cache, db, shards in itertools.product((100, 117, 200, 1000), (1e6, 1.1e6), (1, 2), (2, 3, 4), (0, 1, 2), (1, 2), (1, 2)):
+        said = [(c.kind, c.say) for c in tried(built, assumptions={"opens_per_link": opens, "links_per_day": urls}, lb=lb, app=app, cache=cache, db=db, shards=shards).checks]
+        risky = any(k == "breaks" and ("single point" in t or "only one cache" in t) for k, t in said)
+        assert risky is not any(t.startswith("No single point") for _, t in said), said
+        assert not any(k == "watch" and "Shard the database to add" in t for k, t in said), said
+
+
+def test_one_cache_server_is_only_a_risk_when_the_database_needs_it(built):
+    kind = lambda **more: next(c.kind for c in tried(built, cache=1, **more).checks if "only one cache server" in c.say)
+    assert kind() == "watch" and kind(assumptions={"opens_per_link": 1000}, app=20) == "breaks"
+
+
+def test_just_over_a_limit_does_not_change_the_architecture(built):
+    """1.1 million URLs a day needs 2,007 GB against a 2,000 GB guess. That is no reason to shard."""
+    values = known(built, {"links_per_day": 1.1e6}, None, KEPT)
+    assert values["shards_needed"] == 1 and sizing(built, values, False)[-1]["shards"] == 1
+    said = next(t["meaning"] for t in practice.tasks(built.lesson, {"links_per_day": 1.1e6}) if t["id"] == "storage_gb")
+    assert "right around" in said and "must be sharded" not in said
 
 
 def fits(shown, key):
@@ -99,7 +159,7 @@ def test_advice_follows_the_learners_numbers(built):
     ours, big = (view(built, known(built, a, None, KEPT)) for a in ({}, {"links_per_day": 1e9, "years_kept": 50}))
     assert fits(ours, "database")["Relational, such as PostgreSQL or MySQL"] == fits(big, "database")["Key-value, such as DynamoDB"] == "ours"
     text = json.dumps(big, ensure_ascii=False)
-    assert "Yes, 9 symbols" in text and "only 35" not in text and "Yes, 7 symbols" not in text
+    assert "Yes, 9 characters" in text and "only 35" not in text and "Yes, 7 characters" not in text
     assert "only 35" in json.dumps(ours)
 
 
@@ -115,7 +175,7 @@ def test_later_steps_follow_the_chosen_features(built):
     ids = {q["id"] for q in without["questions"]}
     assert "off_call" not in ids and "redirect" not in ids
     kinds = lambda shown: {f["text"]: f["kind"] for f in shown["fields"]}
-    assert kinds(without)["Whether the link is on or off"] == "extra" and kinds(everything)["How many times it was opened"] == "ours"
+    assert kinds(without)["Status (active or disabled)"] == "extra" and kinds(everything)["Click count"] == "ours"
 
 
 def test_bad_requests_are_refused(preview):
@@ -135,7 +195,7 @@ def test_steps_that_disagree_with_the_pack_are_refused(built):
             DesignLesson(lesson=built.lesson, steps=DesignSteps.model_validate(copy))
     broken(lambda s: s["questions"][0]["options"][0].update(fit="ours"), "exactly one")
     broken(lambda s: s["decisions"][0].update(question="Which colour?"), "doesn't compare")
-    broken(lambda s: s["decisions"][1]["swaps"][0].__setitem__(1, "Yes, {counter_symbols} symbols"), "what the pack says")
+    broken(lambda s: s["decisions"][1]["swaps"][0].__setitem__(1, "Yes, {counter_symbols} characters"), "what the pack says")
     broken(lambda s: s["decisions"][0]["changes"]["Key-value, such as DynamoDB"].update(limit="0"), "own answer must stand")
     broken(lambda s: s["parts"][3]["change"].update(note="{nothing}"), "never worked out")
 

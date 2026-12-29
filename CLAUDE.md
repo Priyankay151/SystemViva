@@ -14,3 +14,6 @@ Read `docs/PROJECT.md` before planning or coding. Track progress in `docs/PLAN.m
 - Model output must pass through checks in our code before it changes anything.
 - Keep it simple: Python, FastAPI and plain JavaScript. Ask before adding a dependency.
 - Ask before pushing, deploying or doing anything that spends many credits.
+- Learner-facing text follows section 16 of `docs/REQUIREMENTS.md`: interview terms, clear sentences.
+- After adding or changing a problem in `content/`, run the `problem-reviewer` agent for each of its jobs (correct, language, flow, then confirm) and fix what it confirms before asking for approval.
+- When the owner gives feedback on a problem or a screen, add the general rule to `docs/FEEDBACK.md` in the same piece of work. Update the `problem-reviewer` agent, and add a test for every problem if code can check it. Read that file before writing a new problem.

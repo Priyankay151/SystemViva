@@ -16,7 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from . import packs, practice_design
-from .packs import Strict, fill, show, work_out
+from .packs import ROUGH, Strict, fill, show, work_out
 from .practice import Write
 from .practice_design import NAMES, Counts, DesignLesson, Fit, Kind, sizing
 
@@ -112,13 +112,18 @@ def known(built: RunLesson, values: dict[str, float], counts: Counts | None, cho
         counts = Counts(**{"cache": 0} | {r["part"]: r["copies"] for r in rows}, shards=rows[-1]["shards"])
     saved = next(q for q in built.design.steps.questions if q.id == "saved")
     chosen = choices.get("saved", -1)
-    room = limits(values, counts)
+    reads = next(q for q in built.design.steps.questions if q.id == "reads").options
+    read = choices.get("reads", -1)
+    room = {part: 1.0 if 1 / ROUGH <= times < 1 else times for part, times in limits(values, counts).items()}  # just over is still a guess
     space = values["storage_gb"] * values["index_factor"]
     down = 1 - values["target"]
     return values | {
+        "servers": float(counts.lb + counts.app + counts.cache + counts.db * counts.shards),
         "counts": counts, "limits": room, "room": _times(min(room.values())),
         "cache_used": float(counts.cache > 0), "shards": float(counts.shards), "more_standbys": float(counts.db > 2),
         "good_saved": float(not 0 <= chosen < len(saved.options) or saved.options[chosen].fit == "ours"),
+        "no_standby": float(counts.db == 1), "standby": float(counts.db > 1),
+        "reads_replica": float(counts.db > 1 and 0 <= read < len(reads) and reads[read].fit != "ours"),
         "reads_most": float(values["opens_busy"] > values["creates_busy"]), "strict": float(values["target"] > 0.9995),
         "down": 30 * 24 * 60 * down, "one_in": round(1 / down),
         "app_spares": max(0, counts.app - math.ceil(values["total_busy"] / values["limit_service"])),
@@ -139,14 +144,14 @@ def _times(room: float) -> float:
 
 def _say(text: str, values: dict) -> str:
     room = values["room"]
-    return fill(text.replace("{full}", "go past your busiest time" if room == 1 else f"reach {show(room)} times your busiest time"), values)
+    return fill(text.replace("{full}", "go past your peak QPS" if room <= 1 else f"reach {show(room)} times your peak QPS"), values)
 
 
 def _full(times: float) -> str:
-    """For example "full at about 1.4 times your busiest traffic"."""
+    """For example "overloaded above about 1.4 times your peak QPS"."""
     if times < 1:
-        return "already too small for your busiest traffic. Go back and test your design again"
-    return "full as soon as you go past your busiest traffic" if _times(times) == 1 else f"full at about {show(_times(times))} times your busiest traffic"
+        return "already overloaded at your peak traffic, so add capacity here first"
+    return "at its limit at your peak QPS, so it has no room to grow" if _times(times) == 1 else f"overloaded above about {show(_times(times))} times your peak QPS"
 
 
 def _applies(formula: str, values: dict) -> bool:
@@ -165,10 +170,10 @@ def _first_limit(values: dict) -> dict:
     least = min(room.values())
     options = []
     for part, times in room.items():
-        first = times <= least * 1.05  # two parts can run out together
-        say = f"{_full(times)[0].upper()}{_full(times)[1:]}."
-        options.append({"text": f"The {NAMES[part]}{'s' if part in ('lb', 'app') else ''}", "keep": None, "fit": "ours" if first else "poor", "effect": say, "rows": []})
-    return {"id": "first_limit", "section": "Failures and growth", "ask": "Traffic keeps growing. Which part of your design is full first?",
+        first, close = times <= least * 1.05, times <= least * 1.3  # with guesses, a close second isn't a mistake
+        say = f"{_full(times)[0].upper()}{_full(times)[1:]}." + ("" if first or not close else " It comes just after the first bottleneck, and with rough numbers either could be first.")
+        options.append({"text": f"The {NAMES[part]}{'s' if part in ('lb', 'app') else ''}", "keep": None, "fit": "ours" if first else "fine" if close else "poor", "effect": say, "rows": []})
+    return {"id": "first_limit", "section": "Failures and growth", "ask": "Traffic keeps growing. Which component in your design becomes the bottleneck first?",
             "fact": True, "experienced": False, "options": options}
 
 
@@ -179,55 +184,56 @@ def recap(values: dict) -> list[list[str]]:
     def many(n: int, name: str) -> str:
         return f"{show(n)} {name}{'' if n == 1 else 's'}"
     built = [many(c.lb, "load balancer"), many(c.app, "app server"), *([many(c.cache, "cache server")] if c.cache else []),
-             many(c.db * c.shards, "database server") + (f" ({many(c.shards, 'shard')}, {c.db} copies of each)" if c.shards > 1 else "")]
+             many(c.db * c.shards, "database server") + (f" ({many(c.shards, 'shard')}, {many(c.db, 'server')} in each)" if c.shards > 1 else "")]
     pause = values["good_saved"] and c.db == 2
     full = values["years_full"]
     rows = [["What you built", f"{', '.join(built)}. That is {show(c.lb + c.app + c.cache + c.db * c.shards)} servers in all."],
-            ["What it gives up", ("The standby databases mostly wait." if c.db * c.shards > 2 else "The standby database mostly waits." if c.db > 1 else "There is no spare database, so a failure can lose links.")
-             + (" Creating pauses if one breaks, because every link must be saved twice." if pause else "")
-             + (" A changed link may stay in the cache for a while." if c.cache else "")],
-            ["Its weakest part", f"The {NAMES[first]}{'s' if first in ('lb', 'app') else ''}, {_full(room[first])}."],
-            ["When space runs out", f"After about {full:.1f} years, if links keep coming at the same pace." if full < 100 else "Not for more than 100 years."]]
+            ["The trade-offs", ("You chose to read from replicas, so a new or disabled URL may be out of date for a moment. Our sizing still assumes that the primary serves all reads." if values["reads_replica"] and c.db > 1
+              else "There is no standby database, so a failure can lose data." if c.db == 1 else "The standby databases serve no traffic." if c.db * c.shards > 2 else "The standby database serves no traffic.")
+             + (" Creates pause if a standby fails, because replication is synchronous." if pause else "")
+             + (" A disabled URL may stay in the cache until its TTL expires, unless you also delete it there." if c.cache else "")],
+            ["The bottleneck", f"The {NAMES[first]}{'s' if first in ('lb', 'app') else ''}, {_full(room[first])}."],
+            ["When storage runs out", f"After about {full:.1f} years, if new URLs keep coming at the same rate." if full < 100 else "Not for more than 100 years."]]
     if first != "db":
-        grow = f"Add more {NAMES[first]}s first. That is easy, because they keep no links." if first != "cache" else "Add more cache servers first."
+        grow = f"Add more {NAMES[first]}s first. That is easy, because they are stateless." if first != "cache" else "Add more cache servers first."
     elif not c.cache and values["reads_most"]:
-        grow = "Add a cache when opens grow, then split the links into shards when space or creating grows."
+        grow = "Add a cache when read QPS grows, then shard the database when storage or write QPS grows."
     else:
-        grow = "Split the links into more shards." if c.shards > 1 else "Split the links into shards."
+        grow = "Add more shards." if c.shards > 1 else "Shard the database."
     return [*rows, ["What to do next as it grows", grow]]
 
 
 def _rate(amount: float) -> str:
-    return f"{amount:.2g}" if amount < 10 else show(round(amount))
+    return packs.about(amount) if amount < 10 else packs.rough(amount)
 
 
 def diagram(values: dict) -> dict:
     """The whole design, ready to draw. The page shows less of it to beginners."""
-    c, handles = values["counts"], {k: f"One handles {show(values[f'limit_{k}'])} a second" for k in ("load_balancer", "service", "cache", "database")}
+    c, handles = values["counts"], {k: f"One handles {show(values[f'limit_{k}'])} QPS" for k in ("load_balancer", "service", "cache", "database")}
     missed = values["missed_busy"] if c.cache else values["total_busy"]
     waits = values["good_saved"]
 
     def part(i: str, kind: str, name: str, copies: int, load: float, limit: str, does: str, **more) -> dict:
-        return {"id": i, "kind": kind, "name": name, "copies": copies, "shards": 1, "load": f"{_rate(load)} a second", "handles": limit, "does": does, **more}
-    parts = [part("users", "traffic", "Users", 1, values["total_busy"], "", "They create and open links."),
-             part("lb", "traffic", "Load balancer", c.lb, values["total_busy"], handles["load_balancer"], "Spreads requests over the app servers, and stops using one that dies."),
+        return {"id": i, "kind": kind, "name": name, "copies": copies, "shards": 1, "load": f"{_rate(load)} QPS", "handles": limit, "does": does, **more}
+    parts = [part("users", "traffic", "Users", 1, values["total_busy"], "", "They create and open short URLs."),
+             part("lb", "traffic", "Load balancer", c.lb, values["total_busy"], handles["load_balancer"], "Spreads requests across the app servers, and stops sending traffic to one that fails."),
              part("app", "compute", "App server", c.app, values["total_busy"], handles["service"],
-                  "Makes codes, checks addresses and answers opens. It keeps no links itself, so any of them can answer any request.")]
+                  "Generates codes, validates URLs and serves redirects. It is stateless, so any server can handle any request.")]
     edges = [["users", "lb", _rate(values["total_busy"])], ["lb", "app", _rate(values["total_busy"])]]
     if c.cache:
         parts.append(part("cache", "fast", "Cache", c.cache, values["opens_busy"], handles["cache"],
-                          "Keeps quick copies of popular links, so most opens never reach the database."))
+                          "Keeps popular URLs in memory, so most reads never reach the database."))
         edges.append(["app", "cache", _rate(values["opens_busy"])])
-    keeps = "Keeps every link safely, and refuses a code that is already used."
+    keeps = "Stores every URL durably, and rejects a code that is already used."
     if c.db > 1:
-        keeps += (" A new link is ready only when a standby has it too." if waits else " The standby gets each new link a moment later.") + " If the main copy dies, a standby takes over."
+        keeps += (" Replication is synchronous: a create is confirmed only when a standby has it too." if waits else " A create is confirmed before the standby has it, so a failover can lose the newest URLs.") + " If the primary fails, we fail over to a standby."
     if c.shards > 1:
-        keeps += " The links are split by code, so each open goes straight to one shard."
+        keeps += " The shard key is the short code, so each read goes to one shard."
     parts.append(part("db", "data", "Database", c.db, missed / c.shards, handles["database"], keeps) | {"shards": c.shards})
     edges.append(["app", "db", _rate(missed)])
     return {"parts": parts, "edges": edges, "helpers": [
-        {"name": "Monitoring", "under": "app", "does": "Watches speed, failures and spares, and wakes someone when too many opens fail."},
-        {"name": "Backups", "under": "db", "does": "A copy every day, because a standby copies mistakes too. Practise restoring one."}]}
+        {"name": "Monitoring", "under": "app", "does": "Tracks p95 latency, QPS, error rate and server health, and pages an engineer when the redirect error rate is too high."},
+        {"name": "Backups", "under": "db", "does": "Taken every day, because replication copies mistakes too. Test a restore regularly."}]}
 
 
 def view(built: RunLesson, values: dict) -> dict:
@@ -267,21 +273,23 @@ def ready(problem_id: str) -> bool:
 
 
 WHEN = {"cache_used": "they use a cache", "shards - 1": "they use shards", "more_standbys": "they have two or more standbys",
-        "1 - good_saved": "they chose not to wait for two copies", "kept_2": "they included turning links off",
-        "1 - kept_2": "they left out turning links off", "1 - reads_most": "creating is at least as busy as opening", "strict": "their target is 99.99%"}
+        "standby * (1 - good_saved)": "they confirm without waiting for the standby", "standby": "they have a standby", "no_standby": "they have no standby", "no_standby * (shards - 1)": "they use shards without a standby", "1 - app_spares": "they have no spare app server",
+        "1 - good_saved": "they confirm without waiting for the standby", "kept_2": "they included disabling URLs",
+        "1 - kept_2": "they left out disabling URLs", "1 - reads_most": "write QPS is at least as high as read QPS", "strict": "their target is 99.99%",
+        "reads_replica": "they read from replicas", "kept_2 * good_saved * (1 - more_standbys)": "they included disabling URLs, and creates wait"}
 
 
 def review(built: RunLesson) -> str:
     values, s = ours(built), built.steps
     choice = {"ours": "Our choice", "fine": "Also fine", "possible": "Possible, but others fit better", "poor": "Poor fit here"}
-    fact = {"ours": "Right", "poor": "Not this one"}
+    fact = {"ours": "Right", "fine": "Close", "poor": "Not this one"}
     lines = [f"# {built.design.lesson.pack.title}: steps 8 to 10", "",
              f"**Status: {'approved' if approved(built) else 'waiting for the owner'}.** "
              "Made by `python -m app.practice_run review`. Change `practice-run.json`, not this file.", "",
              "Shown with our own numbers and design. Lines starting with **If** apply when the learner decided something different.", ""]
     for number, section in enumerate(("Failures and growth", "Running it", "Security and constraints"), 8):
         lines += [f"## {number}. {section}", ""]
-        for title, items in ((("What would you watch?", s.watch),) if number == 9 else (("What else would you do? (experienced only)", s.protect),) if number == 10 else ()):
+        for title, items in ((("Which metrics would you monitor?", s.watch),) if number == 9 else (("What else would you do? (experienced only)", s.protect),) if number == 10 else ()):
             lines += [f"**{title}**", "", "| Item | We say | Feedback |", "|---|---|---|",
                       *(f"| {i.text} | {'Yes' if i.kind != 'poor' else 'Leave it out'} | {_say(i.note, values)} |" for i in items), ""]
         for q in (q for q in s.questions if q.section == section):

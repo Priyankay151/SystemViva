@@ -150,7 +150,7 @@ class Reference(Strict):
     id: str
     name: str
     summary: str
-    traffic: float = Field(ge=1)  # sized for this many times our busiest traffic
+    traffic: float = Field(ge=1)  # sized for this many times our peak traffic
     graph: Graph
     sizes: list[Size]
     parts: list[PartReason]
@@ -161,7 +161,7 @@ class Alternative(Strict):
     id: str
     name: str
     summary: str
-    traffic: float = Field(ge=1)  # sized for this many times our busiest traffic
+    traffic: float = Field(ge=1)  # sized for this many times our peak traffic
     graph: Graph
     sizes: list[Size]
     right_when: str
@@ -369,23 +369,13 @@ def needed(reason: Reason, values: dict[str, float]) -> int:
     return math.ceil(work_out(reason.amount, values) / work_out(reason.one_handles, values))
 
 
-def enough_running(need: int, total: int, up: float) -> float:
-    """The share of time that at least `need` of `total` machines work, if they fail independently."""
-    return sum(math.comb(total, k) * up ** k * (1 - up) ** (total - k) for k in range(need, total + 1))
-
-
-def works(pack: Pack, design: "Reference | Alternative", fewer: str = "") -> float:
-    """The share of opens that work. `fewer` takes one spare away from that part, to see if it was needed."""
-    values, kind, total = design_numbers(pack) | {"traffic": design.traffic}, {n.id: n.type for n in design.graph.nodes}, 1.0
-    for size in design.sizes:
-        # Each shard needs one main copy. A lost shard only affects its own links, so shards don't multiply.
-        need = 1 if kind[size.part] == "database" else max(needed(x, values) for x in size.reasons)
-        total *= enough_running(need, need + size.spares - (size.part == fewer), values["server_up"])
-    return total
+def spares_for(need: int, target: float, database: bool = False) -> int:
+    """One spare for every ten servers, and at least one. A 99.99% target adds a second standby to each database shard."""
+    return math.ceil(need / 10) + (database and target >= 0.9999)
 
 
 def check_sizes(pack: Pack, design: "Reference | Alternative") -> list[str]:
-    """No count in a diagram may be a guess: each must be exactly what the numbers need, plus spares that earn their place."""
+    """No count in a diagram may be a guess: each must be what the numbers need, plus spares by one simple rule."""
     values, wrong = design_numbers(pack) | {"traffic": design.traffic}, []
     if sorted(s.part for s in design.sizes) != sorted(n.id for n in design.graph.nodes if n.type != "client"):
         return [f"Every part of {design.name} needs its size explained."]
@@ -394,10 +384,9 @@ def check_sizes(pack: Pack, design: "Reference | Alternative") -> list[str]:
         drawn, right = (n.shards, n.replicas), (need, 1 + size.spares) if n.type == "database" else (1, need + size.spares)
         if drawn != right:
             wrong.append(f"{design.name}: {n.label} is drawn as {drawn} but the numbers say {right} (shards, copies).")
-        if works(pack, design, fewer=size.part) >= values["target"]:
-            wrong.append(f"{design.name}: {n.label} has a spare it doesn't need.")
-    if works(pack, design) < values["target"]:
-        wrong.append(f"{design.name} misses the target: {works(pack, design):.4%}.")
+        rule = spares_for(1, values["target"], True) if n.type == "database" else spares_for(need, values["target"])
+        if size.spares != rule:
+            wrong.append(f"{design.name}: {n.label} has {size.spares} spare, but our rule gives {rule}.")
     return wrong
 
 
@@ -406,8 +395,7 @@ def fill(text: str, values: dict[str, float]) -> str:
     def number(match: re.Match) -> str:
         if match[1] not in values:
             raise ValueError(f"{match[1]} is used in a sentence but never worked out.")
-        value = values[match[1]]
-        return f"{value:.2g}" if value < 10 else show(value)  # "about 5.479 years" claims too much
+        return about(values[match[1]])
     return re.sub(r"\{([a-z_]+)\}", number, text)
 
 
@@ -547,6 +535,19 @@ def approve(pack_id: str, stage: str) -> None:
     (CONTENT / pack_id / "approval.json").write_text(json.dumps(saved, indent=2) + "\n")
 
 
+ROUGH = 1.2  # the inputs are guesses, so being up to 20% over a limit is a warning, never a failure
+
+
+def about(number: float) -> str:
+    """For sentences. Nobody needs 11.57 QPS or 43.2 minutes."""
+    return f"{number:.2g}" if number < 10 else f"{number:.0f}" if number < 1000 else show(number)
+
+
+def rough(number: float) -> str:
+    """Two digits are enough for a number that follows from guesses, such as 3,500 for 3,507."""
+    return show(float(f"{number:.2g}"))
+
+
 def show(number: float) -> str:
     """Rounded for reading: false precision would suggest we know more than we do."""
     for size, word in ((1e12, " trillion"), (1e9, " billion"), (1e6, " million")):
@@ -574,7 +575,7 @@ def working(formula: str, values: dict[str, float], name: dict[str, str]) -> str
 def picture(graph: Graph) -> list[str]:
     def text(n) -> str:
         counts = ([f"{n.shards} shards"] if n.shards > 1 else []) + (
-            [("each with " if n.shards > 1 else "") + "1 main, 1 standby" if n.standby and n.replicas == 2 else f"{n.replicas} copies"] if n.replicas > 1 else [])
+            [("each with " if n.shards > 1 else "") + "1 primary, 1 standby" if n.standby and n.replicas == 2 else f"{n.replicas} copies"] if n.replicas > 1 else [])
         return n.label + (f"<br/>{', '.join(counts)}" if counts else "")
     return ["```mermaid", "flowchart LR", *(f'    {n.id}["{text(n)}"]' for n in graph.nodes),
             *(f"    {e.source} --> {e.target}" for e in graph.edges), "```"]
@@ -594,11 +595,10 @@ def review_designs(pack: Pack) -> str:
 
     def tested(design) -> list[str]:
         """How many of each part, with the working, then what the simulator says."""
-        v, up, out = values | {"traffic": design.traffic}, values["server_up"], []
-        out += [f"#### How many of each, for {design.traffic:g} times our busiest traffic" if design.traffic > 1
-                else "#### How many of each, for our busiest traffic", "",
+        v, out = values | {"traffic": design.traffic}, []
+        out += [f"#### How many of each, for {design.traffic:g} times our peak traffic" if design.traffic > 1
+                else "#### How many of each, for our peak traffic", "",
                 "| Part | What it must cope with | Needed | Spare | Total |", "|---|---|---|---|---|"]
-        chances = []
         for s in design.sizes:
             n, need = design.graph.node(s.part), max(needed(x, v) for x in s.reasons)
             why = "<br/>".join(f"{x.what}: {show(work_out(x.amount, v))} ÷ {show(work_out(x.one_handles, v))} {x.unit} = "
@@ -606,25 +606,20 @@ def review_designs(pack: Pack) -> str:
             sharded = n.type == "database" and need > 1
             total = f"{need} shards × {n.replicas} copies = {need * n.replicas}" if sharded else str(n.replicas)
             out.append(f"| {n.label} | {why} | {need} | {s.spares}{' for each shard' if sharded else ''} | **{total}** |")
-            each = 1 if n.type == "database" else need
-            chances.append((n.label, 1 - enough_running(each, each + s.spares, up), 1 - enough_running(each, each + s.spares - 1, up)))
-        out += ["", f"**Why these spares?** We assume each server works {up:.0%} of the time. This is how often too few would be running:", "",
-                "| Part | With one spare fewer | With these spares |", "|---|---|---|",
-                *(f"| {label} | {fewer:.2%} | {these:.3%} |" for label, these, fewer in chances), "",
-                f"Together, enough parts are running **{works(pack, design):.2%}** of the time. The target is {values['target']:.1%}. "
-                "Taking one spare away from any part would miss it. This leaves out the minute or two a standby needs to take over.", ""]
+        out += ["", "**Why these spares?** One spare for every ten servers, and at least one, so that one failure doesn't stop the system. "
+                "It is a rule of thumb: real teams load-test and choose their own.", ""]
         times, part = first_limit(pack, design.graph)
         return out + [f"**Simulator:** passes at this traffic, and still passes after losing any one copy. "
-                      f"{part} is the first limit, at about {times:.1f} times our busiest traffic."]
+                      f"{part} is the first limit, at about {times:.1f} times our peak traffic."]
 
     lines = [f"# {pack.title}: designs", "",
              f"**Status: {'approved' if is_approved(pack, 'designs') else 'waiting for the owner'}.** "
              "Made by `python -m app.packs review`. Change `pack.json`, not this file.", "",
              "This is **one good design, not the only right one.**", "",
              "## What the sizes are based on",
-             "Number needed = the work at the busiest time ÷ what one can handle, rounded up. Then we add spares until the design "
-             "meets the 99.9% target.", "", "| One of these | Handles, in our simulator |", "|---|---|",
-             *(f"| {k.replace('_', ' ').replace('service', 'app server').capitalize()} | {CAPACITY[k]:,} requests a second |"
+             "Number needed = the peak load ÷ what one can handle, rounded up. Then we add one spare "
+             "for every ten servers, and at least one.", "", "| One of these | Handles, in our simulator |", "|---|---|",
+             *(f"| {k.replace('_', ' ').replace('service', 'app server').capitalize()} | {CAPACITY[k]:,} QPS |"
                for k in ("load_balancer", "service", "cache", "database")), "",
              "These limits are chosen for teaching. Real ones depend on the machine and the work, so a real team measures them.", "",
              "| Other assumptions | Value | Why |", "|---|---|---|",

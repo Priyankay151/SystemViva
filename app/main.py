@@ -28,6 +28,7 @@ from .speech import (MAX_AUDIO_BYTES, MAX_SECONDS, MAX_SPOKEN, SpeechError, chec
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 TEMPLATE = json.loads((ROOT / "content" / "template.json").read_text())
+GLOSSARY = json.loads((ROOT / "content" / "glossary.json").read_text())
 app = FastAPI(title="SystemViva")
 
 
@@ -405,6 +406,12 @@ def complete_diagram(problem_id: str) -> dict:
 @app.get("/build")
 def build() -> FileResponse:
     return FileResponse(ROOT / "static" / "build.html")
+
+
+@app.get("/api/glossary")
+def glossary() -> list[dict]:
+    """Interview terms and what they mean, used by every problem."""
+    return GLOSSARY
 
 
 @app.get("/api/template")

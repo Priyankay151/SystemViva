@@ -54,3 +54,18 @@ Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown wo
 - [ ] 8. Test with 3 to 5 people
 - [ ] 9. Twitter feed pack. The simulator needs one post reaching many followers first
 - [ ] 10. The agent workflow
+
+## Next: the owner's review of Dec 29
+
+Rules are in [REQUIREMENTS.md](REQUIREMENTS.md), section 16. These come before items 3 and 5 to 10 above. Waiting for the owner's go-ahead.
+
+- [x] A. Teaching rules written down, and the `problem-reviewer` agent drafted
+- [x] A2. Test the reviewer on a copy with planted mistakes: found 10 of 10, and rejected 4 of 4 false findings
+- [ ] B. Interview language: glossary and the ten URL shortener steps rewritten and reviewed, waiting for the owner. Interview mode and the caching guide still to do
+- [x] B2. Teach links, not exact numbers: one tolerance in every step, what-if cases, no blocking
+- [x] B3. [FEEDBACK.md](FEEDBACK.md): past mistakes as rules, read by the reviewer, with tests for every problem
+- [ ] C. A "where, why, how" header on every step
+- [ ] D. One estimation sheet instead of separate calculations
+- [ ] E. The learner's diagram always visible, with an early failure to fix
+- [ ] F. Fewer screens, "Say it in the interview", and "continue where you left off"
+- [ ] G. Run the reviewer, fix what it finds, then test with 3 to 5 people
