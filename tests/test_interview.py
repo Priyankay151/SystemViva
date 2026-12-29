@@ -1,0 +1,111 @@
+"""The ranked points and attacks for Interview mode, for every problem that has them."""
+import copy
+import json
+import re
+
+import pytest
+from pydantic import ValidationError
+
+from app import interview, packs, practice_run
+from app.attacks import HOLDS
+from app.interview import Interview, points_for, question, values, words
+from app.problems import PROBLEMS
+from app.simulate import simulate
+
+IDS = sorted(p.parent.name for p in packs.CONTENT.glob("*/interview.json"))
+
+
+@pytest.fixture(params=IDS)
+def built(request):
+    return interview.interview(request.param)
+
+
+def raw():
+    return json.loads((packs.CONTENT / "url-shortener" / "interview.json").read_text())
+
+
+def test_there_is_an_interview_to_check():
+    assert "url-shortener" in IDS
+
+
+def test_the_most_critical_points_come_first(built):
+    for level in ("beginner", "experienced"):
+        order = [p.priority for p in points_for(built, level)]
+        assert order == sorted(order, key=["must", "should", "extra"].index) and order[0] == "must"
+
+
+def test_every_step_can_be_practised(built):
+    """Each of the ten steps has a point at both levels, or the scorecard could never send anyone back to it."""
+    for level in ("beginner", "experienced"):
+        assert {p.step for p in points_for(built, level)} == set(interview.steps())
+
+
+def test_beginners_are_not_asked_for_what_only_experienced_learners_are_taught(built):
+    points = points_for(built, "beginner")
+    assert points and all(not p.experienced and p.needs and not any(n.experienced for n in p.needs) for p in points)
+    assert len(points) < len(points_for(built, "experienced"))
+
+
+def test_no_text_is_left_unfilled(built):
+    known = values(built)
+    for p in built.points:
+        w = words(p, known)
+        for text in (w["ask"], w["hint"], w["bigger_hint"], w["answer"], *w["also_right"], *w["not_enough"], *(n["text"] for n in w["needs"])):
+            assert not re.search(r"\{(?!code\})|[\0\1]", text), text
+    for a in built.attacks:
+        assert "{" not in question(a, built.id, "Database")
+
+
+def test_questions_and_hints_fit_any_design(built):
+    """They must not assume a component or a number that the learner may not have."""
+    for p in built.points:
+        for text in (p.ask, p.hint, p.bigger_hint):
+            assert not re.search(r"\b(your only|the standby|your standby|your cache|your shards|your replicas?)\b", text), text
+    for a in built.attacks:
+        assert "your peak" not in a.ask, a.ask
+
+
+def test_what_the_guided_steps_put_first_is_must_cover():
+    assert {"redirect-flow", "unique-codes", "durability", "read-traffic", "availability"} == {p.id for p in interview.interview("url-shortener").points if p.priority == "must"}
+
+
+def test_each_attack_can_really_break_a_design(built):
+    """Our own design with no spares must fail each attack, or asking about it would be pointless."""
+    pack, actions = practice_run.run_lesson(built.id).design.lesson.pack, PROBLEMS[built.id].actions
+    designs = [pack.designs.reference.graph, *(a.graph for a in pack.designs.alternatives)]
+    for a in built.attacks:
+        broken = False
+        for graph in designs:
+            for n in [n for n in graph.nodes if a.kill is None or n.type == a.kill]:
+                bare = graph.model_copy(deep=True)
+                if a.kill:
+                    bare.node(n.id).replicas = 1
+                broken |= simulate(bare, actions, a.times or 1, [n.id] if a.kill else []).success_rate < HOLDS
+        assert broken, (a.kill, a.times)
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda d: d["points"].reverse(), "in order"),
+    (lambda d: [p.update(priority="should") for p in d["points"] if p["priority"] == "must"], "must-cover"),
+    (lambda d: d["points"].append(copy.deepcopy(d["points"][-1])), "same id"),
+    (lambda d: d["points"][0].update(step="Drawing"), "Not a step"),
+    (lambda d: d["points"][0].update(answer="About {made_up} QPS."), "never worked out"),
+    (lambda d: d["flows"].pop(), "Rank each action"),
+    (lambda d: d["attacks"].append(d["attacks"][0]), "listed twice"),
+    (lambda d: d["attacks"][0].update(kill=None), "must remove"),
+])
+def test_mistakes_are_caught(change, message):
+    data = raw()
+    change(data)
+    with pytest.raises(ValidationError, match=message):
+        Interview.model_validate(data)
+
+
+def test_a_change_needs_approval_again(built):
+    changed = built.model_copy(deep=True)
+    changed.points[0].ask += " Why?"
+    assert interview.fingerprint(changed) != interview.fingerprint(built)
+
+
+def test_the_review_page_is_up_to_date(built):
+    assert (packs.CONTENT / built.id / "REVIEW-INTERVIEW.md").read_text() == interview.review(built)

@@ -40,6 +40,11 @@ Work from the requirements and assumptions **before** you read our answers. Writ
    - each choice that differs from ours, such as another replication or read option
 
    In each, look for text about something the design doesn't have, two sentences or steps that disagree, and an explanation that its own results deny. Say which cases you ran.
+9. **Interview points** (`interview.json`, read through `app/interview.py`), if the problem has them:
+   - Before reading our order, rank what is critical for this problem yourself. Then compare, and report only differences you can defend from the requirements.
+   - Each question is true for any reasonable design, and doesn't give its answer away.
+   - "A good answer says" asks only for what the question asks. A strong answer that says something else that is right would still pass, and each "not enough" really is not enough.
+   - The answers agree with the approved steps, and the step to practise teaches that point at that level.
 
 If you and the pack disagree, show both workings. Don't assume that either one is right.
 

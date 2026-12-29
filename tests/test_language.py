@@ -31,8 +31,9 @@ def texts(value):
 
 def shown(problem):
     """Everything in the pack and the steps, and what our code says about small, large and unusual designs."""
-    for name in ("pack", "practice", "practice-design", "practice-run"):
-        yield from texts(json.loads((packs.CONTENT / problem / f"{name}.json").read_text()))
+    for name in ("pack", "practice", "practice-design", "practice-run", "interview"):
+        if (file := packs.CONTENT / problem / f"{name}.json").exists():
+            yield from texts(json.loads(file.read_text()))
     built = practice_run.run_lesson(problem)
     for assumptions in ({}, *({i.id: i.high} for i in built.design.lesson.steps.inputs)):
         values = practice_design.known(built.design, assumptions, None, [0, 1, 2])

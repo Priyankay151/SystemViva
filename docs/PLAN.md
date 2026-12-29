@@ -71,3 +71,12 @@ Rules are in [REQUIREMENTS.md](REQUIREMENTS.md), section 16. These come before i
 - [ ] E. The learner's diagram always visible, with an early failure to fix
 - [ ] F. Fewer screens, "Say it in the interview", and "continue where you left off"
 - [ ] G. Run the reviewer, fix what it finds, then test with 3 to 5 people
+
+## Interview mode: the final test of the ten steps
+
+Agreed with the owner on Dec 29. Learn it in the guided steps, prove it in Interview mode, then go back to what was weak. The owner approves what matters, AI runs the conversation, and our code keeps it fair. Up to 6 follow-ups. Guided steps are recommended first, not required.
+
+- [x] I1. Ranked points and attacks for the URL shortener, in `interview.json`. Approved. The owner accepts that a disabled URL may work for a few seconds, until a cached copy expires, if the learner says so
+- [ ] I2. Follow-ups: a Sarvam model marks each point covered, vague or missed with a quote, our code checks the quote and shortlists the most critical gaps, and the model words the next question
+- [ ] I3. A calmer screen with one question at a time, interview terms and rounded results
+- [ ] I4. Critical attacks first, then a scorecard that links to the guided steps
