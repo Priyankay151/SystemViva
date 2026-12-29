@@ -55,7 +55,7 @@ class JudgeError(Exception):
 
 def facts(graph: Graph, result: SimResult, traffic: float, killed: list[str]) -> dict:
     labels = [n.label for n in graph.nodes if n.id in killed]
-    attack = [f"One copy of {label} died." for label in labels] + [f"Traffic is {traffic:g} times normal."]
+    attack = [f"One copy of {label} failed." for label in labels] + [f"Traffic is {traffic:g} times normal."]
     return {
         "attack": " ".join(attack),
         "what_happened": {

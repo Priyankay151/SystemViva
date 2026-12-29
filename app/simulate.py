@@ -1,6 +1,6 @@
 """A deliberately simple load model. The numbers teach trade-offs; they are not benchmarks.
 
-It follows each thing users do, such as "Create a link", from the user to where the data is kept.
+It follows each thing users do, such as "Create a short URL", from the user to where the data is kept.
 
 - A load balancer or client sends each request to one healthy target. Any other part calls every part it needs.
 - Reads and writes are separate. Copies of a database share its reads, but every copy must store every write.
@@ -64,6 +64,11 @@ class SimResult(BaseModel):
 
     def outcome(self) -> str:
         return " ".join(f"{a.name}: {a.rate:.0%} succeed." for a in self.actions)
+
+
+def rough(amount: float) -> str:
+    """Two figures are enough: these limits are for teaching."""
+    return f"{float(f'{amount:.2g}'):,.0f}"
 
 
 def topological(graph: Graph) -> list[str]:
@@ -339,7 +344,7 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
                           else f"{label[i]} is down: it had no spare copy.")
         elif total > most:
             status = "overloaded"
-            events.append(f"{label[i]} is overloaded: {total:,.0f} requests/s against a limit of {most:,.0f}.")
+            events.append(f"{label[i]} is overloaded: it gets about {rough(total)} QPS, and can handle about {rough(most)}.")
         elif total == 0:
             status = "idle"
         else:

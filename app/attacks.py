@@ -2,7 +2,7 @@
 from pydantic import BaseModel, Field
 
 from .graph import Graph
-from .simulate import Action, simulate
+from .simulate import Action, rough, simulate
 
 HOLDS = 0.99  # a design survives an attack if at least this share of requests succeed
 
@@ -16,8 +16,8 @@ class Attack(BaseModel):
 
 def _surge(times: int, normal_rps: int, opening: str = "") -> Attack:
     return Attack(id=f"traffic:{times}", traffic=times, question=(
-        f"{opening}Traffic just jumped to {times} times normal: {normal_rps * times:,} requests a second. "
-        "What breaks first, and why?"))
+        f"{opening}Suppose traffic grows to {times} times the normal peak, about {rough(normal_rps * times)} QPS. "
+        "Which component reaches its limit first, and why?"))
 
 
 def next_attack(graph: Graph, actions: list[Action], used: list[str]) -> Attack | None:
@@ -30,16 +30,16 @@ def next_attack(graph: Graph, actions: list[Action], used: list[str]) -> Attack 
 
     # A design that fails on an ordinary day has to face that before anything else.
     ordinary = Attack(id="traffic:1", question=(
-        f"Nothing has gone wrong yet. It's the busiest time of a normal day, with {normal_rps:,} requests a second. "
+        f"Nothing has gone wrong yet. It's the peak of a normal day, about {rough(normal_rps)} QPS. "
         "Does your design cope, and why?"))
     if ordinary_day.unsaved:
-        ordinary.question = ("Nothing has gone wrong yet. Someone saved something in your app yesterday and wants it "
+        ordinary.question = ("Nothing has gone wrong yet. Someone saved something yesterday and wants it "
                              "today. How does your design find it?")
     if ordinary.id not in used and ordinary_day.success_rate < HOLDS:
         return ordinary
 
     options = [Attack(id=f"kill:{n.id}", killed=[n.id],
-                      question=f"One copy of your {n.label} just died. What happens to your users, and why?")
+                      question=f"One copy of your {n.label} just failed. What do users see, and why?")
                for n in graph.nodes if n.type != "client"]
     options += [_surge(10, normal_rps), _surge(3, normal_rps)]
     scored = [(success(a), a) for a in options if a.id not in used]

@@ -43,8 +43,8 @@ def test_prism_gets_the_simulators_facts_and_the_answer(prism):
     client.post("/api/judge", json={**BODY, "what_happened": "Nothing"})
     call = prism.calls[0]
     assert call["model"] == "sarvam-prism"
-    assert call["state"]["attack"].startswith("One copy of Load Balancer died.")
-    assert call["state"]["what_happened"]["outcome_for_users"] == "Create a link: 0% succeed. Open a link: 0% succeed."
+    assert call["state"]["attack"].startswith("One copy of Load Balancer failed.")
+    assert call["state"]["what_happened"]["outcome_for_users"] == "Create a short URL: 0% succeed. Redirect a short URL: 0% succeed."
     assert "Load Balancer is down" in call["state"]["what_happened"]["events"][0]
     assert call["state"]["learner_answer"] == "Everything stops"
 

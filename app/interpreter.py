@@ -160,6 +160,61 @@ def plain_names(result: Interpretation, text: str, graph: Graph) -> Interpretati
     return Interpretation(ops=[rename(op) for op in result.ops], reply=reply[:1].upper() + reply[1:])
 
 
+# Words that show the learner did mention a part. Wide on purpose: speech recognition may write Redis as "radius".
+_HINTS = {"cache": r"cach|cash|redis|radi[su]|memcache|valkey|in.?memory", "queue": r"queue|kafka|cough|rabbit|sqs|kinesis|pub.?sub|broker|messag|event|stream|async",
+          "cdn": r"cdn|content delivery|cloud ?front|cloudflare|akamai|fastly|\bedge", "worker": r"worker|consumer|background|\bjobs?\b|process",
+          "storage": r"\bs3\b|storage|blob|bucket|file|image|photo|video|media|object"}
+
+
+def drop_unsaid(result: Interpretation, text: str, graph: Graph) -> Interpretation:
+    """Leaves out an extra part, such as a cache, that the learner never mentioned. The model sometimes adds one."""
+    if any(ord(c) > 0x0900 and c.isalpha() for c in text):
+        return result  # these words are only in Latin letters
+    said = text.lower()
+
+    def unsaid(op: Op) -> bool:
+        names = [w for w in re.findall(r"[a-z]{3,}", f"{op.label} {op.id}".lower().replace("_", " "))]
+        return (op.op == "add_node" and op.type in _HINTS and not graph.node(slug(op.id))
+                and not re.search(_HINTS[op.type], said) and not any(w in said for w in names))
+
+    gone = {slug(op.id) for op in result.ops if unsaid(op)}
+    if not gone:
+        return result
+    into = {slug(op.source) for op in result.ops if op.op == "connect" and slug(op.target) in gone}
+    out = {slug(op.target) for op in result.ops if op.op == "connect" and slug(op.source) in gone}
+    return Interpretation(reply=result.reply, ops=[
+        op for op in result.ops if not {slug(op.id), slug(op.source), slug(op.target)} & gone
+        and not (op.op == "disconnect" and slug(op.source) in into and slug(op.target) in out)])  # it only made room for the dropped part
+
+
+_STANDBY = re.compile(r"((?:[\w']+\s+){0,4})stand[- ]?b(?:ys?|ies)\b(?:\s+(load balancer|app|server|cache|redis|nginx))?", re.I)
+_REFUSED = re.compile(r"\b(no|not|without|remove|drop|don'?t|never|skip|nahi|nahin)\b", re.I)
+_OTHER_PART = re.compile(r"\b(balancers?|app|servers?|cache|redis|nginx|queue|kafka|workers?)\b", re.I)
+_DATABASE = re.compile(r"\b(primary|database|db|postgres\w*|mysql|mongo\w*|cassandra)\b", re.I)
+_HOW_MANY = {"two": 2, "do": 2, "three": 3, "teen": 3}
+
+
+def add_standby(result: Interpretation, text: str, graph: Graph) -> Interpretation:
+    """A standby waits to take over and answers no reads. The model has no field for that, so it is read from the text."""
+    after, _ = apply_ops(graph, result.ops)
+    databases = [n for n in after.nodes if n.type == "database"]
+    if len(databases) != 1:
+        return result  # it isn't clear which database is meant
+    [database] = databases
+    reads = re.search(r"read[- ]?replicas?", text, re.I)
+    found = [m for m in _STANDBY.finditer(text) if not m[2] and not _REFUSED.search(m[1])
+             and (_DATABASE.search(m[1]) or not _OTHER_PART.search(m[1]))]
+    if found and not reads:
+        numbers = re.findall(r"\d+|[a-z]+", found[0][1].lower())[-2:]  # "two standbys", "two hot standbys"
+        count = next((int(w) if w.isdigit() else _HOW_MANY[w] for w in numbers if w.isdigit() or w in _HOW_MANY), 1)
+        change = Op(op="set_standby", id=database.id, standby=True, replicas=max(database.replicas, count + 1))
+    elif reads and database.standby:
+        change = Op(op="set_standby", id=database.id, standby=False, replicas=database.replicas)
+    else:
+        return result
+    return Interpretation(ops=[*result.ops, change], reply=result.reply)
+
+
 class InterpreterError(Exception):
     pass
 
@@ -300,7 +355,8 @@ def with_sarvam(text: str, graph: Graph, problem: str = "", language: str = "Eng
     content = ask_sarvam(messages)
 
     def checked(answer: str) -> Interpretation:
-        return merge_copies(merge_shards(plain_names(parse_reply(answer), text, graph), graph), graph)
+        result = drop_unsaid(plain_names(parse_reply(answer), text, graph), text, graph)
+        return add_standby(merge_copies(merge_shards(result, graph), graph), text, graph)
 
     first = checked(content)
     problem = problem_with(first, graph)

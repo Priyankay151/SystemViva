@@ -296,6 +296,37 @@ class FollowUpRequest(BaseModel):
     disputed: str | None = Field(default=None, max_length=40)  # "I already covered this"
 
 
+class ClarifyRequest(BaseModel):
+    problem: ProblemId = DEFAULT
+    text: str = Field(min_length=1, max_length=1000)
+
+
+def questions_for(problem_id: str) -> questions.Interview:
+    if not followups.ready(problem_id):
+        raise HTTPException(404, "This problem has no interview questions yet.")
+    return questions.interview(problem_id)
+
+
+@app.get("/api/interview/{problem_id}")
+def interview_opening(problem_id: str) -> dict:
+    """What the interviewer asks first, and the questions that learners can ask back."""
+    built = questions_for(problem_id)
+    return {"opening": [o | {"signature": sign(o["ask"])} for o in questions.prompts(built)], "clarify": questions.clarifying(built)}
+
+
+@app.post("/api/clarify")
+def clarify(request: ClarifyRequest, http: Request) -> dict:
+    """Finds which approved questions the learner asked, and gives our approved answers."""
+    listed = questions.clarifying(questions_for(request.problem))
+    if mode() != "sarvam":
+        return {"answers": [], "notice": "Without a Sarvam key, choose your questions from the list."}
+    try:
+        limits.spend(http.state.session, turns=1, credits=PER_LISTEN * len(listed))
+        return {"answers": followups.answer(listed, request.text), "notice": ""}
+    except (LimitReached, JudgeError) as error:
+        return {"answers": [], "notice": f"I couldn't read that. Choose your questions from the list. {error}"}
+
+
 class FollowUp(BaseModel):
     id: str
     name: str
@@ -317,9 +348,7 @@ class FollowUpResponse(BaseModel):
 @app.post("/api/follow-up")
 def follow_up(request: FollowUpRequest, http: Request) -> FollowUpResponse:
     """Marks what the learner said, then asks about the most critical gap. Any model failure falls back to our own order."""
-    if not followups.ready(request.problem):
-        raise HTTPException(404, "This problem has no follow-up questions yet.")
-    built, session, notice = questions.interview(request.problem), http.state.session, ""
+    built, session, notice = questions_for(request.problem), http.state.session, ""
     level, online = request.level, mode() == "sarvam"
     known, points = questions.values(built), {p.id: p for p in questions.points_for(built, level)}
     if {*request.asked, *([request.disputed] if request.disputed else [])} - points.keys():

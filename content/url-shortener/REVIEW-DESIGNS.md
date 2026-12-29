@@ -337,9 +337,9 @@ flowchart LR
 
 | Design | What is wrong | Who catches it |
 |---|---|---|
-| URLs stored only in a cache | A cache may evict data. When it restarts or fills up, URLs disappear. | The simulator. Create a link: 0% succeed. Open a link: 0% succeed. |
-| A single database server | It is a single point of failure. When it fails, every redirect fails, and URLs saved since the last backup are lost. | The simulator, when one Database dies. Create a link: 0% succeed. Open a link: 0% succeed. |
-| App servers with no redundancy | Two servers handle normal peak traffic. When one fails, the other can't carry the full load. | The simulator, when one App Server dies. Create a link: 57% succeed. Open a link: 57% succeed. |
+| URLs stored only in a cache | A cache may evict data. When it restarts or fills up, URLs disappear. | The simulator. Create a short URL: 0% succeed. Redirect a short URL: 0% succeed. |
+| A single database server | It is a single point of failure. When it fails, every redirect fails, and URLs saved since the last backup are lost. | The simulator, when one Database dies. Create a short URL: 0% succeed. Redirect a short URL: 0% succeed. |
+| App servers with no redundancy | Two servers handle normal peak traffic. When one fails, the other can't carry the full load. | The simulator, when one App Server dies. Create a short URL: 57% succeed. Redirect a short URL: 57% succeed. |
 | Redirects served from a lagging replica | With replication lag, a URL opened right after it was created may return 404. | **Not the simulator.** We need a question for this one. |
 | Asynchronous creates through a queue | Users get a URL before it is saved, so it may not work yet. With 35 write QPS at peak, there is nothing to gain. | **Not the simulator.** We need a question for this one. |
 

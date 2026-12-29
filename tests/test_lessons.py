@@ -27,7 +27,9 @@ def build(text, **replicas):
     (build(WEB, app_server=6), 3, ["app_server"], lessons.SPARE_TOO_SMALL),
     (build(WEB, app_server=6), 3, ["redis_cache"], lessons.CACHE_LOST),
     (build(WEB), 10, [], lessons.APP_LIMIT),
-    (build(WEB, app_server=50, load_balancer=9), 50, [], lessons.DATABASE_LIMIT),
+    (build(WEB, app_server=50, load_balancer=9), 50, [], lessons.BOTH_LIMITS),
+    (build("clients, load balancer, 3 app servers, database"), 3, [], lessons.BOTH_LIMITS),  # the database fills up first
+    (build("clients, load balancer, 3 app servers, database", app_server=9), 3, [], lessons.DATABASE_LIMIT),
     (build("clients, app, kafka, worker, database", app_server=3, worker=2), 1, ["worker"], ""),
 ])
 def test_each_failure_gets_its_own_lesson(graph, traffic, killed, lesson):

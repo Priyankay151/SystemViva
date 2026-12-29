@@ -122,6 +122,23 @@ def listen(built: Interview, level: str, points: list[Point], said: list[Said], 
     return marks
 
 
+def answer(listed: list[dict], text: str) -> list[dict]:
+    """The approved questions that the learner asked, with our answers."""
+    from sarvamai import SarvamAI
+
+    asked = {f"q{n}": {"type": "noul", "instructions": f"Does learner_words ask about this: \"{c['question']}\" It may be in other words, or part of a longer message. "
+                                                        "learner_words may mix English with an Indian language.",
+                       "criteria": {"true": "The learner asks this, or something with the same answer.",
+                                    "false": "The learner doesn't ask about it, or only states something without wanting an answer."}} for n, c in enumerate(listed)}
+    client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=60)
+    try:
+        found = client.decisions.create(model=MODEL, questions=asked, state={"learner_words": text}).answers
+        return [c for n, c in enumerate(listed) if found[f"q{n}"].noul >= YES]
+    except Exception as error:
+        print(f"Prism call failed: {type(error).__name__} status={getattr(error, 'status_code', None)}")
+        raise JudgeError(sarvam_failure(error)) from error
+
+
 def shortlist(built: Interview, level: str, asked: list[str], covered: list[str]) -> list[Point]:
     """The next gaps, from the most critical priority that still has any. Empty when the interview is over."""
     if len(asked) >= ROUNDS:

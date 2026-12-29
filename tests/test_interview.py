@@ -84,7 +84,23 @@ def test_each_attack_can_really_break_a_design(built):
         assert broken, (a.kill, a.times)
 
 
+def test_requirements_come_before_components(built):
+    """The owner's rule: an interview never opens by asking for a design."""
+    first, second = interview.prompts(built)[:2]
+    for text in (first["ask"], first["placeholder"], first["hint"], first["bigger_hint"], second["ask"], second["placeholder"]):
+        assert not re.search(r"load balancer|server|cache|database|queue|shard", text, re.I), text
+
+
+def test_the_opening_is_filled_in_and_asks_our_approved_questions(built):
+    for o in interview.prompts(built):
+        assert all(o[k] and "{" not in o[k] for k in ("ask", "placeholder", "hint", "bigger_hint", "answer")) and len(o["ask"]) <= 300
+    assert "2,000 QPS" in interview.prompts(built)[3]["ask"] and len(interview.clarifying(built)) >= 3
+
+
 @pytest.mark.parametrize("change, message", [
+    (lambda d: d["opening"].reverse(), "Open in this order"),
+    (lambda d: d["opening"][1].update(help_from="made-up"), "No point called"),
+    (lambda d: d["opening"][0].update(hint=None), "write a hint"),
     (lambda d: d["points"].reverse(), "in order"),
     (lambda d: [p.update(priority="should") for p in d["points"] if p["priority"] == "must"], "must-cover"),
     (lambda d: d["points"].append(copy.deepcopy(d["points"][-1])), "same id"),

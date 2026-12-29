@@ -34,12 +34,13 @@ class Graph(BaseModel):
 
 
 class Op(BaseModel):
-    op: Literal["add_node", "remove_node", "connect", "disconnect", "set_replicas", "set_shards"]
+    op: Literal["add_node", "remove_node", "connect", "disconnect", "set_replicas", "set_shards", "set_standby"]
     id: str = ""  # node to add, remove or resize
     type: NodeType | None = None
     label: str = ""
     replicas: int = 1
     shards: int = 1
+    standby: bool = False
     source: str = ""
     target: str = ""
 
@@ -77,12 +78,16 @@ def apply_ops(graph: Graph, ops: list[Op]) -> tuple[Graph, list[str]]:
                 g.nodes.append(Node(id=node_id, type=op.type, label=(op.label or op.id)[:40],
                                     replicas=min(max(op.replicas, 1), 50),
                                     shards=min(max(op.shards, 1), 50) if op.type == "database" else 1))
-        elif op.op in ("remove_node", "set_replicas", "set_shards"):
+        elif op.op in ("remove_node", "set_replicas", "set_shards", "set_standby"):
             node = g.node(node_id)
             if not node:
                 skipped.append(f"{op.id or 'A part'} is not in the diagram.")
             elif op.op == "set_replicas":
                 node.replicas = min(max(op.replicas, 1), 50)
+                node.standby = node.standby and node.replicas > 1
+            elif op.op == "set_standby":
+                if node.type == "database":
+                    node.replicas, node.standby = min(max(op.replicas, 1), 50), op.standby
             elif op.op == "set_shards" and node.type != "database":
                 skipped.append(f"Only a database can be split into shards, so {node.label} was left as it was.")
             elif op.op == "set_shards":
@@ -93,8 +98,8 @@ def apply_ops(graph: Graph, ops: list[Op]) -> tuple[Graph, list[str]]:
         elif op.op == "connect":
             if not g.node(source) or not g.node(target):
                 skipped.append(f"Could not connect {op.source} to {op.target}: one of them is missing.")
-            elif target in g.targets(source):
-                continue
+            elif target in g.targets(source) or source in g.targets(target):
+                continue  # already there, or only the reply travelling back
             elif reaches(g, target, source):
                 skipped.append(f"Skipped {source} to {target}: it would create a loop.")
             else:

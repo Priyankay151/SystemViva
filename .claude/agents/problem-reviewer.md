@@ -64,6 +64,7 @@ If you and the pack disagree, show both workings. Don't assume that either one i
 6. No screen only repeats, and there is no long reading without a decision. Give the screen count for each level.
 7. The learner's design is visible and changes as they decide.
 8. The learner sees which change affects which component, and why. No screen fails or blocks them over a small numeric difference, or shows precision that a guess can't have.
+9. **Interview mode** (`interview.json`): the opening goes from requirements to estimates, design and counts. No prompt, placeholder or hint names components before the requirements are clear, and each hint gives more help than the last.
 
 ## Job: confirm
 You receive findings from the other jobs. For each one, open the file and try to show that it is wrong.

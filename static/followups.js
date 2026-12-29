@@ -9,15 +9,16 @@ const everythingSaid = () => [...said.map((text) => ({ text })), ...talk.said].s
 
 function showTalkButton() {
   $("follow").hidden = !problem?.followups;
-  $("follow").disabled = busy || Boolean(pending || fixing || following) || !said.length || talk.over;
+  $("follow").disabled = busy || Boolean(pending || fixing || following || opening) || !said.length || talk.over;
   $("follow").textContent = talk.next && !following ? "Continue the questions" : "Ask me follow-up questions";
 }
 
 function setHelp(shown = 0) {
-  const { hint, bigger_hint: bigger, answer } = following ?? {};
-  $("help").hidden = $("number").hidden = !following;
-  $("next-step").hidden = Boolean(following); // one thing at a time
-  $("number").textContent = following ? `Question ${following.number} of ${following.rounds}` : "";
+  const now = following ?? opening, { hint, bigger_hint: bigger, answer } = now ?? {};
+  $("help").hidden = $("number").hidden = !now;
+  $("next-step").hidden = Boolean(now || pending); // one thing at a time
+  $("number").textContent = following ? `Question ${following.number} of ${following.rounds}` : opening?.name ?? "";
+  $("stop").hidden = !following;
   $("hints").replaceChildren(...[["Hint", hint], ["Bigger hint", bigger], ["Our answer", answer]].slice(0, shown).map(([title, text]) => {
     const line = element("p", "");
     line.append(element("strong", "", `${title}: `), text);
@@ -25,7 +26,7 @@ function setHelp(shown = 0) {
   }));
   $("more-help").textContent = ["Give me a hint", "Bigger hint", "Show our answer"][shown] ?? "";
   $("more-help").hidden = shown > 2;
-  $("move-on").hidden = shown < 3; // once they have read our answer, they needn't type it back
+  $("move-on").hidden = shown < 3 || !following; // once they have read our answer, they needn't type it back
   $("more-help").onclick = () => setHelp(shown + 1);
 }
 

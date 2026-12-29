@@ -47,6 +47,24 @@ class Point(Strict):
     answer: str
 
 
+class Opening(Strict):
+    """What the interviewer asks before any follow-up, in interview order: never components before requirements."""
+    id: Literal["clarify", "estimate", "design", "size"]
+    name: str
+    ask: str
+    placeholder: str
+    help_from: str | None  # a point that already has the right hints and answer
+    hint: str | None
+    bigger_hint: str | None
+    answer: str | None
+
+    @model_validator(mode="after")
+    def has_help(self):
+        if any((text is None) != bool(self.help_from) for text in (self.hint, self.bigger_hint, self.answer)):
+            raise ValueError(f"{self.id}: write a hint, a bigger hint and an answer, or take all three from a point.")
+        return self
+
+
 class Flow(Strict):
     action: str  # the action's name in problems.py
     name: str
@@ -69,6 +87,7 @@ class RankedAttack(Strict):
 class Interview(Strict):
     id: str
     numbers: dict[str, str]
+    opening: list[Opening]
     points: list[Point]
     flows: list[Flow]
     attacks: list[RankedAttack] = Field(min_length=1)
@@ -79,6 +98,12 @@ class Interview(Strict):
         ranks = [order.index(p.priority) for p in self.points]
         if ranks != sorted(ranks):
             wrong.append("List the points in order: must, should, extra.")
+        if [o.id for o in self.opening] != ["clarify", "estimate", "design", "size"]:
+            wrong.append("Open in this order: clarify, estimate, design, size.")
+        if bad := {o.help_from for o in self.opening if o.help_from} - {p.id for p in self.points}:
+            wrong.append(f"No point called {', '.join(sorted(bad))}.")
+        else:
+            prompts(self)
         if len({p.id for p in self.points}) != len(self.points):
             wrong.append("Two points have the same id.")
         if not 1 <= ranks.count(0) <= ROUNDS:
@@ -117,7 +142,18 @@ def values(built: Interview) -> dict[str, float]:
     return known
 
 
-def words(point: Point, known: dict[str, float]) -> dict:
+def prompts(built: "Interview") -> list[dict]:
+    """The opening prompts, with their numbers and help filled in."""
+    known, points = values(built), {p.id: p for p in built.points}
+    return [words(o if not o.help_from else o.model_copy(update={k: getattr(points[o.help_from], k) for k in ("hint", "bigger_hint", "answer")}), known) for o in built.opening]
+
+
+def clarifying(built: "Interview") -> list[dict]:
+    """The questions a learner should ask first, with our answers. Approved with the requirements."""
+    return [{"question": c.question, "answer": c.our_answer} for c in practice_run.run_lesson(built.id).design.lesson.pack.requirements.clarify]
+
+
+def words(point: BaseModel, known: dict[str, float]) -> dict:
     """A point with its numbers filled in. {{code}} stays as {code}."""
     def text(value):
         if isinstance(value, str):
@@ -158,6 +194,11 @@ def review(built: Interview) -> str:
     lines = [f"# {title}: what the interviewer asks", "",
              f"**Status: {'approved' if approved(built) else 'waiting for the owner'}.** "
              "Made by `python -m app.interview review`. Change `interview.json`, not this file.", "",
+             "## The opening", "", "The learner goes from requirements to a sized design. Nothing is marked here. What they say counts later, so a point they cover isn't asked again. They can skip any of these.", "",
+             *(line for o in prompts(built) for line in (f"**{o['name']}: \"{o['ask']}\"**", "", f"- **Hint:** {o['hint']}", f"- **Bigger hint:** {o['bigger_hint']}", f"- **Our answer:** {o['answer']}", "")),
+             "When they clarify, the interviewer answers with what you approved in the requirements. Beginners can pick from the same questions:", "",
+             *(f"- {c['question']} *{c['answer']}*" for c in clarifying(built)), "",
+             "## The follow-up questions", "",
              f"The learner leads. Then the interviewer asks up to {ROUNDS} follow-up questions, about the first points in this list that they missed or left vague. "
              f"Beginners can be asked about {counts['beginner']} points, and experienced learners about {counts['experienced']}.", "",
              "A point is **covered** when the answer says everything it needs, and **vague** when it says only some of it.", "",

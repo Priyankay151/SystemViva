@@ -185,3 +185,23 @@ def test_the_sample_answers_cover_every_must_cover_point():
     samples = json.loads((packs.CONTENT.parent / "tests" / "samples" / "url-shortener.json").read_text())
     must = {p.id for p in BUILT.points if p.priority == "must"}
     assert {(s["point"], s["expect"]) for s in samples} == {(p, e) for p in must for e in ("covered", "vague", "missed")}
+
+
+def test_clarifying_questions_get_our_approved_answers(sarvam, monkeypatch):
+    sarvam.yes = {"q0", "q4"}
+    data = client.post("/api/clarify", json={"text": "How much traffic? Must it work at once?"}).json()
+    assert [a["answer"] for a in data["answers"]] == ["1 million new URLs and 100 million redirects.", "Yes."]
+    sarvam.error = RuntimeError("down")
+    data = client.post("/api/clarify", json={"text": "How much traffic?"}).json()
+    assert data["answers"] == [] and "from the list" in data["notice"]
+    monkeypatch.delenv("SARVAM_API_KEY")
+    assert "from the list" in client.post("/api/clarify", json={"text": "How much traffic?"}).json()["notice"]
+
+
+def test_the_opening_is_served_only_when_approved(monkeypatch):
+    data = client.get("/api/interview/url-shortener").json()
+    assert [o["id"] for o in data["opening"]] == ["clarify", "estimate", "design", "size"] and all(o["signature"] for o in data["opening"])
+    assert client.get("/api/interview/twitter").status_code == 404 and client.post("/api/clarify", json={"problem": "twitter", "text": "x"}).status_code == 404
+    monkeypatch.delenv("GUIDE_PREVIEW", raising=False)
+    monkeypatch.setattr(interview, "approved", lambda _: False)
+    assert client.get("/api/interview/url-shortener").status_code == 404

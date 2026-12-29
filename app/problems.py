@@ -12,7 +12,7 @@ class Problem(BaseModel):
     brief: str  # shown to the learner and given to the interviewer
     guided: bool = False  # true once the owner has approved its steps; see practice.py
     followups: bool = False  # true once the owner has approved its interview questions; see interview.py
-    needs: list[str]  # never name a part here: it would give away the design
+    needs: list[str]  # never name a component here: it would give away the design
     actions: list[Action] = Field(min_length=1)  # what users do, and how often at the busiest time of a normal day
 
     @computed_field
@@ -24,13 +24,13 @@ class Problem(BaseModel):
 PROBLEMS = {p.id: p for p in [
     Problem(
         id="url-shortener", title="URL shortener",
-        brief="Design a service that turns long web addresses into short links.",
-        needs=["Create a short link from a long address",
-               "Send anyone who opens a short link to the right page, fast",
-               "Links are opened far more often than they are created",
-               "A link must never stop working"],
+        brief="Design a service that turns long URLs into short ones.",
+        needs=["Create a short URL from a long one",
+               "Redirect anyone who opens a short URL to the right page, fast",
+               "Short URLs are opened far more often than they are created",
+               "A saved URL must never be lost"],
         # The busiest time, worked out in content/url-shortener/pack.json. A test keeps the two in step.
-        actions=[Action(name="Create a link", rps=35, writes=True), Action(name="Open a link", rps=3472, shared=True)],
+        actions=[Action(name="Create a short URL", rps=35, writes=True), Action(name="Redirect a short URL", rps=3472, shared=True)],
     ),
     Problem(
         id="twitter", title="Twitter app",

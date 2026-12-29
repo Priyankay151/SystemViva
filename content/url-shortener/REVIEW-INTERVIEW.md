@@ -2,6 +2,46 @@
 
 **Status: approved.** Made by `python -m app.interview review`. Change `interview.json`, not this file.
 
+## The opening
+
+The learner goes from requirements to a sized design. Nothing is marked here. What they say counts later, so a point they cover isn't asked again. They can skip any of these.
+
+**Clarify: "Design a URL shortener. Before you draw anything: what must it do, and what would you ask me?"**
+
+- **Hint:** What are the two things that users do? Then ask about anything that could change your design.
+- **Bigger hint:** Ask how much traffic to expect, whether a short URL can change, and how soon a new one must work.
+- **Our answer:** Users create a short URL, and anyone who opens it is redirected to the long URL. I would ask how much traffic to expect each day, whether we must be able to disable or edit a short URL, and whether a new one must work immediately. Custom aliases and click analytics can wait.
+
+**Estimate: "Roughly how much traffic and storage should we plan for? Say what you assume."**
+
+- **Hint:** Start with new URLs per day, then ask how often each one is opened.
+- **Bigger hint:** Divide the daily total by about 100,000 seconds, then allow for the peak. For storage, multiply the number of URLs by the size of each.
+- **Our answer:** I assume 1 million new URLs a day, 100 redirects for each, and a peak of 3 times the average. That is about 3,500 QPS at peak. At 500 bytes for each URL, doubled for indexes, storage is about 1,800 GB after 5 years. One database server is enough for now, but storage is close to the 2,000 GB we allow on it, so I would plan to shard.
+
+**Design: "Now walk me through your design, from the user to the data. Start simple. We'll decide how many of each next."**
+
+- **Hint:** Which component receives the request first, and where is each URL saved?
+- **Bigger hint:** Follow one create and one redirect. Which component does the work, and which one stores the data? What spreads the requests when you have several servers?
+- **Our answer:** A user's request goes to a load balancer, then to an app server. The app server reads from and writes to a database.
+
+**How many: "How many of each do you need, and why? Assume that one app server handles about 2,000 QPS, one load balancer or cache 50,000, and one database server 5,000, with up to 2,000 GB."**
+
+- **Hint:** For each component, divide the peak QPS that reaches it by what one can handle, and round up. Then ask what happens when one fails.
+- **Bigger hint:** Suppose the peak is 3,500 QPS. 3,500 ÷ 2,000 is a little under 2, so 2 app servers can handle it. How many do you need if one can fail? Which other components have only one copy?
+- **Our answer:** At about 3,500 QPS, 2 app servers can handle the traffic, so I run 3 in case one fails. One load balancer and one database server are enough for the traffic, but each would be a single point of failure. So I run 2 load balancers, and a primary database with a standby. The trade-off is paying for spare capacity.
+
+When they clarify, the interviewer answers with what you approved in the requirements. Beginners can pick from the same questions:
+
+- What traffic should we expect each day? *1 million new URLs and 100 million redirects.*
+- Can a short URL be disabled or edited? *It can be disabled, but not edited.*
+- Should the same long URL always return the same short URL? *No. Each request creates a new one.*
+- Must short codes be hard to predict? *Nobody should be able to work out the next code from the last one. Short URLs are not secret.*
+- Must a new short URL work immediately? *Yes.*
+- Who can create short URLs? *Anyone.*
+- What constraints must we work within? *One region, a small team, and widely used tools.*
+
+## The follow-up questions
+
 The learner leads. Then the interviewer asks up to 6 follow-up questions, about the first points in this list that they missed or left vague. Beginners can be asked about 13 points, and experienced learners about 17.
 
 A point is **covered** when the answer says everything it needs, and **vague** when it says only some of it.

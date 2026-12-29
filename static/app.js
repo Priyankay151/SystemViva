@@ -13,7 +13,8 @@ let busy = false;
 let checking = 0; // goes up whenever an answer check is out of date
 const STEPS = { // what the text box is for: label, hint, button
   design: ["Your design", $("text").placeholder, "Update diagram"],
-  answer: ["Your answer", "What fails, and why?", "See what happens"],
+  open: ["Your answer", "", "Send"],
+  answer: ["Your answer", "What do users see, and why?", "See what happens"],
   follow: ["Your answer", "Answer in your own words, and say why", "Send answer"],
   fix: ["Your fix", "What would you change so this no longer fails?", "Fix and retry"],
 };
@@ -49,11 +50,12 @@ function setBusy(value) {
   $("send").disabled = $("clear").disabled = $("problem").disabled = busy;
   $("speak").disabled = busy || !voiceReady;
   $("photo").disabled = busy;
-  $("photo-box").hidden = !online || Boolean(pending || following); // answers have to be the learner's own words
-  $("challenge").disabled = busy || Boolean(pending || following) || !graph.nodes.length;
-  $("finish").disabled = busy || Boolean(pending || following) || !faced.length;
-  for (const id of ["more-help", "move-on", "dispute", "stop"]) $(id).disabled = busy;
-  $("dispute").hidden = !online; // checking again needs Prism
+  $("photo-box").hidden = !online || Boolean(pending || following || ["clarify", "estimate"].includes(opening?.id)); // answers have to be the learner's own words
+  $("challenge").disabled = busy || Boolean(pending || following || opening) || !graph.nodes.length;
+  $("finish").disabled = busy || Boolean(pending || following || opening) || !faced.length;
+  for (const id of ["more-help", "move-on", "dispute", "stop", "next-prompt", "to-design"]) $(id).disabled = busy;
+  for (const button of $("ask-buttons").children) button.disabled = busy;
+  $("dispute").hidden = !online || !following; // checking again needs Prism
   showTalkButton();
   // Trying things out would give away the answer.
   $("traffic").disabled = $("reset").disabled = Boolean(pending);
@@ -101,10 +103,13 @@ function showPlain(element, text) {
 
 let questionLine = null, lessonLine = null, tipLine = null; // what the interviewer will say, once translated
 
-// The four stages along the top: describe, answer, fix, scorecard.
+// The stages along the top. Problems without a script start at the design.
 function showStage() {
-  const now = !$("card").hidden ? 4 : pending ? 2 : fixing ? 3 : following ? 1 : 0;
-  $("follow-stage").hidden = !problem?.followups;
+  const now = !$("card").hidden ? 5 : pending || fixing ? 4 : following ? 3 : { clarify: 0, estimate: 1 }[opening?.id] ?? 2;
+  for (const stage of document.querySelectorAll(".scripted")) stage.hidden = !script();
+  // Results and extra controls would distract, or give an answer away.
+  $("try").hidden = Boolean(opening || following || pending);
+  $("results").classList.toggle("later", Boolean(opening || following || pending));
   [...$("stages").children].forEach((stage, i) => { if (i === now) stage.setAttribute("aria-current", "step"); else stage.removeAttribute("aria-current"); });
 }
 
@@ -112,11 +117,16 @@ function setStep(step, attack = null) {
   pending = step === "answer" ? attack : null;
   fixing = step === "fix" ? attack : null;
   if (step !== "follow") following = null;
+  opening = step === "open" ? attack : null;
+  $("skip").hidden = !opening;
+  $("to-design").hidden = !["clarify", "estimate"].includes(opening?.id);
+  $("next-prompt").textContent = opening?.id === "clarify" ? "Move on" : "Skip this";
   setHelp();
   $("question").hidden = !attack;
-  if (pending || following) questionLine = show($("question"), attack.question, attack.signature);
+  if (pending || following || opening) questionLine = show($("question"), opening ? attack.ask : attack.question, attack.signature);
   else showPlain($("question"), fixing ? FIX_IT : "");
   [$("text-label").textContent, $("text").placeholder, $("send").textContent] = STEPS[step];
+  if (opening) $("text").placeholder = opening.placeholder;
   showStage();
   setBusy(busy);
 }
@@ -126,7 +136,9 @@ function apply({ traffic, killed: down }) {
   $("traffic").value = String(traffic);
 }
 
-const percent = (rate) => `${(rate * 100).toFixed(1)}%`;
+// Rounded, because the limits behind it are only for teaching.
+const percent = (rate) => rate >= 1 ? "all succeed" : rate <= 0 ? "all fail" : rate >= 0.995 ? "over 99% succeed" : rate < 0.01 ? "under 1% succeed" : `about ${Math.round(rate * 100)}% succeed`;
+const rough = (n) => Number(n.toPrecision(2)).toLocaleString();
 
 function showVerdict(text, kind = "", signature = null) {
   if (signature === null) showPlain($("verdict"), text);
@@ -165,7 +177,7 @@ function compare(entry, result) {
   $("compare").className = result.held ? "held" : "";
   const change = result.held ? "Fixed!" : result.success_rate > entry.before ? "Better, but not fixed yet."
     : result.success_rate < entry.before ? "That made it worse." : "No better yet.";
-  $("compare").textContent = `${change} Same attack, weakest result: ${percent(entry.before)} before, ${percent(result.success_rate)} now.`;
+  $("compare").textContent = `${change} Same attack, for the action hit hardest: ${percent(entry.before)} before, ${percent(result.success_rate)} now.`;
 }
 
 function hush() {
@@ -251,15 +263,16 @@ function draw(result) {
   }
   for (const n of graph.nodes) {
     const state = result.nodes[n.id], { x, y } = at[n.id];
-    const canKill = n.type !== "client" && !pending;
-    const group = svg("g", { class: `node ${KIND[n.type]} ${state.status}`, ...(canKill && {
-      tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. Kill one copy` }) });
+    const canKill = n.type !== "client" && !pending && !opening && !following;
+    const group = svg("g", { class: `node ${KIND[n.type]} ${opening ? "" : state.status}`, ...(canKill && {
+      tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. Fail one copy` }) });
     group.append(svg("rect", { x: x - 75, y: y - 34, width: 150, height: 68, rx: 10 }));
     const name = n.label.length > 18 ? n.label.slice(0, 17) + "…" : n.label;
     group.append(svg("text", { x, y: y - 8 }, name));
     group.append(svg("text", { x, y: y + 9, class: "small" }, n.type === "client" ? "traffic source" : n.shards > 1 ? `${n.shards} shards, ${n.replicas} ${n.replicas > 1 ? "copies" : "copy"} each`
+      : n.standby && !killed.has(n.id) ? `1 primary, ${n.replicas - 1} standby`
       : `${n.replicas - killed.has(n.id)} of ${n.replicas} running`));
-    group.append(svg("text", { x, y: y + 25, class: "small" }, `${state.status} · ${Math.round(state.load).toLocaleString()}/s`));
+    group.append(svg("text", { x, y: y + 25, class: "small" }, opening ? "" : `${{ ok: "", hot: "near limit · ", idle: "not used · " }[state.status] ?? `${state.status} · `}${rough(state.load)} QPS`));
     if (canKill) {
       const toggle = () => { killed.has(n.id) ? killed.delete(n.id) : killed.add(n.id); attack(); };
       group.addEventListener("click", toggle);
@@ -298,20 +311,24 @@ $("say").addEventListener("submit", async (event) => {
   if ($("send").disabled) return;
   if (pending) return reveal();
   if (following) return sendFollowUp();
+  if (opening && opening.id !== "design" && opening.id !== "size") return sendOpening();
   setBusy(true);
   hush();
   message("Thinking…");
   clearFeedback();
-  const words = $("text").value.trim(), entry = fixing;
+  const words = $("text").value.trim(), entry = fixing, prompt = opening, before = JSON.stringify(graph);
   try {
     const data = await post("/api/say", { text: words, graph, problem: problem?.id, language: language() });
     if (!graph.nodes.length && data.graph.nodes.length) $("must").open = false;
     graph = data.graph;
     if (!entry) said.push(words);
     apply(entry ?? { traffic: $("traffic").value, killed: [...killed] });
-    message([data.notice, data.reply, ...data.skipped].filter(Boolean).join(" "));
-    interviewerSays(data.reply, data.signature); // not awaited: the diagram comes first
-    $("text").value = "";
+    if (prompt) heardDesign(prompt, before, data); // it says back what was drawn, in place of the model's reply
+    else {
+      message([data.notice, data.reply, ...data.skipped].filter(Boolean).join(" "));
+      interviewerSays(data.reply, data.signature); // not awaited: the diagram comes first
+    }
+    if (!prompt || JSON.stringify(graph) !== before) $("text").value = "";
     const result = await attack();
     if (entry && result) {
       entry.fixes.push({ said: words, graph, after: result.success_rate });
@@ -395,13 +412,14 @@ function skillItem({ name, score, level, quote }) {
   return item;
 }
 
+const sentence = (text) => `For the action hit hardest: ${text}`;
 function roundItem({ question, signature, before, fixes }) {
   const item = document.createElement("li"), asked = document.createElement("span");
   const after = fixes.length ? fixes[fixes.length - 1].after : before, held = after >= HOLDS;
   show(asked, question, signature);
   item.append(asked, element("span", held ? "outcome held" : "outcome",
-    !fixes.length ? `Weakest result: ${percent(before)}. ${held ? "Your design held." : "Not fixed yet."}`
-      : `Weakest result: ${percent(before)} before, ${percent(after)} after your fix. ${held ? "Fixed." : "Not fixed yet."}`));
+    !fixes.length ? `${sentence(percent(before))}. ${held ? "Your design held." : "Not fixed yet."}`
+      : `${sentence(percent(before))} before, ${percent(after)} after your fix. ${held ? "Fixed." : "Not fixed yet."}`));
   return item;
 }
 
@@ -569,9 +587,9 @@ $("voice-on").addEventListener("change", () => {
   localStorage.setItem("voice", $("voice-on").checked ? "on" : "off");
 });
 function choose(id) {
-  if (problem) saved[problem.id] = { graph, faced, said, talk };
+  if (problem) saved[problem.id] = { graph, faced, said, talk, start };
   problem = problems.find((p) => p.id === id);
-  ({ graph, faced, said, talk } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [], said: [], talk: newTalk() });
+  ({ graph, faced, said, talk, start } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [], said: [], talk: newTalk(), start: newStart() });
   $("must").open = !graph.nodes.length; // read it first; it folds away once there is a design
   setStep("design");
   clearFeedback();
@@ -585,10 +603,11 @@ function choose(id) {
   }));
   apply({ traffic: 1, killed: [] });
   for (const option of $("traffic").options) {
-    const rate = `${(problem.normal_rps * option.value).toLocaleString()} requests/s`;
+    const rate = `${rough(problem.normal_rps * option.value)} QPS`;
     option.textContent = `${option.value === "1" ? "Normal" : `${option.value}x`} (${rate})`;
   }
   attack();
+  loadOpening();
 }
 
 $("challenge").addEventListener("click", challenge);
@@ -598,7 +617,7 @@ $("problem").addEventListener("change", () => choose($("problem").value));
 $("traffic").addEventListener("change", attack);
 $("reset").addEventListener("click", () => { apply({ traffic: 1, killed: [] }); attack(); });
 $("clear").addEventListener("click", () => {
-  graph = { nodes: [], edges: [] }; faced = []; said = []; talk = newTalk(); apply({ traffic: 1, killed: [] }); setStep("design"); clearFeedback(); message(""); setLine(null); attack();
+  graph = { nodes: [], edges: [] }; faced = []; said = []; talk = newTalk(); start = newStart(); apply({ traffic: 1, killed: [] }); clearFeedback(); resume(); message(""); setLine(null); attack();
 });
 $("language").addEventListener("change", () => {
   hush();
@@ -616,7 +635,11 @@ function redraw() {
   }
 }
 
-fetch("/api/status").then((r) => r.json()).then(({ mode, languages }) => {
+// A quick reply must not run before followups.js and opening.js have loaded: the voice would stay off.
+const scriptsLoaded = new Promise((done) => document.addEventListener("DOMContentLoaded", done));
+const load = (path) => Promise.all([fetch(path).then((r) => r.json()), scriptsLoaded]).then(([data]) => data);
+
+load("/api/status").then(({ mode, languages }) => {
   $("mode").textContent = mode === "sarvam" ? "Using Sarvam 105B" : "Offline mode: no Sarvam key found";
   online = mode === "sarvam";
   $("language").replaceChildren(...languages.map((l) => new Option(l.name, l.id)));
@@ -631,7 +654,7 @@ fetch("/api/status").then((r) => r.json()).then(({ mode, languages }) => {
   $("voice-hint").textContent = mode !== "sarvam" ? "Voice needs a Sarvam key. Typing works without one."
     : `${canRecord ? "Speak for up to 28 seconds at a time." : "This browser can't record here, so type instead."} Your audio and text are sent to Sarvam. We don't store them.`;
 });
-fetch("/api/problems").then((r) => r.json()).then((list) => {
+load("/api/problems").then((list) => {
   problems = list;
   $("problem").replaceChildren(...list.map((p) => new Option(p.title, p.id)));
   const asked = new URLSearchParams(location.search).get("problem"); // set by the welcome screen

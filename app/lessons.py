@@ -6,23 +6,25 @@ from .attacks import HOLDS
 from .graph import Graph
 from .simulate import SimResult
 
-NOT_SAVED = ("Something in the design must keep the data safely, even if a server restarts. Every action needs a path to "
+NOT_SAVED = ("The design needs durable storage, which keeps the data even if a server restarts. Every action needs a path to "
              "that data.")
-NO_SPARE = ("If a part has only one copy and it fails, every action that needs it stops. Keep at least two "
+NO_SPARE = ("A component with only one copy is a single point of failure. If it fails, every action that needs it stops. Keep at least two "
             "copies.")
 WORK_STOPPED = "The queue still accepts work, but nobody is doing it. Keep at least two workers, so one can carry on."
 SPARE_TOO_SMALL = ("When one copy fails, the other copies must handle all the traffic. Keep enough copies for "
                    "that.")
 CACHE_LOST = ("The cache answers most requests, so the database gets only a few. If the cache fails, all of "
               "them go to the database. Make sure it can handle that.")
-APP_LIMIT = ("Do not store data on the app servers. Then you can add more app servers behind a load balancer "
+APP_LIMIT = ("Keep the app servers stateless, which means they store no data. Then you can add more app servers behind a load balancer "
              "and handle more traffic.")
-DATABASE_LIMIT = ("Extra copies of the database help with reading data. For writing data, use sharding, batching "
+DATABASE_LIMIT = ("Read replicas and a cache help with reads only. For more writes, use sharding, batching "
                   "or a queue.")
+BOTH_LIMITS = ("The app servers and the database are both past their limit. If you only add app servers, more requests reach "
+               "the database. Fix both, and check again.")
 BACKLOG = ("The queue keeps requests safe, but the work is done later. Check how much work is waiting in "
            "the queue.")
-OTHER_LIMIT = "Every part has a limit. Add more copies of the busiest part, or send it less work."
-LESSONS = [NOT_SAVED, NO_SPARE, WORK_STOPPED, SPARE_TOO_SMALL, CACHE_LOST, APP_LIMIT, DATABASE_LIMIT, BACKLOG,
+OTHER_LIMIT = "Every component has a limit. The first one to reach it is the bottleneck. Add more copies of it, or send it less work."
+LESSONS = [NOT_SAVED, NO_SPARE, WORK_STOPPED, SPARE_TOO_SMALL, CACHE_LOST, APP_LIMIT, DATABASE_LIMIT, BOTH_LIMITS, BACKLOG,
            OTHER_LIMIT]
 
 
@@ -47,6 +49,8 @@ def lesson_for(graph: Graph, result: SimResult, killed: list[str]) -> str:
             return CACHE_LOST
         if any(i in killed for i in failing):
             return SPARE_TOO_SMALL
+        if {"service", "database"} <= {kind[i] for i in failing}:
+            return BOTH_LIMITS
         if failing:
             worst = max(failing, key=lambda i: result.nodes[i].load / result.nodes[i].capacity)
             return {"service": APP_LIMIT, "database": DATABASE_LIMIT}.get(kind[worst], OTHER_LIMIT)
