@@ -11,6 +11,7 @@ class Problem(BaseModel):
     title: str
     brief: str  # shown to the learner and given to the interviewer
     guided: bool = False  # true once the owner has approved its steps; see practice.py
+    followups: bool = False  # true once the owner has approved its interview questions; see interview.py
     needs: list[str]  # never name a part here: it would give away the design
     actions: list[Action] = Field(min_length=1)  # what users do, and how often at the busiest time of a normal day
 

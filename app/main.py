@@ -1,7 +1,7 @@
 import json
 import secrets
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -10,15 +10,16 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import practice, practice_design, practice_run, scorecard
+from . import followups, practice, practice_design, practice_run, scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops
 from .guide import available, page_view
+from . import interview as questions
 from .interpreter import InterpreterError, interpret, mode, offline
 from .languages import NAMES, Language, TranslationError, is_translated, translate
 from .judge import JudgeError, Verdict, judge
 from .lessons import lesson_for
-from .limits import PER_CHECK, PER_DESIGN, PER_PHOTO, PER_SCORECARD, LimitReached, limits
+from .limits import PER_CHECK, PER_DESIGN, PER_LISTEN, PER_PHOTO, PER_SCORECARD, LimitReached, limits
 from .notes import MAX_PHOTO_BYTES, NotesError, check_photo, read_notes
 from .problems import DEFAULT, LINES, PROBLEMS, Problem, ProblemId
 from .simulate import SimResult, simulate
@@ -138,7 +139,7 @@ def status() -> dict:
 
 @app.get("/api/problems")
 def problems() -> list[Problem]:
-    return [p.model_copy(update={"guided": practice.ready(p.id)}) for p in PROBLEMS.values()]
+    return [p.model_copy(update={"guided": practice.ready(p.id), "followups": followups.ready(p.id)}) for p in PROBLEMS.values()]
 
 
 def in_language(reply: str, language: Language, session: str) -> str:
@@ -283,6 +284,80 @@ def choose_attack(request: NextAttackRequest) -> NextAttackResponse:
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     return NextAttackResponse(attack=attack, signature=sign(attack.question) if attack else "")
+
+
+class FollowUpRequest(BaseModel):
+    """Everything said so far. The browser keeps the session, so nothing the learner says is stored here."""
+    problem: ProblemId = DEFAULT
+    level: Literal["beginner", "experienced"] = "beginner"
+    said: list[followups.Said] = Field(min_length=1, max_length=20)
+    asked: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=questions.ROUNDS)  # oldest first
+    covered: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=40)
+    disputed: str | None = Field(default=None, max_length=40)  # "I already covered this"
+
+
+class FollowUp(BaseModel):
+    id: str
+    name: str
+    number: int
+    question: str
+    signature: str  # lets the browser ask /api/speak to say this question
+    hint: str
+    bigger_hint: str
+    answer: str
+
+
+class FollowUpResponse(BaseModel):
+    marks: list[followups.Mark]  # what a good answer needs is listed only for a point that was already asked
+    next: FollowUp | None  # None when the questions are finished, or a disputed point is still open
+    rounds: int = questions.ROUNDS
+    notice: str = ""
+
+
+@app.post("/api/follow-up")
+def follow_up(request: FollowUpRequest, http: Request) -> FollowUpResponse:
+    """Marks what the learner said, then asks about the most critical gap. Any model failure falls back to our own order."""
+    if not followups.ready(request.problem):
+        raise HTTPException(404, "This problem has no follow-up questions yet.")
+    built, session, notice = questions.interview(request.problem), http.state.session, ""
+    level, online = request.level, mode() == "sarvam"
+    known, points = questions.values(built), {p.id: p for p in questions.points_for(built, level)}
+    if {*request.asked, *([request.disputed] if request.disputed else [])} - points.keys():
+        raise HTTPException(422, "Unknown question.")
+    checking = followups.to_check(built, level, request.asked, request.covered, request.disputed)
+    last = request.asked[-1] if request.asked else None
+    marks: list[followups.Mark] = []
+    try:
+        if online and checking:
+            limits.spend(session, turns=1, credits=PER_LISTEN * sum(len(p.needs) + 1 for p in checking))
+            marks = followups.listen(built, level, checking, request.said, followups.YES_AGAIN if request.disputed else followups.YES)
+    except (LimitReached, JudgeError) as error:
+        notice = f"Your answer couldn't be checked, so compare it with ours. {error}"
+    if request.disputed:
+        if not marks:
+            raise HTTPException(503, notice or "Checking answers needs a Sarvam key.")
+        if marks[0].status != "covered":
+            return FollowUpResponse(marks=[followups.Mark(id=marks[0].id, name=marks[0].name, status=marks[0].status)], next=None)
+    elif not marks and last:
+        needs = [followups.Heard(text=n["text"], said=False) for n in questions.words(points[last], known)["needs"]]
+        marks = [followups.Mark(id=last, name=points[last].name, status="unchecked", needs=needs)]
+    covered = {*request.covered, *(m.id for m in marks if m.status == "covered")}
+    gaps, lead = followups.shortlist(built, level, request.asked, list(covered)), ""
+    chosen = gaps[0] if gaps else None
+    if chosen and online and not notice:
+        try:
+            limits.spend(session, credits=PER_DESIGN)
+            chosen, lead = followups.choose(gaps, request.said, known)
+        except (LimitReached, InterpreterError):
+            pass  # the approved question works without a lead-in
+    told = {*request.asked, request.disputed}
+    shown = [m if m.id in told else m.model_copy(update={"needs": [], "quote": ""}) for m in marks]
+    if not chosen:
+        return FollowUpResponse(marks=shown, next=None, notice=notice)
+    text, w = followups.line(chosen, lead, known), questions.words(chosen, known)
+    return FollowUpResponse(marks=shown, notice=notice, next=FollowUp(
+        id=chosen.id, name=chosen.name, number=len(request.asked) + 1, question=text, signature=sign(text),
+        hint=w["hint"], bigger_hint=w["bigger_hint"], answer=w["answer"]))
 
 
 @app.get("/api/guide")

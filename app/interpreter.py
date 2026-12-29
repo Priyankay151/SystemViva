@@ -314,7 +314,7 @@ def with_sarvam(text: str, graph: Graph, problem: str = "", language: str = "Eng
     return first if first.ops and not second.ops else second
 
 
-def ask_sarvam(messages: list[dict]) -> str:
+def ask_sarvam(messages: list[dict], name: str = "diagram_change", schema: dict = SCHEMA) -> str:
     from sarvamai import SarvamAI
 
     client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=60)
@@ -326,7 +326,7 @@ def ask_sarvam(messages: list[dict]) -> str:
             reasoning_effort="low",
             max_tokens=4000,
             response_format={"type": "json_schema",
-                             "json_schema": {"name": "diagram_change", "strict": True, "schema": SCHEMA}},
+                             "json_schema": {"name": name, "strict": True, "schema": schema}},
         )
     except Exception as error:
         # Log no response body: it could contain the learner's words.

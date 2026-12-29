@@ -58,7 +58,7 @@
           "experienced": false
         },
         {
-          "text": "A clear way to generate a code that is hard to guess.",
+          "text": "How the code is generated, with a method whose next code is hard to guess, such as random characters.",
           "experienced": true
         },
         {

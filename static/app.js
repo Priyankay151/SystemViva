@@ -14,6 +14,7 @@ let checking = 0; // goes up whenever an answer check is out of date
 const STEPS = { // what the text box is for: label, hint, button
   design: ["Your design", $("text").placeholder, "Update diagram"],
   answer: ["Your answer", "What fails, and why?", "See what happens"],
+  follow: ["Your answer", "Answer in your own words, and say why", "Send answer"],
   fix: ["Your fix", "What would you change so this no longer fails?", "Fix and retry"],
 };
 const FIX_IT = "Now fix it. Change your design, and it will face the same attack again.";
@@ -48,9 +49,12 @@ function setBusy(value) {
   $("send").disabled = $("clear").disabled = $("problem").disabled = busy;
   $("speak").disabled = busy || !voiceReady;
   $("photo").disabled = busy;
-  $("photo-box").hidden = !online || Boolean(pending); // answers have to be the learner's own words
-  $("challenge").disabled = busy || Boolean(pending) || !graph.nodes.length;
-  $("finish").disabled = busy || Boolean(pending) || !faced.length;
+  $("photo-box").hidden = !online || Boolean(pending || following); // answers have to be the learner's own words
+  $("challenge").disabled = busy || Boolean(pending || following) || !graph.nodes.length;
+  $("finish").disabled = busy || Boolean(pending || following) || !faced.length;
+  for (const id of ["more-help", "move-on", "dispute", "stop"]) $(id).disabled = busy;
+  $("dispute").hidden = !online; // checking again needs Prism
+  showTalkButton();
   // Trying things out would give away the answer.
   $("traffic").disabled = $("reset").disabled = Boolean(pending);
 }
@@ -99,15 +103,18 @@ let questionLine = null, lessonLine = null, tipLine = null; // what the intervie
 
 // The four stages along the top: describe, answer, fix, scorecard.
 function showStage() {
-  const now = !$("card").hidden ? 3 : pending ? 1 : fixing ? 2 : 0;
+  const now = !$("card").hidden ? 4 : pending ? 2 : fixing ? 3 : following ? 1 : 0;
+  $("follow-stage").hidden = !problem?.followups;
   [...$("stages").children].forEach((stage, i) => { if (i === now) stage.setAttribute("aria-current", "step"); else stage.removeAttribute("aria-current"); });
 }
 
 function setStep(step, attack = null) {
   pending = step === "answer" ? attack : null;
   fixing = step === "fix" ? attack : null;
+  if (step !== "follow") following = null;
+  setHelp();
   $("question").hidden = !attack;
-  if (pending) questionLine = show($("question"), attack.question, attack.signature);
+  if (pending || following) questionLine = show($("question"), attack.question, attack.signature);
   else showPlain($("question"), fixing ? FIX_IT : "");
   [$("text-label").textContent, $("text").placeholder, $("send").textContent] = STEPS[step];
   showStage();
@@ -146,6 +153,7 @@ async function checkAnswer(entry) {
 function clearFeedback() {
   checking++; // drops a verdict that is still on its way
   showVerdict("");
+  showHeard(null);
   compare(null);
   $("card").hidden = true;
   showStage();
@@ -289,6 +297,7 @@ $("say").addEventListener("submit", async (event) => {
   event.preventDefault();
   if ($("send").disabled) return;
   if (pending) return reveal();
+  if (following) return sendFollowUp();
   setBusy(true);
   hush();
   message("Thinking…");
@@ -560,9 +569,9 @@ $("voice-on").addEventListener("change", () => {
   localStorage.setItem("voice", $("voice-on").checked ? "on" : "off");
 });
 function choose(id) {
-  if (problem) saved[problem.id] = { graph, faced, said };
+  if (problem) saved[problem.id] = { graph, faced, said, talk };
   problem = problems.find((p) => p.id === id);
-  ({ graph, faced, said } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [], said: [] });
+  ({ graph, faced, said, talk } = saved[id] ?? { graph: { nodes: [], edges: [] }, faced: [], said: [], talk: newTalk() });
   $("must").open = !graph.nodes.length; // read it first; it folds away once there is a design
   setStep("design");
   clearFeedback();
@@ -589,7 +598,7 @@ $("problem").addEventListener("change", () => choose($("problem").value));
 $("traffic").addEventListener("change", attack);
 $("reset").addEventListener("click", () => { apply({ traffic: 1, killed: [] }); attack(); });
 $("clear").addEventListener("click", () => {
-  graph = { nodes: [], edges: [] }; faced = []; said = []; apply({ traffic: 1, killed: [] }); setStep("design"); clearFeedback(); message(""); setLine(null); attack();
+  graph = { nodes: [], edges: [] }; faced = []; said = []; talk = newTalk(); apply({ traffic: 1, killed: [] }); setStep("design"); clearFeedback(); message(""); setLine(null); attack();
 });
 $("language").addEventListener("change", () => {
   hush();

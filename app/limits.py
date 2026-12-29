@@ -21,6 +21,7 @@ PER_TRANSLATED_CHAR = 2 / 1000
 PER_DESIGN = 0.1
 PER_CHECK = 0.01
 PER_SCORECARD = 0.1
+PER_LISTEN = 0.01  # each question Prism answers about what the learner said
 PER_PHOTO = 0.5  # one page of Document AI
 
 IST = timezone(timedelta(hours=5, minutes=30))

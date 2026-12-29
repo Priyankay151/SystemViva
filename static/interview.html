@@ -19,7 +19,7 @@
   <button type="button" id="clear">Start over</button>
 </section>
 <ol id="stages" aria-label="Where you are">
-  <li>Describe your design</li><li>Answer an attack</li><li>Fix it</li><li>See your scorecard</li>
+  <li>Describe your design</li><li id="follow-stage">Answer follow-up questions</li><li>Answer an attack</li><li>Fix it</li><li>See your scorecard</li>
 </ol>
 <main id="interview">
   <div id="left">
@@ -51,9 +51,15 @@
       <button type="button" id="again" disabled>Hear it again</button>
       <p class="hint" id="voice-problem" role="status"></p>
     </div>
+    <section id="heard" aria-live="polite" aria-label="Your last answer" hidden></section>
     <p id="reply" aria-live="polite"></p>
     <form id="say">
+      <p id="number" class="hint" hidden></p>
       <p id="question" hidden></p>
+      <div id="help" hidden>
+        <div id="hints" aria-live="polite"></div>
+        <button type="button" id="more-help"></button> <button type="button" id="move-on">Next question</button> <button type="button" id="dispute">I already covered this</button> <button type="button" id="stop">Stop the questions</button>
+      </div>
       <label for="text" id="text-label">Your design</label>
       <textarea id="text" rows="5" maxlength="1000" required placeholder="Clients hit a load balancer, then two app servers, a Redis cache and a database"></textarea>
       <meter id="level" min="0" max="1" low="0.05" aria-label="Microphone level" hidden></meter>
@@ -69,8 +75,9 @@
       <p class="hint" id="voice-hint"></p>
     </form>
     <div id="next-step">
+      <button type="button" id="follow" disabled hidden>Ask me follow-up questions</button>
       <button type="button" id="challenge" disabled>Attack my design</button>
-      <p class="hint">You'll be asked what happens before you see it.</p>
+      <p class="hint">In an attack, you say what happens before you see it.</p>
       <button type="button" id="finish" disabled>See my scorecard</button>
     </div>
   </aside>
@@ -87,5 +94,6 @@
 </section>
 <script src="/static/diagram.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/followups.js"></script>
 </body>
 </html>

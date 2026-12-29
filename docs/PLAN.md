@@ -77,6 +77,6 @@ Rules are in [REQUIREMENTS.md](REQUIREMENTS.md), section 16. These come before i
 Agreed with the owner on Dec 29. Learn it in the guided steps, prove it in Interview mode, then go back to what was weak. The owner approves what matters, AI runs the conversation, and our code keeps it fair. Up to 6 follow-ups. Guided steps are recommended first, not required.
 
 - [x] I1. Ranked points and attacks for the URL shortener, in `interview.json`. Approved. The owner accepts that a disabled URL may work for a few seconds, until a cached copy expires, if the learner says so
-- [ ] I2. Follow-ups: a Sarvam model marks each point covered, vague or missed with a quote, our code checks the quote and shortlists the most critical gaps, and the model words the next question
-- [ ] I3. A calmer screen with one question at a time, interview terms and rounded results
+- [x] I2. Follow-ups: Prism marks each point covered, vague or missed and points to the sentence that shows it, our code shortlists the most critical gaps, and Sarvam 105B picks one and adds a short lead-in to the approved question. Live test on 25 sample answers: 22 agreed, and no wrong answer was marked as covered. The three misses were too strict: a primary key wasn't heard as a fast lookup, an encrypted counter as unique, and several zones as another server. Approved
+- [ ] I3. A calmer screen, one thing at a time, that opens in interview order: clarify, estimate, design, then how many of each. Interview terms and rounded results. No component list before the requirements
 - [ ] I4. Critical attacks first, then a scorecard that links to the guided steps

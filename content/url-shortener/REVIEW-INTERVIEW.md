@@ -58,7 +58,7 @@ Not enough:
 
 A good answer says:
 - Something that guarantees each code is unique, such as a unique constraint in the database.
-- A clear way to generate a code that is hard to guess. (experienced only)
+- How the code is generated, with a method whose next code is hard to guess, such as random characters. (experienced only)
 - What happens on a collision, or why their method can't have one. (experienced only)
 
 Also right:
