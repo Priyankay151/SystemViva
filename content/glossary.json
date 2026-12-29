@@ -67,5 +67,11 @@
   {"term": "headroom", "also": [], "means": "Spare capacity for traffic spikes and failures."},
   {"term": "load test", "also": ["load-test"], "means": "Send test traffic to a system to find its real limits."},
   {"term": "change log", "also": [], "means": "The database's record of every write, in order."},
-  {"term": "page an engineer", "also": [], "means": "Send an urgent alert that wakes the engineer on call."}
+  {"term": "page an engineer", "also": [], "means": "Send an urgent alert that wakes the engineer on call."},
+  {"term": "managed service", "also": [], "means": "The cloud provider runs it for you, including backups and updates, and often failover."},
+  {"term": "schema", "also": [], "means": "The fields that each record has, and their types."},
+  {"term": "hit rate", "also": [], "means": "The share of reads that the cache can answer."},
+  {"term": "in-memory", "also": [], "means": "Kept in RAM, which is much faster than disk but smaller and lost on a restart."},
+  {"term": "bandwidth", "also": [], "means": "How much data the network can carry each second."},
+  {"term": "stale data", "also": ["stale"], "means": "An old copy that hasn't been updated yet."}
 ]

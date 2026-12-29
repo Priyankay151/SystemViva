@@ -70,55 +70,81 @@
 | It works immediately | Our choice | This needs strong consistency, which limits which database servers can answer reads. |
 
 ## 3. Numbers
-Shown here with our own assumptions. Learners can change them, and every line follows.
+One estimation sheet. Shown here with our own assumptions. Learners can change them, and every line follows.
 
-**What is the average write QPS?** 12 QPS (beginners do this one)
+| Estimate | About | What it decides |
+|---|---|---|
+| Peak QPS (reads + writes) | 3,500 QPS | How many app servers you need, and whether one database is enough |
+| Peak write QPS | 35 QPS | Whether one primary can take the writes. A cache can't help with these |
+| Total storage with indexes | 1,800 GB | Whether the data must be sharded |
 
-- Hint 1: A day has 86,400 seconds: 24 × 60 × 60.
-- Hint 2: Divide 1 million by 86,400.
-- If they answer 277.8: You divided by the seconds in an hour. Use the seconds in a day.
-- If they answer 694.4: You divided by the minutes in a day. Use the seconds.
-- After: Read QPS and peak QPS both build on this number.
+The two that matter most here are peak QPS (reads + writes) and total storage. Rough values are enough.
 
-**What is the average read QPS?** 1,157 QPS (beginners do this one)
+**The working**, one click away:
 
-- Hint 1: Each URL gets 100 redirects.
-- Hint 2: Multiply the average write QPS, 12, by 100.
-- If they answer 11.57: That's the write QPS. Each URL gets 100 redirects.
-- If they answer 100 million: That's the number of redirects in a whole day. QPS is for one second.
-- Within the limit: Writes are a big share of the traffic too, so the design must handle both well.
-- Over the limit: The system is read-heavy, so make the lookup by code fast.
+- Average write QPS: new URLs per day ÷ 86,400 = 1 million ÷ 86,400 = 11.57 QPS
+- Average read QPS: average write QPS × redirects per URL = 11.57 × 100 = 1,157 QPS
+- Peak write QPS: average write QPS × peak-to-average ratio = 11.57 × 3 = 34.72 QPS
+- Peak read QPS: average read QPS × peak-to-average ratio = 1,157 × 3 = 3,472 QPS
+- Peak QPS (reads + writes): peak write QPS + peak read QPS = 34.72 + 3,472 = 3,507 QPS
+- Total URLs stored: new URLs per day × 365 × years to plan for = 1 million × 365 × 5 = 1.825 billion URLs
+- Total storage: total URLs stored × storage per URL ÷ 1 billion = 1.825 billion × 500 ÷ 1 billion = 912.5 GB
+- Total storage with indexes: total storage × index multiplier = 912.5 × 2 = 1,825 GB
 
-**What is the peak read QPS?** 3,472 QPS (beginners do this one)
+**What we skip**
 
-- Hint 1: Peak traffic is 3 times the average.
-- Hint 2: Multiply 1,157 by 3.
-- If they answer 1,157: That's the average. Size the system for the peak.
-- If they answer 34.72: That's the peak write QPS. We need reads.
-- Within the limit: In our model, one database handles 5,000 QPS, so one is enough for this traffic. You don't need a cache yet.
-- Over the limit: In our model, one database handles 5,000 QPS, so one can't handle this alone. You'll need a cache, read replicas or sharding.
+- **Bandwidth:** A redirect is a tiny response, so a server reaches its QPS limit long before its bandwidth limit.
+- **Cache memory:** You need it only if you add a cache. Then multiply the number of popular URLs by the size of each.
+- **Totals per day and per month:** They change no decision. Servers are sized for the peak second.
 
-**What is the peak write QPS?** 35 QPS
+**Reads and writes together peak at about 3,500 QPS. What does that tell you about the database?**
 
-- Hint 1: Start from the average write QPS, 12.
-- Hint 2: Multiply 12 by 3.
-- If they answer 11.57: That's the average. We need the peak.
-- Within the limit: One primary can handle this, so write throughput is no reason to shard.
-- Over the limit: In our model, one database handles 5,000 QPS. This is more, so the writes must be sharded.
+In our model, one database handles about 5,000 QPS.
 
-**How many URLs will you store after 5 years?** 1.825 billion URLs
+| Option | We say | Feedback |
+|---|---|---|
+| We need more storage | Not this one | QPS says how busy the system is, not how much it stores. Storage comes from the number of URLs and the size of each. |
+| One database can handle it | Right | Your peak is below that, so one is enough for this traffic. You don't need a cache yet. |
+| One database isn't enough | Not this one | Your peak is below that, so one is enough for this traffic. You don't need a cache yet. |
 
-- Hint 1: A year has 365 days.
-- Hint 2: Multiply 1 million by 365, then by 5.
-- If they answer 365 million: That's one year. We plan for 5 years.
-- Within the limit: A 7-character code is long enough. By the end, about 1 new URL in 1,930 collides with an existing code, so creating must be able to retry.
-- Over the limit: A 7-character code is too short. By the end, more than 1 new URL in 100 would collide with an existing code. Use a longer code.
+- Close to the limit: Your peak is close to that. One may be enough for now, but plan to add a cache as reads grow.
+- Over the limit: Your peak is above that, so one can't handle this alone. A cache or read replicas take reads away, but they can serve stale data. Sharding splits both reads and writes, but it is more work.
 
-**How much storage do the URLs need, in GB, without indexes?** 912 GB
+**After 5 years, the data needs about 1,800 GB with indexes. What does that tell you?**
 
-- Hint 1: Multiply the number of URLs by the size of one. 1 GB is 1 billion bytes.
-- Hint 2: Multiply 1.825 billion by 500, then divide by 1 billion.
-- If they answer 912.5 billion: That's in bytes. Divide by 1 billion to get GB.
-- If they answer 182.5: That's one year. We plan for 5 years.
-- Within the limit: We double it to leave room for indexes. It still fits on one database server, where we allow 2,000 GB.
-- Over the limit: We double it to leave room for indexes. That is more than the 2,000 GB we allow on one database server, so the data must be sharded.
+We allow 2,000 GB on one database server, so that backups and restores stay fast. The total already doubles the data to leave room for indexes.
+
+| Option | We say | Feedback |
+|---|---|---|
+| The data must be sharded | Close | It is close to the limit. One server may be enough for now, but plan to shard as the data grows. |
+| We need more app servers | Not this one | App servers are stateless, so they don't store this data. Storage has no effect on QPS. |
+| The data fits on one server | Right | It fits on one server, so storage is no reason to shard yet. |
+
+- Close to the limit: It is close to the limit. One server may be enough for now, but plan to shard as the data grows.
+- Over the limit: This is more than one server should hold, so the data must be sharded. The shard key is hard to change later, so choose it with care.
+
+**Writes alone peak at about 35 QPS. What does that tell you?** (experienced only)
+
+Every write goes to the primary. In our model, one primary handles about 5,000 QPS.
+
+| Option | We say | Feedback |
+|---|---|---|
+| One primary can take the writes | Right | One primary can handle this, so write throughput is no reason to shard. |
+| A cache should absorb them | Not this one | A cache serves reads. Each new URL still has to be saved in the primary. |
+| The writes must be sharded | Not this one | One primary can handle this, so write throughput is no reason to shard. |
+
+- Close to the limit: This is close to what one primary handles. Plan to shard as writes grow.
+- Over the limit: This is more than one primary handles. Read replicas and a cache don't help with writes, so shard them.
+
+**We'll store about 1.8 billion URLs. Is a random 7-character code long enough?** (experienced only)
+
+62 characters in 7 places give about 3.5 trillion possible codes. Aim for fewer than 1 collision in 100 new URLs.
+
+| Option | We say | Feedback |
+|---|---|---|
+| No, use a longer code | Not this one | 7 characters are enough. By the end, only about 1 new URL in 1,900 collides with an existing code. That still happens, so a create must be able to retry. |
+| Yes, and creates retry on a collision | Right | 7 characters are enough. By the end, only about 1 new URL in 1,900 collides with an existing code. That still happens, so a create must be able to retry. |
+| Yes, and collisions can't happen | Not this one | Random codes can always collide, even when it's rare. The database must reject a code that is already used. |
+
+- Close to the limit: 7 characters are close to the edge. By the end, about 1 new URL in 100 collides with an existing code. Retries can cope, but one more character is safer.
+- Over the limit: 7 characters are too few. By the end, more than 1 new URL in 100 collides with an existing code, so use a longer code.

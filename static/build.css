@@ -23,3 +23,8 @@
 #ask .again{margin:8px 0 0;padding:0;list-style:none}.again li{padding:14px 0;border-bottom:1px solid var(--line)}.again p{margin:4px 0 0;max-width:60ch}.again .quiet{margin:6px 0 0}
 .terms{margin:32px 0 0;padding:16px 18px;max-width:60ch;background:var(--panel);border:1px solid var(--line);border-radius:10px}#ask .terms h3{margin:0}.terms dl{margin:8px 0 0}.terms dt{margin-top:10px;font-weight:600}.terms dd{margin:0;color:var(--dim)}.terms summary{cursor:pointer;color:var(--accent)}.terms dl+details{margin-top:16px}
 #feedback .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}#feedback .row button{margin:0}#feedback .row [aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}.change{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;margin:12px 0 0}.change dt{font-weight:600}.change dd{margin:0}.change .same{color:var(--dim)}.change .changes{font-weight:600}
+#ask .inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 24px;margin:12px 0 0}
+.sheet{width:100%;margin:12px 0 0;border-collapse:collapse}.sheet th,.sheet td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:baseline}.sheet thead th{font-size:14px;color:var(--dim);font-weight:400}.sheet .big{font:700 20px/1.3 var(--display);white-space:nowrap}
+#ask>div>details,#ask>details{margin:16px 0 0}#ask details summary{cursor:pointer;color:var(--accent)}#ask details li{margin:6px 0;overflow-wrap:anywhere}#ask section>h3{margin:24px 0 0}#ask section .options{margin-top:12px}
+#ask section>h3+.options{padding-left:0}#ask .inputs+#feedback{min-height:0;margin:0}
+#ask .terms details:first-child{margin:0}#ask section>p{margin:6px 0 0;color:var(--dim)}

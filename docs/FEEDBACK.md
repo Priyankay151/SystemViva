@@ -8,7 +8,7 @@ What the owner or a review found wrong, written as a rule for **every** problem.
 |---|---|---|---|
 | 1 | Steps didn't say where they fit, why they matter or how to do them | Each step gives its stage, its reason and a method | Agent: flow 1 to 3 |
 | 2 | Technical terms were replaced with everyday phrases | Use the interview term, with a short definition for beginners | `test_language.py`, agent: language |
-| 3 | Too much maths, over many screens | One estimation sheet. Each number drives a decision | Agent: flow 4 |
+| 3 | Too much maths, over many screens | One estimation sheet. Each number drives a decision | `test_every_problem.py`, agent: flow 4 |
 | 4 | A design failed for 99.989% against 99.99% | Never fail or block over a small difference in a guess. Don't show a figure that rests on a made-up input | `test_every_problem.py`, agent: flow 8 |
 | 5 | Server counts looked like magic | Say how each count follows: peak ÷ capacity, then spares. State any rule of thumb as ours | Agent: correct 3 and 4 |
 | 6 | The lesson was about numbers, not links | Show what changes when one thing changes, and what stays the same | Agent: flow 8 |
@@ -21,3 +21,6 @@ What the owner or a review found wrong, written as a rule for **every** problem.
 | 13 | A rewrite dropped a condition, and a true sentence became false | After rewording, compare the meaning with the old text | Agent: correct 2 |
 | 14 | A fix was named without its cost or its limit | Say what the fix costs, and what it doesn't fix | Agent: correct 6 |
 | 15 | The label we kept said something else than the option chosen | The kept label means the same as the option | Agent: language 5 |
+| 16 | The learner did multiplication that a calculator could do | Our code does the arithmetic. Ask what a number tells you, and offer an answer that mixes up two numbers, such as QPS and storage | Agent: flow 4 |
+| 17 | We asked what a number means, but showed the limit only after the answer | Show the limit or fact a question depends on before the learner answers | `practice.py` requires it, agent: flow 2 |
+| 18 | Help text described our number after the learner changed it | Text beside an input follows the learner's value, or says that it is about ours | Agent: correct 8 |

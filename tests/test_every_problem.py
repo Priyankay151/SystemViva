@@ -57,6 +57,7 @@ def test_no_step_talks_about_something_the_design_does_not_have(built):
         facts = [text for title, text in run["recap"] if "next" not in title] + [p["does"] for p in run["diagram"]["parts"]] + right
         for text in facts:
             assert counts.db > 1 or not re.search(r"until failover|over to (a|the) standby|[Tt]he standby has|standby databases? serves?", text), (assumptions, counts, text)
+            assert counts.db > 1 or "because replication copies" not in text, (assumptions, counts, text)
             assert counts.cache or not re.search(r"[Yy]our cache|in the cache until", text), (assumptions, counts, text)
 
 
@@ -75,6 +76,7 @@ def test_what_if_lessons_agree_with_their_results(built):
         for cached in (False, True):
             for s in practice_design.scenarios(built.design, known(built, assumptions), cached):
                 changed = {r.name for r in s.rows if r.now != r.then}
+                assert cached or "Your cache" not in s.lesson, (assumptions, s)
                 assert "add more of them" not in s.lesson or "App server" in changed, (assumptions, s)
                 assert not re.search(r"[Oo]nly the database changes|more shards|Sharding helps", s.lesson) or "Database" in changed, (assumptions, s)
                 assert "database still has room" not in s.lesson or "Database" not in changed, (assumptions, s)
@@ -88,11 +90,21 @@ def test_being_just_over_a_limit_never_changes_the_architecture(built):
             assert more["shards_needed"] == 1, i.id
 
 
-def test_a_rough_estimate_is_right(built):
+def test_the_sheet_agrees_with_the_later_steps(built):
+    """One right answer each time. Mixing up two numbers is always wrong. The sheet never says "shard" when the design step says one server."""
     lesson = built.design.lesson
-    values = practice.values_for(lesson, {})
-    for task in lesson.steps.tasks:
-        assert all(practice.check(lesson, {}, task.id, f"{values[task.id] * off:.6f}").right for off in (0.8, 1, 1.2)), task.id
+    for assumptions in situations(built):
+        found = practice.sheet(lesson, assumptions)
+        for q, now in zip(lesson.steps.sheet.readings, found["readings"], strict=True):
+            fit = {o.means: shown["fit"] for o, shown in zip(q.options, now["options"], strict=True)}
+            assert list(fit.values()).count("ours") == 1 and fit["never"] == "poor", (assumptions, q.id)
+            if q.limit == "server_gb" and fit["over"] == "ours":
+                assert known(built, assumptions)["shards_needed"] > 1, assumptions
+
+
+def test_the_estimates_fit_on_one_short_sheet(built):
+    found = practice.sheet(built.design.lesson, {})
+    assert len(found["figures"]) <= 5 and all(f["drives"] for f in found["figures"]) and found["skip"]
 
 
 def test_no_result_shows_precision_a_guess_cannot_have(built):

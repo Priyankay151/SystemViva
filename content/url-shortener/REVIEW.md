@@ -33,8 +33,8 @@ Design a service that turns a long URL into a short URL, and redirects anyone wh
 ## 2. Non-functional requirements
 | Goal | Our target | Why | What it decides |
 |---|---|---|---|
-| **Scalability** | Room for 1.825 billion short URLs after 5 years, with a plan for more. | URLs never expire, so storage only grows. | Whether one database is enough, or we need sharding. |
-| **Performance** | 3,472 read QPS and 35 write QPS at peak. | This is the throughput the system must handle. | How many app servers and databases we need. |
+| **Scalability** | Room for 1.8 billion short URLs after 5 years, with a plan for more. | URLs never expire, so storage only grows. | Whether one database is enough, or we need sharding. |
+| **Performance** | 3,500 read QPS and 35 write QPS at peak. | This is the throughput the system must handle. | How many app servers and databases we need. |
 | **Latency** | Server-side p95 redirect latency under 50 ms. | Users wait for the redirect before their page even starts to load. | How few steps a redirect can take, and whether a cache is needed. |
 | **Availability** | Redirects are available 99.9% of the time. This target is an assumption. | A failed create can be retried, but a failed redirect looks like a dead link. | How much redundancy each component needs. |
 | **Reliability** | Losing any one server must not stop redirects for more than a few minutes. | Servers fail. The service must recover without anyone stepping in. | No single point of failure, and automatic failover to a standby. |

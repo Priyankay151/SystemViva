@@ -42,6 +42,7 @@ Shown with our own numbers and design. Lines starting with **If** apply when the
 | Option | We say | Feedback |
 |---|---|---|
 | Fail over to the standby | Not this one | Replication copies the delete too, almost at once. |
+| **If** they have no standby | Not this one | Your design has no standby. Even with one, replication would copy the delete too. |
 | Restore from a backup | Right | Restore a backup from before the mistake to a separate server, and replay the change log up to just before the delete. This is called point-in-time recovery. Then copy the deleted URLs back. |
 | Ask users to create them again | Not this one | The old short URLs are already printed and shared. New ones would have different codes. |
 
@@ -63,15 +64,16 @@ Shown with our own numbers and design. Lines starting with **If** apply when the
 | The app servers | Close | Overloaded above about 1.7 times your peak QPS. It comes just after the first bottleneck, and with rough numbers either could be first. |
 | The database | Right | Overloaded above about 1.4 times your peak QPS. |
 
-**Read traffic grows until your database is the bottleneck. What do you add first?**
+**Suppose read traffic grows until the database is the bottleneck. What do you add first?**
 
 | Option | We say | Feedback |
 |---|---|---|
-| More app servers | Poor fit here | App servers aren't the bottleneck. More of them only send the database more work. |
-| A cache | Our choice | The system is read-heavy, and a cache can answer most reads. It is far less work than sharding. |
+| More app servers | Poor fit here | Here the database is the bottleneck. More app servers don't reduce the reads that reach it. |
+| A cache | Our choice | The system is read-heavy, and a cache can answer most reads. It is far less work than sharding. The trade-off: it is one more component to run, and it doesn't reduce writes. |
 | **If** write QPS is at least as high as read QPS | Also fine | With your numbers, writes are a big share of the load, and a cache doesn't reduce writes. |
 | **If** they use a cache | Possible, but others fit better | You already have one, and it already has the hit rate we assume. |
-| Shards | Also fine | It works, but moving data between servers is a lot of work. Try a cache first. |
+| **If** records can change, and they have no cache yet, we add | | It can also serve stale data until the TTL expires. |
+| Shards | Also fine | It works, but sharding is a lot of work. Try a cache first. |
 | **If** write QPS is at least as high as read QPS | Our choice | With your numbers, writes are a big share of the load, and sharding splits both reads and writes. |
 | **If** they use a cache | Our choice | You already have a cache, so the next step is to split the load across more databases. |
 
@@ -88,7 +90,7 @@ Shown with our own numbers and design. Lines starting with **If** apply when the
 | Item | We say | Feedback |
 |---|---|---|
 | p95 redirect latency | Yes | Watch p95, not the average. Act when it passes your target. |
-| Read and write QPS | Yes | Act before you reach 1.4 times your peak QPS. That is where your bottleneck is. |
+| Read and write QPS | Yes | Act before you reach 1.4 times your peak QPS. Your bottleneck is full at that point. |
 | Redirect error rate | Yes | Your target allows 1 failure in 1,000. A 404 for an unknown code is not our error. |
 | Database utilisation: CPU and disk | Yes | Act at about 80%, because adding capacity takes time. The 80% is our choice. |
 | Health of every spare server and standby | Yes | Users don't notice when a spare fails. The next failure is the one that hurts. |

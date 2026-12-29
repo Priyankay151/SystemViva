@@ -410,7 +410,7 @@
       },
       {
         "id": "index_factor",
-        "name": "Storage with indexes, compared with the data alone",
+        "name": "Index multiplier",
         "value": 2,
         "unit": "times",
         "why": "A rough estimate for indexes and unused space."

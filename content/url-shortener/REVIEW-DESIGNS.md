@@ -19,7 +19,7 @@ These limits are chosen for teaching. Real ones depend on the machine and the wo
 | Other assumptions | Value | Why |
 |---|---|---|
 | Availability target for redirects | 99.9% of the time | The 99.9% target from the approved requirements. |
-| Storage with indexes, compared with the data alone | 2 times | A rough estimate for indexes and unused space. |
+| Index multiplier | 2 times | A rough estimate for indexes and unused space. |
 | Most data we want on one database server | 2,000 GB | Servers can hold more, but backups and restores get slow. |
 | Replication lag, if replication is asynchronous | 1 second | A round number for teaching. It can be shorter or much longer. |
 | Share of a day's reads to keep in the cache | 20% of reads | A common starting guess. Measure it with real traffic. |
@@ -134,8 +134,8 @@ flowchart LR
 
 - Why: It meets every requirement below with standard features, our data fits on one server, and many teams already know how to operate it.
 - What it costs: We would have to build sharding ourselves later.
-- Storage with a primary and a standby: total storage × storage with indexes, compared with the data alone × 2 = 912.5 × 2 × 2 = **3,650 GB**. Ordinary disk space on two servers.
-- Memory for one server, if all the data stayed in memory: total storage × storage with indexes, compared with the data alone = 912.5 × 2 = **1,825 GB**. Memory costs far more than disk, and most old URLs are rarely opened. This counts against an in-memory store.
+- Storage with a primary and a standby: total storage × index multiplier × 2 = 912.5 × 2 × 2 = **3,650 GB**. Ordinary disk space on two servers.
+- Memory for one server, if all the data stayed in memory: total storage × index multiplier = 912.5 × 2 = **1,825 GB**. Memory costs far more than disk, and most old URLs are rarely opened. This counts against an in-memory store.
 - If every read were for the same URL, compared with one DynamoDB partition: peak read qps ÷ 3,000 = 3,472 ÷ 3,000 = **1.157 times its limit**. One partition gives 3,000 strongly consistent reads a second. A hot key could pass that, so a key-value store may still need a cache.
 - Other options: A key-value store is just as right. Say which requirement decided it, not which one is popular.
 
@@ -238,7 +238,7 @@ flowchart LR
 
 - Why: The data fits on one server, and write QPS is low.
 - What it costs: After five years the server is nearly full, so plan the split before then.
-- Storage after 5 years, with indexes: total storage × storage with indexes, compared with the data alone = 912.5 × 2 = **1,825 GB**. Just under the 2,000 GB we allow on one server.
+- Storage after 5 years, with indexes: total storage × index multiplier = 912.5 × 2 = **1,825 GB**. Just under the 2,000 GB we allow on one server.
 - Database utilisation from writes alone: peak write qps ÷ what one database handles = 34.72 ÷ 5,000 = **0.694% of its limit**. Under 1%, so write throughput is no reason to shard.
 - Other options: Sharding from the start avoids moving data later, but it is more operational work every day until then.
 
@@ -247,7 +247,7 @@ flowchart LR
 - Why: Repairing a database by hand would use up the whole month's allowed downtime.
 - What it costs: A second server that serves no traffic.
 - Allowed downtime a month: 30 × 24 × 60 × (1 - availability target for redirects) = 30 × 24 × 60 × (1 - 0.999) = **43.2 minutes**. This is what 99.9% allows.
-- Time to restore from a backup instead: total storage × storage with indexes, compared with the data alone ÷ speed of restoring a backup ÷ 60 = 912.5 × 2 ÷ 0.1 ÷ 60 = **304.2 minutes**. About 5 hours, far more than we allow. Failover to a standby takes about 1 to 2 minutes.
+- Time to restore from a backup instead: total storage × index multiplier ÷ speed of restoring a backup ÷ 60 = 912.5 × 2 ÷ 0.1 ÷ 60 = **304.2 minutes**. About 5 hours, far more than we allow. Failover to a standby takes about 1 to 2 minutes.
 - Other options: Two standbys would keep creates working even while one is down. That is worth it if creates also need 99.9% availability. ([Amazon RDS: failover times](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html))
 
 ## Other good designs

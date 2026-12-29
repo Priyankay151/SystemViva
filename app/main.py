@@ -307,11 +307,6 @@ class NumbersRequest(BaseModel):
     assumptions: dict[str, float] = Field(max_length=10)
 
 
-class CheckRequest(NumbersRequest):
-    task: str = Field(max_length=40)
-    answer: str = Field(max_length=60)
-
-
 def steps_for(problem_id: str) -> practice.Lesson:
     if not practice.ready(problem_id):
         raise HTTPException(404, "This problem can't be built step by step yet.")
@@ -325,22 +320,16 @@ def practice_steps(problem_id: str) -> dict:
 
 
 @app.post("/api/practice/{problem_id}/numbers")
-def practice_numbers(problem_id: str, request: NumbersRequest) -> list[dict]:
-    """Hints, answers and what they mean, worked out from the learner's own assumptions."""
+def practice_numbers(problem_id: str, request: NumbersRequest) -> dict:
+    """The estimation sheet, worked out from the learner's own assumptions."""
     lesson = steps_for(problem_id)
     try:
-        return practice.tasks(lesson, request.assumptions)
+        return practice.sheet(lesson, request.assumptions)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
 
-@app.post("/api/practice/{problem_id}/check")
-def practice_check(problem_id: str, request: CheckRequest) -> practice.Checked:
-    lesson = steps_for(problem_id)
-    try:
-        return practice.check(lesson, request.assumptions, request.task, request.answer)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+
 
 
 class DesignRequest(NumbersRequest):

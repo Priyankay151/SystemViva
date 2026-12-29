@@ -160,7 +160,7 @@ def test_what_a_failure_loses_follows_when_they_confirm(built, saved, waits):
 
 def test_the_recap_follows_where_they_read_from(built):
     ours, theirs = (dict(recap(about(built, OURS, choices=c)))["The trade-offs"] for c in ({"reads": 1}, {"reads": 0}))
-    assert "serves no traffic" in ours and "read from replicas" in theirs and "serves no traffic" not in theirs
+    assert "serves no traffic" in ours and "read from any replica" in theirs and "serves no traffic" not in theirs
 
 
 def test_recovery_stops_before_the_mistake(built):
@@ -181,3 +181,11 @@ def test_later_steps_never_contradict_the_design_test(built):
     shown = view(built, about(built, OURS.model_copy(update={"app": 2}), assumptions={"busy_factor": 3.5}))
     assert "overloaded at your peak" not in json.dumps(shown) and "0.9" not in dict(shown["recap"])["The bottleneck"]
     assert "no spare app server" in said(shown, "release")["In a rolling deployment"]
+
+
+def test_stale_data_is_a_trade_off_only_when_a_record_can_change(built):
+    for kept, changes in (((0, 1), False), ((0, 1, 2), True)):
+        for read in (0, 2):
+            text = dict(recap(about(built, OURS, kept=kept, choices={"reads": read})))["The trade-offs"]
+            assert ("out of date" in text) is changes and ("may not be found" in text) is (read == 0)
+        assert ("stale" in said(view(built, about(built, OURS, kept=kept)), "growth_fix")["A cache"]) is changes

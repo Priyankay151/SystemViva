@@ -160,7 +160,13 @@
           "keep": null,
           "effect": "Replication copies the delete too, almost at once.",
           "fit": "poor",
-          "instead": [],
+          "instead": [
+            {
+              "amount": "no_standby",
+              "effect": "Your design has no standby. Even with one, replication would copy the delete too.",
+              "fit": null
+            }
+          ],
           "also": []
         },
         {
@@ -229,7 +235,7 @@
     {
       "id": "growth_fix",
       "section": "Failures and growth",
-      "ask": "Read traffic grows until your database is the bottleneck. What do you add first?",
+      "ask": "Suppose read traffic grows until the database is the bottleneck. What do you add first?",
       "fact": false,
       "experienced": false,
       "only_if": null,
@@ -237,7 +243,7 @@
         {
           "text": "More app servers",
           "keep": "When reads grow: add app servers",
-          "effect": "App servers aren't the bottleneck. More of them only send the database more work.",
+          "effect": "Here the database is the bottleneck. More app servers don't reduce the reads that reach it.",
           "fit": "poor",
           "instead": [],
           "also": []
@@ -245,7 +251,7 @@
         {
           "text": "A cache",
           "keep": "When reads grow: add a cache",
-          "effect": "The system is read-heavy, and a cache can answer most reads. It is far less work than sharding.",
+          "effect": "The system is read-heavy, and a cache can answer most reads. It is far less work than sharding. The trade-off: it is one more component to run, and it doesn't reduce writes.",
           "fit": "ours",
           "instead": [
             {
@@ -259,12 +265,17 @@
               "effect": "You already have one, and it already has the hit rate we assume."
             }
           ],
-          "also": []
+          "also": [
+            {
+              "amount": "changes * (1 - cache_used)",
+              "say": "It can also serve stale data until the TTL expires."
+            }
+          ]
         },
         {
           "text": "Shards",
           "keep": "When reads grow: add shards",
-          "effect": "It works, but moving data between servers is a lot of work. Try a cache first.",
+          "effect": "It works, but sharding is a lot of work. Try a cache first.",
           "fit": "fine",
           "instead": [
             {
@@ -621,7 +632,7 @@
     {
       "text": "Read and write QPS",
       "kind": "core",
-      "note": "Act before you {full}. That is where your bottleneck is."
+      "note": "Act before you {full}. Your bottleneck is full at that point."
     },
     {
       "text": "Redirect error rate",

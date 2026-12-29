@@ -194,7 +194,7 @@ def _derive(values: dict[str, float]) -> dict[str, float]:
     plain = max(space, _shards(total / values["limit_database"]))
     missed = values["creates_busy"] + values["opens_busy"] * (1 - values["hit_share"])
     helped = max(space, _shards(missed / values["limit_database"]))
-    symbols = next(n for n in range(1, 50) if values["letters"] ** n >= 100 * values["links_total"])
+    symbols = next(n for n in range(1, 50) if ROUGH * values["letters"] ** n >= 100 * values["links_total"])
     return values | {
         "total_busy": total, "missed_busy": missed, "shards_plain": plain, "shards_cache": helped,
         "cache_needed": float(helped < plain), "shards_needed": min(helped, plain),  # a cache earns its place by saving shards
@@ -223,7 +223,9 @@ def sizing(built: DesignLesson, values: dict[str, float], with_cache: bool) -> l
     rows = []
     for part, n in need.items():
         if part == "db":
-            why = (f"{rough(by_traffic)} ÷ {show(values['limit_database'])} QPS, and {rough(space)} ÷ {show(values['server_gb'])} GB, "
+            fair = max(_shards(float(f"{x:.2g}") / limit) for x, limit in ((by_traffic, values["limit_database"]), (space, values["server_gb"]))) == shards
+            say = rough if fair else lambda x: show(round(x))  # rounded, unless the division would then look wrong
+            why = (f"{say(by_traffic)} ÷ {show(values['limit_database'])} QPS, and {say(space)} ÷ {show(values['server_gb'])} GB, "
                    f"so {show(shards)} {'shard' if shards == 1 else 'shards'}")
         else:
             why = f"{show(round(amount[part][0]))} ÷ {show(values[amount[part][1]])} QPS, so {show(n)}"
@@ -257,7 +259,7 @@ def _servers(rows: list[dict]) -> dict[str, str]:
 def scenarios(built: DesignLesson, values: dict[str, float], with_cache: bool) -> list[Scenario]:
     """Change one thing at a time, and size the design again by the same rule. Each lesson is built from what changed."""
     grow = lambda **by: _derive(values | {name: values[name] * times for name, times in by.items()})
-    with_cache = with_cache or bool(values["cache_needed"])
+    drawn, with_cache = with_cache, with_cache or bool(values["cache_needed"])
     now, found = _servers(sizing(built, values, with_cache)), []
 
     def add(name: str, later: dict[str, float], explain) -> None:
@@ -271,7 +273,7 @@ def scenarios(built: DesignLesson, values: dict[str, float], with_cache: bool) -
         return ["More reads mean more work for the app servers and the database.",
                 "App servers are stateless, so you add more of them." if "app" in changed else "Your app servers still have room.",
                 "The database is harder to scale, so add a cache first to absorb most reads." if new_cache else
-                "Your cache absorbs most of the extra reads." if with_cache else "",
+                ("Your cache absorbs" if drawn else "The cache in our sizing absorbs") + " most of the extra reads." if with_cache else "",
                 "What the cache misses still needs more shards." if "db" in changed and (new_cache or with_cache) else
                 "The database needs more shards." if "db" in changed else "" if new_cache or with_cache else "The database still has room, so you don't need a cache yet."]
 

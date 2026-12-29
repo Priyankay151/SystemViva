@@ -124,6 +124,8 @@ def known(built: RunLesson, values: dict[str, float], counts: Counts | None, cho
         "good_saved": float(not 0 <= chosen < len(saved.options) or saved.options[chosen].fit == "ours"),
         "no_standby": float(counts.db == 1), "standby": float(counts.db > 1),
         "reads_replica": float(counts.db > 1 and 0 <= read < len(reads) and reads[read].fit != "ours"),
+        "changes": float(any(values.get(f"kept_{i}") for i in (2, 5))),  # disabling or editing a URL
+        "reads_any": float(counts.db > 1 and 0 <= read < len(reads) and reads[read].fit == "poor"),
         "reads_most": float(values["opens_busy"] > values["creates_busy"]), "strict": float(values["target"] > 0.9995),
         "down": 30 * 24 * 60 * down, "one_in": round(1 / down),
         "app_spares": max(0, counts.app - math.ceil(values["total_busy"] / values["limit_service"])),
@@ -144,14 +146,14 @@ def _times(room: float) -> float:
 
 def _say(text: str, values: dict) -> str:
     room = values["room"]
-    return fill(text.replace("{full}", "go past your peak QPS" if room <= 1 else f"reach {show(room)} times your peak QPS"), values)
+    return fill(text.replace("{full}", "grow any further" if room <= 1 else f"reach {packs.about(room)} times your peak QPS"), values)
 
 
 def _full(times: float) -> str:
     """For example "overloaded above about 1.4 times your peak QPS"."""
     if times < 1:
         return "already overloaded at your peak traffic, so add capacity here first"
-    return "at its limit at your peak QPS, so it has no room to grow" if _times(times) == 1 else f"overloaded above about {show(_times(times))} times your peak QPS"
+    return "at its limit at your peak QPS, so it has no room to grow" if _times(times) == 1 else f"overloaded above about {packs.about(_times(times))} times your peak QPS"
 
 
 def _applies(formula: str, values: dict) -> bool:
@@ -177,6 +179,13 @@ def _first_limit(values: dict) -> dict:
             "fact": True, "experienced": False, "options": options}
 
 
+def _replica_cost(values: dict) -> str:
+    late = "a changed or disabled URL may be out of date for a moment"
+    if values["reads_any"]:
+        return "You read from any replica, so a new URL may not be found for a moment" + (f", and {late}." if values["changes"] else ".")
+    return f"You read from a replica first, so {late}." if values["changes"] else "You read from a replica first, so a URL that hasn't reached it yet needs a second lookup."
+
+
 def recap(values: dict) -> list[list[str]]:
     c, room = values["counts"], values["limits"]
     first = min(room, key=room.get)
@@ -188,10 +197,10 @@ def recap(values: dict) -> list[list[str]]:
     pause = values["good_saved"] and c.db == 2
     full = values["years_full"]
     rows = [["What you built", f"{', '.join(built)}. That is {show(c.lb + c.app + c.cache + c.db * c.shards)} servers in all."],
-            ["The trade-offs", ("You chose to read from replicas, so a new or disabled URL may be out of date for a moment. Our sizing still assumes that the primary serves all reads." if values["reads_replica"] and c.db > 1
+            ["The trade-offs", ((_replica_cost(values) + " Our sizing still assumes that the primary serves all reads.") if values["reads_replica"] and c.db > 1
               else "There is no standby database, so a failure can lose data." if c.db == 1 else "The standby databases serve no traffic." if c.db * c.shards > 2 else "The standby database serves no traffic.")
              + (" Creates pause if a standby fails, because replication is synchronous." if pause else "")
-             + (" A disabled URL may stay in the cache until its TTL expires, unless you also delete it there." if c.cache else "")],
+             + (" A disabled URL may stay in the cache until its TTL expires, unless you also delete it there." if c.cache and values["kept_2"] else "")],
             ["The bottleneck", f"The {NAMES[first]}{'s' if first in ('lb', 'app') else ''}, {_full(room[first])}."],
             ["When storage runs out", f"After about {full:.1f} years, if new URLs keep coming at the same rate." if full < 100 else "Not for more than 100 years."]]
     if first != "db":
@@ -233,7 +242,7 @@ def diagram(values: dict) -> dict:
     edges.append(["app", "db", _rate(missed)])
     return {"parts": parts, "edges": edges, "helpers": [
         {"name": "Monitoring", "under": "app", "does": "Tracks p95 latency, QPS, error rate and server health, and pages an engineer when the redirect error rate is too high."},
-        {"name": "Backups", "under": "db", "does": "Taken every day, because replication copies mistakes too. Test a restore regularly."}]}
+        {"name": "Backups", "under": "db", "does": "Taken every day" + (", because replication copies mistakes too." if c.db > 1 else ". With no standby, a backup is the only other copy of the data.") + " Test a restore regularly."}]}
 
 
 def view(built: RunLesson, values: dict) -> dict:
@@ -276,7 +285,7 @@ WHEN = {"cache_used": "they use a cache", "shards - 1": "they use shards", "more
         "standby * (1 - good_saved)": "they confirm without waiting for the standby", "standby": "they have a standby", "no_standby": "they have no standby", "no_standby * (shards - 1)": "they use shards without a standby", "1 - app_spares": "they have no spare app server",
         "1 - good_saved": "they confirm without waiting for the standby", "kept_2": "they included disabling URLs",
         "1 - kept_2": "they left out disabling URLs", "1 - reads_most": "write QPS is at least as high as read QPS", "strict": "their target is 99.99%",
-        "reads_replica": "they read from replicas", "kept_2 * good_saved * (1 - more_standbys)": "they included disabling URLs, and creates wait"}
+        "reads_replica": "they read from replicas", "changes * (1 - cache_used)": "records can change, and they have no cache yet", "kept_2 * good_saved * (1 - more_standbys)": "they included disabling URLs, and creates wait"}
 
 
 def review(built: RunLesson) -> str:

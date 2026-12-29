@@ -396,7 +396,8 @@ def fill(text: str, values: dict[str, float]) -> str:
         if match[1] not in values:
             raise ValueError(f"{match[1]} is used in a sentence but never worked out.")
         return about(values[match[1]])
-    return re.sub(r"\{([a-z_]+)\}", number, text)
+    found = re.sub(r"\{([a-z_]+)\}", number, text)
+    return re.sub(r"(?<![\d.,])1 (new )?(URL|year|hour|minute|shard)s\b", r"1 \1\2", found)  # "1 years"
 
 
 def run(pack: Pack, graph: Graph, traffic: float = 1, killed: list[str] | None = None) -> SimResult:
@@ -539,8 +540,8 @@ ROUGH = 1.2  # the inputs are guesses, so being up to 20% over a limit is a warn
 
 
 def about(number: float) -> str:
-    """For sentences. Nobody needs 11.57 QPS or 43.2 minutes."""
-    return f"{number:.2g}" if number < 10 else f"{number:.0f}" if number < 1000 else show(number)
+    """For sentences. Nobody needs 11.57 QPS, 43.2 minutes or 1,157 QPS."""
+    return f"{number:.2g}" if number < 10 else f"{number:.0f}" if number < 1000 else rough(number)
 
 
 def rough(number: float) -> str:

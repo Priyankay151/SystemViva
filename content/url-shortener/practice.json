@@ -265,6 +265,20 @@
       "formula": "30 * 24 * 60 * (1 - 0.9999)",
       "unit": "minutes",
       "decision": "Shown beside the choice."
+    },
+    {
+      "id": "peak_total",
+      "name": "Peak QPS (reads + writes)",
+      "formula": "creates_busy + opens_busy",
+      "unit": "QPS",
+      "decision": "Sizes the app servers, and shows whether one database is enough."
+    },
+    {
+      "id": "storage_indexed",
+      "name": "Total storage with indexes",
+      "formula": "storage_gb * index_factor",
+      "unit": "GB",
+      "decision": "Shows whether the data fits on one database server."
     }
   ],
   "inputs": [
@@ -294,152 +308,173 @@
       "high": 10000
     }
   ],
-  "tasks": [
-    {
-      "id": "creates_average",
-      "ask": "What is the average write QPS?",
-      "hints": [
-        "A day has 86,400 seconds: 24 × 60 × 60.",
-        "Divide {links_per_day} by 86,400."
-      ],
-      "traps": [
-        {
-          "formula": "links_per_day / 3600",
-          "say": "You divided by the seconds in an hour. Use the seconds in a day."
-        },
-        {
-          "formula": "links_per_day / 1440",
-          "say": "You divided by the minutes in a day. Use the seconds."
-        }
-      ],
-      "guided": true,
-      "says": "Read QPS and peak QPS both build on this number.",
-      "rule": null
-    },
-    {
-      "id": "opens_average",
-      "ask": "What is the average read QPS?",
-      "hints": [
-        "Each URL gets {opens_per_link} redirects.",
-        "Multiply the average write QPS, {creates_average}, by {opens_per_link}."
-      ],
-      "traps": [
-        {
-          "formula": "creates_average",
-          "say": "That's the write QPS. Each URL gets {opens_per_link} redirects."
-        },
-        {
-          "formula": "links_per_day * opens_per_link",
-          "say": "That's the number of redirects in a whole day. QPS is for one second."
-        }
-      ],
-      "guided": true,
-      "says": "",
-      "rule": {
-        "amount": "opens_average",
-        "limit": "creates_average * 5",
-        "within": "Writes are a big share of the traffic too, so the design must handle both well.",
-        "over": "The system is read-heavy, so make the lookup by code fast."
+  "sheet": {
+    "figures": [
+      {
+        "id": "peak_total",
+        "steps": [
+          "creates_average",
+          "opens_average",
+          "creates_busy",
+          "opens_busy",
+          "peak_total"
+        ],
+        "drives": "How many app servers you need, and whether one database is enough"
+      },
+      {
+        "id": "creates_busy",
+        "steps": [
+          "creates_average",
+          "creates_busy"
+        ],
+        "drives": "Whether one primary can take the writes. A cache can't help with these"
+      },
+      {
+        "id": "storage_indexed",
+        "steps": [
+          "links_total",
+          "storage_gb",
+          "storage_indexed"
+        ],
+        "drives": "Whether the data must be sharded"
       }
-    },
-    {
-      "id": "opens_busy",
-      "ask": "What is the peak read QPS?",
-      "hints": [
-        "Peak traffic is {busy_factor} times the average.",
-        "Multiply {opens_average} by {busy_factor}."
-      ],
-      "traps": [
-        {
-          "formula": "opens_average",
-          "say": "That's the average. Size the system for the peak."
-        },
-        {
-          "formula": "creates_busy",
-          "say": "That's the peak write QPS. We need reads."
-        }
-      ],
-      "guided": true,
-      "says": "",
-      "rule": {
-        "amount": "creates_busy + opens_busy",
+    ],
+    "matter": "The two that matter most here are peak QPS (reads + writes) and total storage. Rough values are enough.",
+    "skip": [
+      {
+        "name": "Bandwidth",
+        "why": "A redirect is a tiny response, so a server reaches its QPS limit long before its bandwidth limit."
+      },
+      {
+        "name": "Cache memory",
+        "why": "You need it only if you add a cache. Then multiply the number of popular URLs by the size of each."
+      },
+      {
+        "name": "Totals per day and per month",
+        "why": "They change no decision. Servers are sized for the peak second."
+      }
+    ],
+    "readings": [
+      {
+        "id": "traffic",
+        "experienced": false,
+        "ask": "Reads and writes together peak at about {peak_total} QPS. What does that tell you about the database?",
+        "given": "In our model, one database handles about {limit_database} QPS.",
+        "amount": "peak_total",
         "limit": "limit_database",
-        "within": "In our model, one database handles {limit_database} QPS, so one is enough for this traffic. You don't need a cache yet.",
-        "near": "In our model, one database handles about {limit_database} QPS, and this is right around that. One may be enough for now, but plan to add a cache as reads grow.",
-        "over": "In our model, one database handles {limit_database} QPS, so one can't handle this alone. You'll need a cache, read replicas or sharding."
-      }
-    },
-    {
-      "id": "creates_busy",
-      "ask": "What is the peak write QPS?",
-      "hints": [
-        "Start from the average write QPS, {creates_average}.",
-        "Multiply {creates_average} by {busy_factor}."
-      ],
-      "traps": [
-        {
-          "formula": "creates_average",
-          "say": "That's the average. We need the peak."
-        }
-      ],
-      "guided": false,
-      "says": "",
-      "rule": {
+        "within": "Your peak is below that, so one is enough for this traffic. You don't need a cache yet.",
+        "near": "Your peak is close to that. One may be enough for now, but plan to add a cache as reads grow.",
+        "over": "Your peak is above that, so one can't handle this alone. A cache or read replicas take reads away, but they can serve stale data. Sharding splits both reads and writes, but it is more work.",
+        "options": [
+          {
+            "means": "never",
+            "text": "We need more storage",
+            "say": "QPS says how busy the system is, not how much it stores. Storage comes from the number of URLs and the size of each."
+          },
+          {
+            "means": "within",
+            "text": "One database can handle it",
+            "say": "",
+            "keep": "One database can handle the traffic"
+          },
+          {
+            "means": "over",
+            "text": "One database isn't enough",
+            "say": "",
+            "keep": "One database can't handle the traffic alone"
+          }
+        ]
+      },
+      {
+        "id": "storage",
+        "experienced": false,
+        "ask": "After {years_kept} years, the data needs about {storage_indexed} GB with indexes. What does that tell you?",
+        "given": "We allow {server_gb} GB on one database server, so that backups and restores stay fast. The total already doubles the data to leave room for indexes.",
+        "amount": "storage_indexed",
+        "limit": "server_gb",
+        "within": "It fits on one server, so storage is no reason to shard yet.",
+        "near": "It is close to the limit. One server may be enough for now, but plan to shard as the data grows.",
+        "over": "This is more than one server should hold, so the data must be sharded. The shard key is hard to change later, so choose it with care.",
+        "options": [
+          {
+            "means": "over",
+            "text": "The data must be sharded",
+            "say": "",
+            "keep": "The data must be sharded"
+          },
+          {
+            "means": "never",
+            "text": "We need more app servers",
+            "say": "App servers are stateless, so they don't store this data. Storage has no effect on QPS."
+          },
+          {
+            "means": "within",
+            "text": "The data fits on one server",
+            "say": "",
+            "keep": "The data fits on one database server"
+          }
+        ]
+      },
+      {
+        "id": "writes",
+        "experienced": true,
+        "ask": "Writes alone peak at about {creates_busy} QPS. What does that tell you?",
+        "given": "Every write goes to the primary. In our model, one primary handles about {limit_database} QPS.",
         "amount": "creates_busy",
         "limit": "limit_database",
         "within": "One primary can handle this, so write throughput is no reason to shard.",
-        "near": "In our model, one database handles about {limit_database} QPS, and this is right around that. Plan to shard as writes grow.",
-        "over": "In our model, one database handles {limit_database} QPS. This is more, so the writes must be sharded."
-      }
-    },
-    {
-      "id": "links_total",
-      "ask": "How many URLs will you store after {years_kept} years?",
-      "hints": [
-        "A year has 365 days.",
-        "Multiply {links_per_day} by 365, then by {years_kept}."
-      ],
-      "traps": [
-        {
-          "formula": "links_per_day * 365",
-          "say": "That's one year. We plan for {years_kept} years."
-        }
-      ],
-      "guided": false,
-      "says": "",
-      "rule": {
+        "near": "This is close to what one primary handles. Plan to shard as writes grow.",
+        "over": "This is more than one primary handles. Read replicas and a cache don't help with writes, so shard them.",
+        "options": [
+          {
+            "means": "within",
+            "text": "One primary can take the writes",
+            "say": "",
+            "keep": "One primary can take the writes"
+          },
+          {
+            "means": "never",
+            "text": "A cache should absorb them",
+            "say": "A cache serves reads. Each new URL still has to be saved in the primary."
+          },
+          {
+            "means": "over",
+            "text": "The writes must be sharded",
+            "say": "",
+            "keep": "The writes must be sharded"
+          }
+        ]
+      },
+      {
+        "id": "codes",
+        "experienced": true,
+        "ask": "We'll store about {links_total} URLs. Is a random {code_length}-character code long enough?",
+        "given": "{letters} characters in {code_length} places give about {codes_possible} possible codes. Aim for fewer than 1 collision in 100 new URLs.",
         "amount": "links_total",
         "limit": "letters ** code_length / 100",
-        "within": "A 7-character code is long enough. By the end, about 1 new URL in {one_clash_in} collides with an existing code, so creating must be able to retry.",
-        "over": "A 7-character code is too short. By the end, more than 1 new URL in 100 would collide with an existing code. Use a longer code."
+        "within": "{code_length} characters are enough. By the end, only about 1 new URL in {one_clash_in} collides with an existing code. That still happens, so a create must be able to retry.",
+        "near": "{code_length} characters are close to the edge. By the end, about 1 new URL in 100 collides with an existing code. Retries can cope, but one more character is safer.",
+        "over": "{code_length} characters are too few. By the end, more than 1 new URL in 100 collides with an existing code, so use a longer code.",
+        "options": [
+          {
+            "means": "over",
+            "text": "No, use a longer code",
+            "say": "",
+            "keep": "Codes need more than {code_length} characters"
+          },
+          {
+            "means": "within",
+            "text": "Yes, and creates retry on a collision",
+            "say": "",
+            "keep": "{code_length}-character codes are long enough, with retries"
+          },
+          {
+            "means": "never",
+            "text": "Yes, and collisions can't happen",
+            "say": "Random codes can always collide, even when it's rare. The database must reject a code that is already used."
+          }
+        ]
       }
-    },
-    {
-      "id": "storage_gb",
-      "ask": "How much storage do the URLs need, in GB, without indexes?",
-      "hints": [
-        "Multiply the number of URLs by the size of one. 1 GB is 1 billion bytes.",
-        "Multiply {links_total} by {bytes_per_link}, then divide by 1 billion."
-      ],
-      "traps": [
-        {
-          "formula": "links_total * bytes_per_link",
-          "say": "That's in bytes. Divide by 1 billion to get GB."
-        },
-        {
-          "formula": "links_per_day * 365 * bytes_per_link / 1000000000",
-          "say": "That's one year. We plan for {years_kept} years."
-        }
-      ],
-      "guided": false,
-      "says": "",
-      "rule": {
-        "amount": "storage_gb * index_factor",
-        "limit": "server_gb",
-        "within": "We double it to leave room for indexes. It still fits on one database server, where we allow {server_gb} GB.",
-        "near": "We double it to leave room for indexes. That is right around the {server_gb} GB we allow on one database server. One may be enough for now, but plan to shard as the data grows.",
-        "over": "We double it to leave room for indexes. That is more than the {server_gb} GB we allow on one database server, so the data must be sharded."
-      }
-    }
-  ]
+    ]
+  }
 }

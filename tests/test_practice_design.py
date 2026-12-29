@@ -147,8 +147,8 @@ def test_just_over_a_limit_does_not_change_the_architecture(built):
     """1.1 million URLs a day needs 2,007 GB against a 2,000 GB guess. That is no reason to shard."""
     values = known(built, {"links_per_day": 1.1e6}, None, KEPT)
     assert values["shards_needed"] == 1 and sizing(built, values, False)[-1]["shards"] == 1
-    said = next(t["meaning"] for t in practice.tasks(built.lesson, {"links_per_day": 1.1e6}) if t["id"] == "storage_gb")
-    assert "right around" in said and "must be sharded" not in said
+    storage = next(q for q in practice.sheet(built.lesson, {"links_per_day": 1.1e6})["readings"] if q["id"] == "storage")
+    assert not any("must be sharded" in o["effect"] for o in storage["options"])
 
 
 def fits(shown, key):

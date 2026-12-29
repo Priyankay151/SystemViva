@@ -8,7 +8,6 @@ Learners can't see a problem's steps until the owner approves them. To look at t
 import hashlib
 import json
 import os
-import re
 import sys
 from datetime import date
 from functools import cache
@@ -17,11 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from . import packs
-from .packs import GOALS, Calculation, Pack, Strict, ROUGH, about, design_numbers, fill, load_pack, show, work_out, working
-
-CLOSE = 0.25  # an estimate only has to be in the right range: nobody needs 1,157.41
-WORDS = {"k": 1e3, "thousand": 1e3, "lakh": 1e5, "lakhs": 1e5, "m": 1e6, "mn": 1e6, "million": 1e6, "crore": 1e7,
-         "crores": 1e7, "b": 1e9, "bn": 1e9, "billion": 1e9, "t": 1e12, "tn": 1e12, "trillion": 1e12}
+from .packs import GOALS, ROUGH, Calculation, Pack, Strict, design_numbers, fill, load_pack, rough, show, work_out, working
 
 
 class Feature(Strict):
@@ -55,29 +50,43 @@ class Input(Strict):
     high: float
 
 
-class Trap(Strict):
-    """A common slip. If the learner's answer matches it, we can say exactly what happened."""
-    formula: str
-    say: str
+class Figure(Strict):
+    id: str  # a calculation
+    steps: list[str]  # the calculations that lead to it, shown only when the learner opens the working
+    drives: str
 
 
-class Rule(Strict):
-    """What a number means depends on the learner's own numbers, so both sides are written."""
+class Skipped(Strict):
+    name: str
+    why: str
+
+
+class Answer(Strict):
+    means: Literal["within", "over", "never"]  # "never" mixes up two numbers, so it is wrong for everyone
+    text: str
+    say: str = ""  # only for "never"; the others use the reading's own text
+    keep: str = ""  # the conclusion, in words that make sense beside the task
+
+
+class Reading(Strict):
+    """What a number tells you. It depends on the learner's own numbers, so every case is written."""
+    id: str
+    experienced: bool
+    ask: str
+    given: str  # the limit to judge by, shown before they answer
     amount: str
     limit: str
     within: str
-    near: str = ""  # said when it is just over the limit, because the numbers are guesses
+    near: str  # close to the limit on either side, because the numbers are guesses
     over: str
+    options: list[Answer] = Field(min_length=3, max_length=3)
 
 
-class Task(Strict):
-    id: str  # one of the pack's calculations
-    ask: str
-    hints: list[str] = Field(min_length=2, max_length=2)
-    traps: list[Trap]
-    guided: bool  # beginners do these; the rest are worked out for them
-    says: str
-    rule: Rule | None
+class Sheet(Strict):
+    figures: list[Figure] = Field(min_length=1, max_length=5)
+    matter: str
+    skip: list[Skipped]
+    readings: list[Reading] = Field(min_length=1, max_length=5)
 
 
 class Steps(Strict):
@@ -88,7 +97,7 @@ class Steps(Strict):
     goals_write: Write
     numbers: list[Calculation]
     inputs: list[Input]
-    tasks: list[Task]
+    sheet: Sheet
 
 
 class Lesson(BaseModel):
@@ -116,30 +125,26 @@ class Lesson(BaseModel):
                 wrong.append(f"{g.kind} sets a number the pack doesn't have.")
         if any(not i.low <= ours.get(i.id, -1) <= i.high for i in s.inputs):
             wrong.append("Our own assumptions must be allowed too.")
-        if not {t.id for t in s.tasks} <= {c.id for c in r.calculations}:
-            wrong.append("A task must be one of the pack's calculations.")
+        if not {x for g in s.sheet.figures for x in (g.id, *g.steps)} <= {c.id for c in [*r.calculations, *s.numbers]}:
+            wrong.append("A figure must be one of the calculations.")
+        if any(g.steps[-1:] != [g.id] for g in s.sheet.figures):
+            wrong.append("The working must end with the figure itself.")
+        for q in s.sheet.readings:
+            if sorted(o.means for o in q.options) != ["never", "over", "within"] or any(bool(o.say) != (o.means == "never") or bool(o.keep) == (o.means == "never") for o in q.options):
+                wrong.append(f"{q.id}: write one option for each case, and explain only the one that is never right.")
         if wrong:
             raise ValueError(" ".join(wrong))
         values = values_for(self, {})
         for g in s.goals:
             for o in g.options:
                 fill(o.effect, values)
-        for t in s.tasks:
-            for text in (t.ask, t.says, *t.hints, *(x.say for x in t.traps), *((t.rule.within, t.rule.near, t.rule.over) if t.rule else ())):
+        for q in s.sheet.readings:
+            for text in (q.ask, q.given, q.within, q.near, q.over, *(x for o in q.options for x in (o.say, o.keep))):
                 fill(text, values)
-            for trap in t.traps:
-                if near(work_out(trap.formula, values), values[t.id]):
-                    raise ValueError(f"{t.id}: a common slip is the same as the right answer.")
+            if work_out(q.amount, values) > work_out(q.limit, values):
+                raise ValueError(f"{q.id}: our own numbers must be within the limit, as the pack's design is.")
+        sheet(self, {})
         return self
-
-
-class Checked(BaseModel):
-    right: bool
-    say: str
-
-
-def near(a: float, b: float, within: float = CLOSE) -> bool:
-    return abs(a - b) <= within * abs(b)
 
 
 def values_for(lesson: Lesson, assumptions: dict[str, float]) -> dict[str, float]:
@@ -154,11 +159,16 @@ def values_for(lesson: Lesson, assumptions: dict[str, float]) -> dict[str, float
     return values | {c.id: work_out(c.formula, values) for c in lesson.steps.numbers}
 
 
-def meaning(task: Task, values: dict[str, float]) -> str:
-    if not task.rule:
-        return fill(task.says, values)
-    share = work_out(task.rule.amount, values) / work_out(task.rule.limit, values)
-    return fill(task.rule.within if share <= 1 else task.rule.near if task.rule.near and share <= ROUGH else task.rule.over, values)
+def reading(q: Reading, values: dict[str, float]) -> dict:
+    """Which answer is right for these numbers. Close to a limit, the other answer is close too, never wrong."""
+    share = work_out(q.amount, values) / work_out(q.limit, values)
+    right, other = ("within", "over") if share <= ROUGH else ("over", "within")  # the same tolerance as the design test
+    close = 1 / ROUGH <= share <= ROUGH
+    say = {right: q.near if share > 1 and close else q.within if right == "within" else q.over, other: q.near if close else q.within if right == "within" else q.over}
+    return {"id": q.id, "experienced": q.experienced, "ask": fill(q.ask, values | ({q.amount: max(1, values[q.amount])} if q.amount in values else {})), "given": fill(q.given, values),
+            "keep": fill(next(o.keep for o in q.options if o.means == right), values), "options": [
+        {"text": o.text, "fit": "ours" if o.means == right else "fine" if o.means == other and close else "poor",
+         "effect": fill(o.say or say[o.means], values)} for o in q.options]}
 
 
 def _inside(name: str) -> str:
@@ -166,51 +176,19 @@ def _inside(name: str) -> str:
     return " ".join(w if w.isupper() or w == "URLs" else w.lower() for w in name.split())
 
 
-def tasks(lesson: Lesson, assumptions: dict[str, float]) -> list[dict]:
-    values, r = values_for(lesson, assumptions), lesson.pack.requirements
-    name = {i.id: _inside(i.name) for i in [*r.assumptions, *r.calculations]}
-    calculation = {c.id: c for c in r.calculations}
-    return [{"id": t.id, "name": calculation[t.id].name, "ask": fill(t.ask, values), "guided": t.guided,
-             "hints": [fill(h, values) for h in t.hints], "working": working(calculation[t.id].formula, values, name),
-             "answer": f"{about(values[t.id])} {calculation[t.id].unit}", "meaning": meaning(t, values)}
-            for t in lesson.steps.tasks]
-
-
-def read_number(text: str) -> float:
-    """Reads "3,472", "3.5k", "1.8 billion", "2 lakh" or a sum such as "1000000 / 86400"."""
-    text = text.lower().replace(",", "").replace("×", "*").replace("÷", "/").strip()
-    if re.fullmatch(r"[\d.\s*/+()-]+", text) and re.search(r"\d\s*[*/+-]", text) and "**" not in text:
-        try:
-            return float(work_out(text, {}))
-        except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, RecursionError):
-            raise ValueError("I can't read that sum. Type one number.") from None
-    found = re.findall(r"(\d+(?:\.\d+)?|\.\d+)\s*([a-z]*)", text)
-    if len(found) != 1 or "-" in text:
-        raise ValueError("Type one number, such as 3,500 or 1.8 billion.")
-    digits, word = found[0]
-    return float(digits) * WORDS.get(word, 1e3 if word == "tb" else 1)  # sizes are asked for in GB
-
-
-def check(lesson: Lesson, assumptions: dict[str, float], task_id: str, answer: str) -> Checked:
-    task = next((t for t in lesson.steps.tasks if t.id == task_id), None)
-    if task is None:
-        raise ValueError("There is no such question.")
-    values, given = values_for(lesson, assumptions), read_number(answer)
-    right = values[task_id]
-    if near(given, right):
-        return Checked(right=True, say=meaning(task, values))
-    for trap in task.traps:
-        if near(given, work_out(trap.formula, values), 0.1):  # naming a mistake needs a closer match than being right
-            return Checked(right=False, say=fill(trap.say, values))
-    for zeros in range(1, 13):
-        for factor, word in ((10 ** zeros, "big"), (10 ** -zeros, "small")):
-            if near(given, right * factor):
-                return Checked(right=False, say=f"The digits are right, but it's {show(10 ** zeros)} times too {word}. Check the zeros.")
-    return Checked(right=False, say=f"Not yet. That's too {'high' if given > right else 'low'}.")
+def sheet(lesson: Lesson, assumptions: dict[str, float]) -> dict:
+    """The whole estimate on one page. Our code does the arithmetic, and the learner says what it means."""
+    values, r, s = values_for(lesson, assumptions), lesson.pack.requirements, lesson.steps
+    every = {c.id: c for c in [*r.calculations, *s.numbers]}
+    name = {i.id: _inside(i.name) for i in [*r.assumptions, *lesson.pack.designs.assumptions, *every.values()]}
+    return {"figures": [{"id": g.id, "name": every[g.id].name, "answer": f"{'less than 1' if values[g.id] < 1 else rough(values[g.id])} {every[g.id].unit}", "drives": g.drives,
+                         "working": [f"{every[x].name}: {working(every[x].formula, values, name)} = {show(values[x])} {every[x].unit}" for x in g.steps]}
+                        for g in s.sheet.figures],
+            "matter": s.sheet.matter, "skip": [x.model_dump() for x in s.sheet.skip], "readings": [reading(q, values) for q in s.sheet.readings]}
 
 
 def view(lesson: Lesson) -> dict:
-    """What the browser needs to show the steps. Answers to the sums come separately."""
+    """What the browser needs to show the steps. The estimates come separately, because they follow the learner's own numbers."""
     r, s, values = lesson.pack.requirements, lesson.steps, values_for(lesson, {})
     known = {a.id: a for a in r.assumptions}
     return {
@@ -267,13 +245,15 @@ def review(built: Lesson) -> str:
     for g in s.goals:
         lines += [f"**{g.kind.capitalize()}: {g.ask}**", "", "| Option | We say | Feedback |", "|---|---|---|",
                   *(f"| {o.text} | {fits[o.fit]} | {fill(o.effect, values)} |" for o in g.options), ""]
-    lines += ["## 3. Numbers", "Shown here with our own assumptions. Learners can change them, and every line follows.", ""]
-    for t, shown in zip(s.tasks, tasks(built, {})):
-        lines += [f"**{shown['ask']}** {shown['answer']}" + (" (beginners do this one)" if t.guided else ""), "",
-                  *(f"- Hint {n}: {h}" for n, h in enumerate(shown["hints"], 1)),
-                  *(f"- If they answer {show(work_out(x.formula, values))}: {fill(x.say, values)}" for x in t.traps),
-                  *([f"- Within the limit: {fill(t.rule.within, values)}", f"- Over the limit: {fill(t.rule.over, values)}"]
-                    if t.rule else [f"- After: {fill(t.says, values)}"]), ""]
+    shown, choice = sheet(built, {}), {"ours": "Right", "fine": "Close", "poor": "Not this one"}
+    lines += ["## 3. Numbers", "One estimation sheet. Shown here with our own assumptions. Learners can change them, and every line follows.", "",
+              "| Estimate | About | What it decides |", "|---|---|---|", *(f"| {g['name']} | {g['answer']} | {g['drives']} |" for g in shown["figures"]), "",
+              s.sheet.matter, "", "**The working**, one click away:", "", *(f"- {x}" for x in dict.fromkeys(x for g in shown["figures"] for x in g["working"])), "",
+              "**What we skip**", "", *(f"- **{x.name}:** {x.why}" for x in s.sheet.skip), ""]
+    for q, now in zip(s.sheet.readings, shown["readings"]):
+        lines += [f"**{now['ask']}**" + (" (experienced only)" if q.experienced else ""), "", now["given"], "", "| Option | We say | Feedback |", "|---|---|---|",
+                  *(f"| {o['text']} | {choice[o['fit']]} | {o['effect']} |" for o in now["options"]), "",
+                  f"- Close to the limit: {fill(q.near, values)}", f"- Over the limit: {fill(q.over, values)}", ""]
     return "\n".join(lines)
 
 
