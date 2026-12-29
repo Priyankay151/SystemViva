@@ -359,7 +359,7 @@
         {
           "text": "A replica, then the primary if it isn't found",
           "keep": "Reads: a replica, then the primary",
-          "effect": "New URLs work, and replicas share the read load. But replication lag still affects changes, so a disabled URL may keep working for a moment.",
+          "effect": "New URLs work, and replicas share the read load. But replication lag still affects any change to a URL, so the change can take a moment to show.",
           "fit": "fine",
           "change": null
         }

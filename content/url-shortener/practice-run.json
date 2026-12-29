@@ -225,8 +225,8 @@
           "instead": [],
           "also": [
             {
-              "amount": "kept_2",
-              "say": "The trade-off: a URL you disable may keep working until the TTL expires."
+              "amount": "changes",
+              "say": "The trade-off: a change to a URL may not show until the TTL expires."
             }
           ]
         }
@@ -632,7 +632,7 @@
     {
       "text": "Read and write QPS",
       "kind": "core",
-      "note": "Act before you {full}. Your bottleneck is full at that point."
+      "note": "{act}"
     },
     {
       "text": "Redirect error rate",

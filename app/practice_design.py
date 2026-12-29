@@ -398,7 +398,7 @@ def view(built: DesignLesson, values: dict[str, float]) -> dict:
                 "db": "The total for each shard: one primary, and the rest are standbys",
                 "shards": f"Each holds up to {show(values['server_gb'])} GB and handles {show(values['limit_database'])} QPS. 1 means no sharding"},
             "hint": f"Your peak is about {rough(max(1, values['total_busy']))} QPS. Divide it by the capacity of one server, and round up. Then add a spare for redundancy. "
-                    f"The data also needs {rough(values['storage_gb'] * values['index_factor'])} GB with indexes."}
+                    f"For the database, check storage too: about {rough(values['storage_gb'] * values['index_factor'])} GB with indexes. Use the larger result."}
 
 
 @cache

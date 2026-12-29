@@ -73,7 +73,7 @@ Each goal needs a target, a reason, and what it decides in the design.
 |---|---|---|
 | 1. Functional | All of it | All of it |
 | 2. Non-functional | The 3 goals that matter most | All seven, with measurable targets |
-| 3. Numbers | One guided calculation | Every number that decides something |
+| 3. Numbers | One sheet: traffic and storage, and what they tell you | The same, plus every other number that decides something |
 | 4 and 5. Data and API | Main data, one call for each action | Errors, retries, and how data is split |
 | 6. Design | Draw it and trace one action | Trace every action, and explain every count |
 | 7. Choices | One choice | At least three, with options compared |
@@ -273,6 +273,8 @@ A test with 3 to 5 people can find confusion. It cannot prove that the app works
 | Where are we? | The stage, the step, and which earlier decision it uses |
 | Why is it needed? | What it decides, and what goes wrong without it |
 | How do we do it? | A short method that works on any problem |
+
+The text lives in `content/template.json`, once for each of the ten steps. It is open on the first screen of a step and one click away on the others.
 
 **2. Use interview language**
 - The reader is an engineer. Use the standard term: throughput, QPS, p99 latency, replica, failover, idempotency.

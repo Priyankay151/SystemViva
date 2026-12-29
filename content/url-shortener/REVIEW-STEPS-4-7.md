@@ -108,7 +108,7 @@ With our numbers. Our simulator tests whatever the learner enters.
 |---|---|---|
 | Any replica | Poor fit here | Replication lag means a replica can be behind. A user who tests a new URL at once may get a 404. |
 | Only the primary | Our choice | The primary always has the latest write, so reads are strongly consistent. The trade-off is that the standby serves no traffic. |
-| A replica, then the primary if it isn't found | Also fine | New URLs work, and replicas share the read load. But replication lag still affects changes, so a disabled URL may keep working for a moment. |
+| A replica, then the primary if it isn't found | Also fine | New URLs work, and replicas share the read load. But replication lag still affects any change to a URL, so the change can take a moment to show. |
 
 ## 7. Choices
 The comparison itself is the one you approved in REVIEW-DESIGNS.md. Only these lines change with the learner's numbers:

@@ -111,3 +111,23 @@ def test_no_result_shows_precision_a_guess_cannot_have(built):
     for assumptions, counts, tested, run in results(built):
         for text in [c.say for c in tested.checks] + [s.lesson for s in tested.scenarios] + [text for _, text in run["recap"]]:
             assert not re.search(r"\d\.\d{3,}|\d\d\.\d+ QPS|(?<!99)\.\d{2,}%", text), (assumptions, counts, text)
+
+
+def test_every_step_says_where_why_and_how():
+    steps = [x for stage in json.loads((packs.CONTENT / "template.json").read_text()) for x in stage["sections"]]
+    assert len(steps) == 10
+    for step in steps:
+        assert step["uses"].endswith(".") and step["why"].endswith(".") and 2 <= len(step["how"]) <= 3 and len(step["why"]) < 160, step["name"]
+        assert set(re.findall(r"\{(\w+)\}", step["uses"])) <= {"estimates", "design"}, step["name"]
+        assert not re.search(r"\bURLs?\b|redirect|tweet", json.dumps(step)), f"{step['name']}: this text is shared by every problem"
+
+
+def test_a_close_result_stays_close_everywhere(built):
+    lesson = built.design.lesson
+    for assumptions in situations(built):
+        values = practice.values_for(lesson, assumptions)
+        for q in lesson.steps.sheet.readings:
+            share, now = packs.work_out(q.amount, values) / packs.work_out(q.limit, values), practice.reading(q, values)
+            close = 1 / packs.ROUGH <= share <= packs.ROUGH
+            effects = {o["effect"] for o, option in zip(now["options"], q.options, strict=True) if option.means != "never"}
+            assert (now["keep"] == packs.fill(q.keep_near, values)) is close and len(effects) == 1, (assumptions, q.id)

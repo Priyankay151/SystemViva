@@ -64,9 +64,10 @@ Rules are in [REQUIREMENTS.md](REQUIREMENTS.md), section 16. These come before i
 - [ ] B. Interview language: glossary and the ten URL shortener steps rewritten and reviewed, waiting for the owner. Interview mode and the caching guide still to do
 - [x] B2. Teach links, not exact numbers: one tolerance in every step, what-if cases, no blocking
 - [x] B3. [FEEDBACK.md](FEEDBACK.md): past mistakes as rules, read by the reviewer, with tests for every problem
-- [ ] C. A "where, why, how" header on every step
+- [x] C. A "where, why, how" header on every step, from the shared template
 - [ ] C2. Trace one create and one redirect through the learner's design (the reviewer found this missing)
 - [x] D. One estimation sheet instead of separate calculations: limits shown first, questions about what the numbers mean
+- [ ] C3. Extra features in the numbers: click analytics should add writes and storage, and editing should bring up cached redirects
 - [ ] E. The learner's diagram always visible, with an early failure to fix
 - [ ] F. Fewer screens, "Say it in the interview", and "continue where you left off"
 - [ ] G. Run the reviewer, fix what it finds, then test with 3 to 5 people

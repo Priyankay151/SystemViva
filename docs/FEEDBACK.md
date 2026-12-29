@@ -6,7 +6,7 @@ What the owner or a review found wrong, written as a rule for **every** problem.
 
 | # | What went wrong | Rule for every problem | Checked by |
 |---|---|---|---|
-| 1 | Steps didn't say where they fit, why they matter or how to do them | Each step gives its stage, its reason and a method | Agent: flow 1 to 3 |
+| 1 | Steps didn't say where they fit, why they matter or how to do them | Each step gives its stage, the earlier decision it uses, its reason and a method. The text is in `content/template.json`, so it must be true for every problem | `test_every_problem.py`, agent: flow 1 to 3 |
 | 2 | Technical terms were replaced with everyday phrases | Use the interview term, with a short definition for beginners | `test_language.py`, agent: language |
 | 3 | Too much maths, over many screens | One estimation sheet. Each number drives a decision | `test_every_problem.py`, agent: flow 4 |
 | 4 | A design failed for 99.989% against 99.99% | Never fail or block over a small difference in a guess. Don't show a figure that rests on a made-up input | `test_every_problem.py`, agent: flow 8 |
@@ -24,3 +24,5 @@ What the owner or a review found wrong, written as a rule for **every** problem.
 | 16 | The learner did multiplication that a calculator could do | Our code does the arithmetic. Ask what a number tells you, and offer an answer that mixes up two numbers, such as QPS and storage | Agent: flow 4 |
 | 17 | We asked what a number means, but showed the limit only after the answer | Show the limit or fact a question depends on before the learner answers | `practice.py` requires it, agent: flow 2 |
 | 18 | Help text described our number after the learner changed it | Text beside an input follows the learner's value, or says that it is about ours | Agent: correct 8 |
+| 19 | Close to a limit, one place said "it fits" and another said "plan to shard" | A close result stays "close" everywhere it appears, including in what we keep | `test_every_problem.py`, agent: correct 8 |
+| 20 | A general method was true for one component and wrong for another. A "this step uses…" line named a link that didn't exist | Check each general sentence against every component, and against what the app really does with the learner's choices | Agent: correct 2 and 8 |

@@ -54,7 +54,7 @@ Shown with our own numbers and design. Lines starting with **If** apply when the
 | More standbys | Not this one | In our design a standby serves no reads. It only waits for failover. |
 | **If** they read from replicas | Not this one | More replicas could share the reads, but each one is a full copy of the database. A local cache handles one hot key with no new servers. |
 | A short-lived cache in each app server | Right | Keep the hot key in local memory with a TTL of a few seconds. Most requests for it then never reach the database. |
-| **If** they included disabling URLs, we add | | The trade-off: a URL you disable may keep working until the TTL expires. |
+| **If** records can change, we add | | The trade-off: a change to a URL may not show until the TTL expires. |
 
 **Traffic keeps growing. Which component in your design becomes the bottleneck first?** (worked out from their own design)
 
@@ -90,7 +90,7 @@ Shown with our own numbers and design. Lines starting with **If** apply when the
 | Item | We say | Feedback |
 |---|---|---|
 | p95 redirect latency | Yes | Watch p95, not the average. Act when it passes your target. |
-| Read and write QPS | Yes | Act before you reach 1.4 times your peak QPS. Your bottleneck is full at that point. |
+| Read and write QPS | Yes | Add capacity before you reach 1.4 times your peak QPS, because your bottleneck is full at that point. |
 | Redirect error rate | Yes | Your target allows 1 failure in 1,000. A 404 for an unknown code is not our error. |
 | Database utilisation: CPU and disk | Yes | Act at about 80%, because adding capacity takes time. The 80% is our choice. |
 | Health of every spare server and standby | Yes | Users don't notice when a spare fails. The next failure is the one that hurts. |

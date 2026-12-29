@@ -78,6 +78,7 @@ class Reading(Strict):
     limit: str
     within: str
     near: str  # close to the limit on either side, because the numbers are guesses
+    keep_near: str
     over: str
     options: list[Answer] = Field(min_length=3, max_length=3)
 
@@ -139,7 +140,7 @@ class Lesson(BaseModel):
             for o in g.options:
                 fill(o.effect, values)
         for q in s.sheet.readings:
-            for text in (q.ask, q.given, q.within, q.near, q.over, *(x for o in q.options for x in (o.say, o.keep))):
+            for text in (q.ask, q.given, q.within, q.near, q.keep_near, q.over, *(x for o in q.options for x in (o.say, o.keep))):
                 fill(text, values)
             if work_out(q.amount, values) > work_out(q.limit, values):
                 raise ValueError(f"{q.id}: our own numbers must be within the limit, as the pack's design is.")
@@ -164,11 +165,12 @@ def reading(q: Reading, values: dict[str, float]) -> dict:
     share = work_out(q.amount, values) / work_out(q.limit, values)
     right, other = ("within", "over") if share <= ROUGH else ("over", "within")  # the same tolerance as the design test
     close = 1 / ROUGH <= share <= ROUGH
-    say = {right: q.near if share > 1 and close else q.within if right == "within" else q.over, other: q.near if close else q.within if right == "within" else q.over}
-    return {"id": q.id, "experienced": q.experienced, "ask": fill(q.ask, values | ({q.amount: max(1, values[q.amount])} if q.amount in values else {})), "given": fill(q.given, values),
-            "keep": fill(next(o.keep for o in q.options if o.means == right), values), "options": [
+    say = q.near if close else q.within if right == "within" else q.over
+    ask = q.ask.replace(f"about {{{q.amount}}}", "less than 1") if values.get(q.amount, 1) < 1 else q.ask
+    return {"id": q.id, "experienced": q.experienced, "ask": fill(ask, values), "given": fill(q.given, values),
+            "keep": fill(q.keep_near if close else next(o.keep for o in q.options if o.means == right), values), "options": [
         {"text": o.text, "fit": "ours" if o.means == right else "fine" if o.means == other and close else "poor",
-         "effect": fill(o.say or say[o.means], values)} for o in q.options]}
+         "effect": fill(o.say or say, values)} for o in q.options]}
 
 
 def _inside(name: str) -> str:

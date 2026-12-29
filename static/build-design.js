@@ -3,6 +3,8 @@
 // Everything here follows the numbers and features the learner chose in the first three steps.
 let design = null, run = null, designFor = "", runFor = "";
 const PARTS = { lb: "Load balancers", app: "App servers", cache: "Cache servers", db: "Database servers per shard", shards: "Shards" };
+// "per shard" only makes sense with more than one shard.
+const partName = (p) => (p === "db" && state.counts.shards === 1 ? "Database servers" : PARTS[p]);
 const cacheAt = () => design.parts.findIndex((p) => p.text === "Cache");
 const hasCache = () => state.parts.includes(cacheAt());
 const ourSizes = () => design.sizes[hasCache() ? "cache" : "plain"];
@@ -54,7 +56,7 @@ function designSoFar(group) {
   const show = (title, lines) => { if (lines.length) group(title, lines); };
   show("Data model", picked("Data model"));
   show("API", picked("API calls"));
-  if (state.counts) show("Your design", Object.keys(PARTS).filter((p) => state.counts[p] && !(p === "shards" && state.counts[p] === 1)).map((p) => [`${PARTS[p]}:`, state.counts[p].toLocaleString("en")]));
+  if (state.counts) show("Your design", Object.keys(PARTS).filter((p) => state.counts[p] && !(p === "shards" && state.counts[p] === 1)).map((p) => [`${partName(p)}:`, state.counts[p].toLocaleString("en")]));
   show("Consistency and replication", picked("High-level design"));
   show("Choices", picked("Choices"));
   show("Scaling", picked("Failures and growth"));
@@ -181,7 +183,7 @@ function howMany() {
     const list = el("dl", "", "results");
     for (const r of ourSizes()) list.append(el("dt", `${r.name}: ${r.copies.toLocaleString("en")}${r.part === "db" ? " servers" : ""}${r.shards > 1 ? " of each shard" : ""}`),
       el("dd", `${r.why}, plus ${r.spares.toLocaleString("en")}${r.part === "db" ? (r.spares === 1 ? " standby" : " standbys") : r.spares === 1 ? " spare" : " spares"}${r.shards > 1 ? " of each" : ""}.`));
-    return [el("h3", "How we sized it"), el("p", "Divide the peak QPS by what one server handles, and round up. Then add spares, so that one failure doesn't stop the system. Our rule of thumb is one spare for every ten servers, and at least one. For a 99.99% target, we add a second standby. Yours can differ, and real teams load-test.", "why"), list];
+    return [el("h3", "How we sized it"), el("p", "Divide the peak QPS by what one server handles, and round up. For the database, do the same with storage, and use the larger result. Then add spares, so that one failure doesn't stop the system. Our rule of thumb is one spare for every ten servers, and at least one. For a 99.99% target, we add a second standby. Yours can differ, and real teams load-test.", "why"), list];
   };
   // One change at a time, to see which components it affects.
   const whatIf = (cases) => {

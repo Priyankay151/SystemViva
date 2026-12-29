@@ -28,3 +28,4 @@
 #ask>div>details,#ask>details{margin:16px 0 0}#ask details summary{cursor:pointer;color:var(--accent)}#ask details li{margin:6px 0;overflow-wrap:anywhere}#ask section>h3{margin:24px 0 0}#ask section .options{margin-top:12px}
 #ask section>h3+.options{padding-left:0}#ask .inputs+#feedback{min-height:0;margin:0}
 #ask .terms details:first-child{margin:0}#ask section>p{margin:6px 0 0;color:var(--dim)}
+#ask>.guide{margin:0 0 28px;padding:14px 18px;max-width:60ch;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px}.guide summary{font-weight:600}.guide dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:12px 0 0}.guide dt{font-weight:600}.guide dd{margin:0}.guide ol{margin:0;padding-left:20px}#ask .guide li{margin:0 0 4px}

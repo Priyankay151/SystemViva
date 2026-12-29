@@ -73,5 +73,8 @@
   {"term": "hit rate", "also": [], "means": "The share of reads that the cache can answer."},
   {"term": "in-memory", "also": [], "means": "Kept in RAM, which is much faster than disk but smaller and lost on a restart."},
   {"term": "bandwidth", "also": [], "means": "How much data the network can carry each second."},
-  {"term": "stale data", "also": ["stale"], "means": "An old copy that hasn't been updated yet."}
+  {"term": "stale data", "also": ["stale"], "means": "An old copy that hasn't been updated yet."},
+  {"term": "API", "also": [], "means": "Application programming interface: the calls that clients can make to our system."},
+  {"term": "trade-off", "also": [], "means": "What you give up to get something else, such as more cost for lower latency."},
+  {"term": "constraint", "also": [], "means": "A limit you must work within, such as budget, team size or a required region."}
 ]

@@ -107,8 +107,8 @@ In our model, one database handles about 5,000 QPS.
 | One database can handle it | Right | Your peak is below that, so one is enough for this traffic. You don't need a cache yet. |
 | One database isn't enough | Not this one | Your peak is below that, so one is enough for this traffic. You don't need a cache yet. |
 
-- Close to the limit: Your peak is close to that. One may be enough for now, but plan to add a cache as reads grow.
-- Over the limit: Your peak is above that, so one can't handle this alone. A cache or read replicas take reads away, but they can serve stale data. Sharding splits both reads and writes, but it is more work.
+- Close to the limit: Your peak is close to that. One may be enough for now, but plan for a cache if reads grow, or for sharding if writes grow.
+- Over the limit: Your peak is above that, so one can't handle this alone. A cache or read replicas help with reads only, and their copies can be out of date for a moment. Sharding splits both reads and writes, but it is more work.
 
 **After 5 years, the data needs about 1,800 GB with indexes. What does that tell you?**
 
@@ -118,7 +118,7 @@ We allow 2,000 GB on one database server, so that backups and restores stay fast
 |---|---|---|
 | The data must be sharded | Close | It is close to the limit. One server may be enough for now, but plan to shard as the data grows. |
 | We need more app servers | Not this one | App servers are stateless, so they don't store this data. Storage has no effect on QPS. |
-| The data fits on one server | Right | It fits on one server, so storage is no reason to shard yet. |
+| The data fits on one server | Right | It is close to the limit. One server may be enough for now, but plan to shard as the data grows. |
 
 - Close to the limit: It is close to the limit. One server may be enough for now, but plan to shard as the data grows.
 - Over the limit: This is more than one server should hold, so the data must be sharded. The shard key is hard to change later, so choose it with care.

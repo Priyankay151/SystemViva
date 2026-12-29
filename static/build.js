@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get("problem") || "url-shortener";
 const KEY = `build:${id}`;
 const FIT = { ours: "Our choice too.", fine: "Also a fine choice.", poor: "Not a good fit here.", possible: "It can work, but other options fit better." };
-let glossary = [], lesson, sections, level, screens = [], sheet = null, online = false;
+let glossary = [], lesson, template, sections, level, screens = [], sheet = null, online = false;
 const fresh = () => ({ at: 0, asked: [], features: [], compared: false, words: {}, goals: {}, inputs: {}, read: {}, hints: {},
   fields: [], parts: [], ticked: {}, choices: {}, counts: null, tested: false, watch: [], protect: [], fixing: false, met: {} }); // the second line is for steps 4 to 10
 let state = fresh();
@@ -38,6 +38,8 @@ const inputs = () => Object.fromEntries(lesson.inputs.map((i) => [i.id, state.in
 // A goal can set a number used later, such as how many years to plan for.
 const fromGoals = () => Object.assign({}, ...Object.keys(state.goals).map((kind) => chosen(kind)?.sets ?? {}));
 
+const roughly = (f) => (f.answer.startsWith("less") ? f.answer : `about ${f.answer}`);
+
 const ready = () => (run ? 10 : design ? 7 : 3); // how many of the ten steps can be done today
 
 function plan() {
@@ -61,7 +63,7 @@ async function go(to) {
   render(true);
 }
 function render(focus) {
-  $("ask").replaceChildren(...screens[state.at].draw());
+  $("ask").replaceChildren(...stepGuide(), ...screens[state.at].draw());
   terms();
   progress();
   soFar();
@@ -71,6 +73,25 @@ function render(focus) {
   heading.focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
 }
+// Where this step fits, why it matters and how to do it. The text is in the template, so every problem has it.
+// It is open on the first screen of a step, and one click away on the others.
+function stepGuide() {
+  const now = screens[state.at].section, stage = template.findIndex((s) => s.sections.some((x) => x.name === sections[now]));
+  if (stage < 0 || now >= ready()) return [];
+  const step = template[stage].sections.find((x) => x.name === sections[now]), first = screens.findIndex((s) => s.section === now) === state.at;
+  const facts = {
+    estimates: sheet.figures.map((f) => `${f.name} ${roughly(f)}`).join(", "),
+    design: state.counts ? Object.keys(PARTS).filter((p) => state.counts[p] && !(p === "shards" && state.counts[p] === 1)).map((p) => `${state.counts[p].toLocaleString("en")} ${state.counts[p] === 1 ? partName(p).toLowerCase().replace(/(balancer|server)s/, "$1") : partName(p).toLowerCase()}`).join(", ") : "your components and server counts",
+  };
+  const uses = step.uses.replace(/\{(\w+)\}/g, (_, key) => facts[key]), box = el("details", "", "guide"), list = el("dl"), how = el("dd"), steps = el("ol");
+  steps.append(...step.how.map((text) => el("li", text)));
+  how.append(steps);
+  list.append(el("dt", "Where"), el("dd", `Stage ${stage + 1} of ${template.length}: ${template[stage].step}. This step uses ${uses}`), el("dt", "Why"), el("dd", step.why), el("dt", "How"), how);
+  box.open = first;
+  box.append(el("summary", "Where this fits, why it matters and how to do it"), list);
+  return [box];
+}
+
 // The buttons under every task. `ready` is false until the learner has tried.
 function actions(ready = true, label = "Continue") {
   const row = el("div", "", "actions"), next = button(label, () => go(state.at + 1), "go");
@@ -122,7 +143,7 @@ function progress() {
     item.append(jump);
     return item;
   }));
-  $("progress").replaceChildren(list, el("p", now < ready() ? `Step ${now + 1} of ${sections.length}: ${sections[now]}` : ready() === sections.length ? `All ${sections.length} steps are done` : `Steps 1 to ${ready()} of ${sections.length} are done`));
+  $("progress").replaceChildren(list, el("p", now < ready() ? `Step ${now + 1} of ${sections.length}: ${sections[now]} (${template.find((s) => s.sections.some((x) => x.name === sections[now])).step} stage)` : ready() === sections.length ? `All ${sections.length} steps are done` : `Steps 1 to ${ready()} of ${sections.length} are done`));
 }
 
 function soFar() {
@@ -143,7 +164,7 @@ function soFar() {
     const now = inputs();
     group("Assumptions", lesson.inputs.map((i) => [`${i.name}:`, `${readable(now[i.id])} ${i.unit}`]));
   }
-  if (screens[state.at].section >= 2) group("Estimates", sheet.figures.map((f) => [`${f.name}:`, `about ${f.answer}`]));
+  if (screens[state.at].section >= 2) group("Estimates", sheet.figures.map((f) => [`${f.name}:`, roughly(f)]));
   const told = sheet.readings.filter((q) => q.id in state.read);
   if (told.length) group("What the estimates decide", told.map((q) => [q.keep]));
   designSoFar(group);
@@ -259,7 +280,7 @@ function estimate() {
 
   const drawFigures = () => {
     const open = figures.querySelector("details")?.open, table = el("table", "", "sheet"), head = el("tr"), body = el("tbody"), more = el("details"), steps = el("ul");
-    for (const title of ["Estimate", "About", "What it decides"]) { const cell = el("th", title); cell.scope = "col"; head.append(cell); }
+    for (const title of ["Estimate", "Rough value", "What it decides"]) { const cell = el("th", title); cell.scope = "col"; head.append(cell); }
     for (const f of sheet.figures) {
       const row = el("tr"), first = el("th", f.name);
       first.scope = "row";
@@ -412,7 +433,7 @@ function restore() {
 
 const load = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
 (async () => {
-  let template, status;
+  let status;
   [lesson, template, status, glossary] = await Promise.all([load(`/api/practice/${encodeURIComponent(id)}`), load("/api/template"), load("/api/status"), load("/api/glossary")]);
   sections = template.flatMap((s) => s.sections.map((x) => x.name));
   online = status.mode === "sarvam";

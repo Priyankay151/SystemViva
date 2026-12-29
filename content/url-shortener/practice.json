@@ -363,8 +363,9 @@
         "amount": "peak_total",
         "limit": "limit_database",
         "within": "Your peak is below that, so one is enough for this traffic. You don't need a cache yet.",
-        "near": "Your peak is close to that. One may be enough for now, but plan to add a cache as reads grow.",
-        "over": "Your peak is above that, so one can't handle this alone. A cache or read replicas take reads away, but they can serve stale data. Sharding splits both reads and writes, but it is more work.",
+        "near": "Your peak is close to that. One may be enough for now, but plan for a cache if reads grow, or for sharding if writes grow.",
+        "keep_near": "The traffic is close to one database's limit",
+        "over": "Your peak is above that, so one can't handle this alone. A cache or read replicas help with reads only, and their copies can be out of date for a moment. Sharding splits both reads and writes, but it is more work.",
         "options": [
           {
             "means": "never",
@@ -394,6 +395,7 @@
         "limit": "server_gb",
         "within": "It fits on one server, so storage is no reason to shard yet.",
         "near": "It is close to the limit. One server may be enough for now, but plan to shard as the data grows.",
+        "keep_near": "The data is close to one server's limit",
         "over": "This is more than one server should hold, so the data must be sharded. The shard key is hard to change later, so choose it with care.",
         "options": [
           {
@@ -424,6 +426,7 @@
         "limit": "limit_database",
         "within": "One primary can handle this, so write throughput is no reason to shard.",
         "near": "This is close to what one primary handles. Plan to shard as writes grow.",
+        "keep_near": "The writes are close to one primary's limit",
         "over": "This is more than one primary handles. Read replicas and a cache don't help with writes, so shard them.",
         "options": [
           {
@@ -454,6 +457,7 @@
         "limit": "letters ** code_length / 100",
         "within": "{code_length} characters are enough. By the end, only about 1 new URL in {one_clash_in} collides with an existing code. That still happens, so a create must be able to retry.",
         "near": "{code_length} characters are close to the edge. By the end, about 1 new URL in 100 collides with an existing code. Retries can cope, but one more character is safer.",
+        "keep_near": "{code_length}-character codes are close to their limit",
         "over": "{code_length} characters are too few. By the end, more than 1 new URL in 100 collides with an existing code, so use a longer code.",
         "options": [
           {

@@ -1,17 +1,147 @@
 [
-  {"step": "Need", "sections": [
-    {"name": "Functional requirements", "beginner": "Say what users can do, and what you leave out.", "experienced": "The same, plus the questions you would ask first."},
-    {"name": "Non-functional requirements", "beginner": "Set targets for the 3 goals that matter most.", "experienced": "Set targets for all 7 goals, and say what each one decides."},
-    {"name": "Numbers", "beginner": "Work out one number, with help.", "experienced": "Work out every number that decides something."}]},
-  {"step": "Data", "sections": [
-    {"name": "Data model", "beginner": "Choose what to store.", "experienced": "Choose what to store, how it is found, and how it could be split."},
-    {"name": "API calls", "beginner": "One call for each thing a user does.", "experienced": "Add errors, and what happens when a call is repeated."}]},
-  {"step": "Draw", "sections": [
-    {"name": "High-level design", "beginner": "Draw the simplest design that works.", "experienced": "Explain why every part is there, and how many you need."},
-    {"name": "Choices", "beginner": "Compare the options for one choice.", "experienced": "Defend at least 3 choices against the other options."}]},
-  {"step": "Stress", "sections": [
-    {"name": "Failures and growth", "beginner": "Break one part, then fix it.", "experienced": "Break several, and say what each fix doesn't solve."}]},
-  {"step": "Judge", "sections": [
-    {"name": "Running it", "beginner": "Say how you would know it broke.", "experienced": "Plan what to watch, how to release, and how to recover data."},
-    {"name": "Security and constraints", "beginner": "Name one way it could be misused, and stop it.", "experienced": "Cover several, and check your design against each limit."}]}
+ {
+  "step": "Need",
+  "sections": [
+   {
+    "name": "Functional requirements",
+    "beginner": "Say what users can do, and what you leave out.",
+    "experienced": "The same, plus the questions you would ask first.",
+    "uses": "the problem statement. Every later step builds on this one.",
+    "why": "It sets the scope. Without it, you design features nobody asked for, and run out of time.",
+    "how": [
+     "Ask questions whose answers could change the design.",
+     "Name the few things users must be able to do.",
+     "Say what is out of scope."
+    ]
+   },
+   {
+    "name": "Non-functional requirements",
+    "beginner": "Set targets for the 3 that matter most.",
+    "experienced": "Set targets for all 7, and say what each one decides.",
+    "uses": "your functional requirements.",
+    "why": "Each target drives a decision and has a cost. For example, higher availability needs more redundancy and faster failover.",
+    "how": [
+     "Pick the non-functional requirements that matter most for this system.",
+     "Give each one a clear target, with a number where you can.",
+     "Say what each target costs."
+    ]
+   },
+   {
+    "name": "Numbers",
+    "beginner": "Estimate traffic and storage on one sheet, and say what they tell you.",
+    "experienced": "The same, plus writes and any other number that decides something.",
+    "uses": "your assumptions about traffic, and how long you must keep the data.",
+    "why": "Scale decides whether one server is enough. Without estimates, you can't justify a cache, a shard or a server count.",
+    "how": [
+     "State a few assumptions.",
+     "Estimate peak QPS and total storage, and round them.",
+     "Compare each one with what one server can handle."
+    ]
+   }
+  ]
+ },
+ {
+  "step": "Data",
+  "sections": [
+   {
+    "name": "Data model",
+    "beginner": "Choose what to store.",
+    "experienced": "Choose what to store, how it is found, and how it could be split.",
+    "uses": "your requirements. Each field and each lookup must serve one of them, or help you run the system.",
+    "why": "How you look data up decides the schema and the indexes, and later the database. A wrong key is hard to change.",
+    "how": [
+     "List the lookups that each feature needs.",
+     "Keep only the fields that a requirement needs.",
+     "Choose the key that your most frequent lookup uses."
+    ]
+   },
+   {
+    "name": "API calls",
+    "beginner": "One call for each thing a user does.",
+    "experienced": "Add errors, and what happens when a call is repeated.",
+    "uses": "your functional requirements and your data model.",
+    "why": "The API is the contract with your clients. If it is unclear, clients can't tell what failed, or whether it is safe to retry.",
+    "how": [
+     "Write one endpoint for each action.",
+     "Choose its method, response and errors.",
+     "Decide what happens when a client retries."
+    ]
+   }
+  ]
+ },
+ {
+  "step": "Draw",
+  "sections": [
+   {
+    "name": "High-level design",
+    "beginner": "Draw the simplest design that works.",
+    "experienced": "Explain why every part is there, and how many you need.",
+    "uses": "your estimates: {estimates}.",
+    "why": "It shows how a request flows and which components you need. Each extra component must be operated, and can fail.",
+    "how": [
+     "Start with the simplest path a request can take, from the user to the data.",
+     "Size each component by the limit it reaches first, such as QPS or storage. Then add spares.",
+     "Add a component only when a number or a requirement needs it."
+    ]
+   },
+   {
+    "name": "Choices",
+    "beginner": "Compare the options for one choice.",
+    "experienced": "Defend at least 3 choices against the other options.",
+    "uses": "your targets, your estimates and your high-level design.",
+    "why": "Decisions such as the database are hard to change later. Interviewers look for the reason and the trade-off behind each one.",
+    "how": [
+     "Compare at least two options against your requirements.",
+     "Say what you gain and what you give up.",
+     "Say what would change your mind."
+    ]
+   }
+  ]
+ },
+ {
+  "step": "Stress",
+  "sections": [
+   {
+    "name": "Failures and growth",
+    "beginner": "Break one part, then fix it.",
+    "experienced": "Break several, and say what each fix doesn't solve.",
+    "uses": "the design you drew: {design}.",
+    "why": "Every component fails at some point, and traffic grows. This shows whether your design still meets its targets.",
+    "how": [
+     "Fail one component at a time, and say what users see.",
+     "Find the bottleneck as traffic grows.",
+     "Fix it, and name what the fix costs."
+    ]
+   }
+  ]
+ },
+ {
+  "step": "Judge",
+  "sections": [
+   {
+    "name": "Running it",
+    "beginner": "Say how you would know it broke.",
+    "experienced": "Plan what to watch, how to deploy, and how to recover data.",
+    "uses": "your design and your availability target.",
+    "why": "Even a good design breaks in production. Without monitoring and safe deployments, your users find the problems first.",
+    "how": [
+     "Monitor latency, error rate, traffic and how full each component is.",
+     "Deploy in small steps, with a way to roll back.",
+     "Back up the data, and test a restore."
+    ]
+   },
+   {
+    "name": "Security and constraints",
+    "beginner": "Name one way it could be misused, and stop it.",
+    "experienced": "Cover several, and check your design against each limit.",
+    "uses": "your API and your whole design.",
+    "why": "Public systems get abused. One security gap can undo every earlier decision.",
+    "how": [
+     "Ask how each API call could be misused.",
+     "Decide who may call it, and how often.",
+     "Check the design against each constraint you were given."
+    ]
+   }
+  ]
+ }
 ]

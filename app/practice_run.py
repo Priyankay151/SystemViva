@@ -146,14 +146,17 @@ def _times(room: float) -> float:
 
 def _say(text: str, values: dict) -> str:
     room = values["room"]
-    return fill(text.replace("{full}", "grow any further" if room <= 1 else f"reach {packs.about(room)} times your peak QPS"), values)
+    act = ("Your design is already overloaded at peak, so add capacity now." if room < 1 / ROUGH else
+           "Your design is at its limit at peak, so add capacity before traffic grows." if room < 1.1 else
+           f"Add capacity before you reach {packs.about(room)} times your peak QPS, because your bottleneck is full at that point.")
+    return fill(text.replace("{act}", act), values)
 
 
 def _full(times: float) -> str:
     """For example "overloaded above about 1.4 times your peak QPS"."""
     if times < 1:
         return "already overloaded at your peak traffic, so add capacity here first"
-    return "at its limit at your peak QPS, so it has no room to grow" if _times(times) == 1 else f"overloaded above about {packs.about(_times(times))} times your peak QPS"
+    return "at its limit at your peak QPS, so it has no room to grow" if times < 1.1 else f"overloaded above about {packs.about(_times(times))} times your peak QPS"
 
 
 def _applies(formula: str, values: dict) -> bool:
@@ -179,8 +182,14 @@ def _first_limit(values: dict) -> dict:
             "fact": True, "experienced": False, "options": options}
 
 
+def _changed(values: dict) -> str:
+    """Which URLs can change after they are saved, from the features they kept."""
+    words = " or ".join(word for i, word in ((5, "edited"), (2, "disabled")) if values.get(f"kept_{i}"))
+    return f"{'an' if words.startswith('e') else 'a'} {words}"
+
+
 def _replica_cost(values: dict) -> str:
-    late = "a changed or disabled URL may be out of date for a moment"
+    late = f"{_changed(values)} URL may be out of date for a moment"
     if values["reads_any"]:
         return "You read from any replica, so a new URL may not be found for a moment" + (f", and {late}." if values["changes"] else ".")
     return f"You read from a replica first, so {late}." if values["changes"] else "You read from a replica first, so a URL that hasn't reached it yet needs a second lookup."
@@ -200,13 +209,13 @@ def recap(values: dict) -> list[list[str]]:
             ["The trade-offs", ((_replica_cost(values) + " Our sizing still assumes that the primary serves all reads.") if values["reads_replica"] and c.db > 1
               else "There is no standby database, so a failure can lose data." if c.db == 1 else "The standby databases serve no traffic." if c.db * c.shards > 2 else "The standby database serves no traffic.")
              + (" Creates pause if a standby fails, because replication is synchronous." if pause else "")
-             + (" A disabled URL may stay in the cache until its TTL expires, unless you also delete it there." if c.cache and values["kept_2"] else "")],
+             + (f" {_changed(values).capitalize()} URL may stay in the cache until its TTL expires, unless you also delete it there." if c.cache and values["changes"] else "")],
             ["The bottleneck", f"The {NAMES[first]}{'s' if first in ('lb', 'app') else ''}, {_full(room[first])}."],
             ["When storage runs out", f"After about {full:.1f} years, if new URLs keep coming at the same rate." if full < 100 else "Not for more than 100 years."]]
     if first != "db":
         grow = f"Add more {NAMES[first]}s first. That is easy, because they are stateless." if first != "cache" else "Add more cache servers first."
     elif not c.cache and values["reads_most"]:
-        grow = "Add a cache when read QPS grows, then shard the database when storage or write QPS grows."
+        grow = "Add a cache now to take reads away, then shard the database when storage or write QPS grows." if room["db"] < 1 else "Add a cache when read QPS grows, then shard the database when storage or write QPS grows."
     else:
         grow = "Add more shards." if c.shards > 1 else "Shard the database."
     return [*rows, ["What to do next as it grows", grow]]
@@ -285,7 +294,7 @@ WHEN = {"cache_used": "they use a cache", "shards - 1": "they use shards", "more
         "standby * (1 - good_saved)": "they confirm without waiting for the standby", "standby": "they have a standby", "no_standby": "they have no standby", "no_standby * (shards - 1)": "they use shards without a standby", "1 - app_spares": "they have no spare app server",
         "1 - good_saved": "they confirm without waiting for the standby", "kept_2": "they included disabling URLs",
         "1 - kept_2": "they left out disabling URLs", "1 - reads_most": "write QPS is at least as high as read QPS", "strict": "their target is 99.99%",
-        "reads_replica": "they read from replicas", "changes * (1 - cache_used)": "records can change, and they have no cache yet", "kept_2 * good_saved * (1 - more_standbys)": "they included disabling URLs, and creates wait"}
+        "reads_replica": "they read from replicas", "changes": "records can change", "changes * (1 - cache_used)": "records can change, and they have no cache yet", "kept_2 * good_saved * (1 - more_standbys)": "they included disabling URLs, and creates wait"}
 
 
 def review(built: RunLesson) -> str:
