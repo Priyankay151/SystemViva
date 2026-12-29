@@ -65,20 +65,17 @@ function nextPrompt(note = "") {
   if (innerWidth <= 900) $("say").scrollIntoView({ block: "start" });
 }
 
-// "2 load balancers, 3 app servers and 1 database", so a misheard design is easy to spot.
-function summary() {
-  const parts = graph.nodes.filter((n) => n.type !== "client").map((n) => `${n.label}: ${n.shards > 1 ? `${n.shards} shards, ${n.replicas} ${n.replicas > 1 ? "copies" : "copy"} each` : n.standby ? `1 primary and ${n.replicas - 1} standby` : n.replicas}`);
-  return parts.join(". ") + ".";
-}
-
 // Attacks use this diagram, so the learner confirms the counts before moving on.
-function heardDesign(prompt, before, { notice, skipped, reply }) {
+function heardDesign(prompt, before, { notice, skipped, reply, heard, heard_signature: signature }) {
   const changed = JSON.stringify(graph) !== before, extra = [notice, ...skipped].filter(Boolean).join(" ");
   if (!graph.nodes.length) return message(extra || reply || "I couldn't draw that. Name the components, and how they connect.");
   if (prompt.id === "design" && changed) return nextPrompt(extra);
   start.confirm = true;
   $("next-prompt").textContent = "Yes, that's my design";
-  message(`${extra} ${changed ? "I understood this." : "I didn't hear a change, so your design stays the same."} ${summary()} Is that right? If not, tell me what to change.`.trim());
+  message(extra);
+  const line = document.createElement("span"), said = show(line, heard, signature);
+  $("reply").replaceChildren(...(extra ? [element("span", "also", extra)] : []), line);
+  sayWhenReady(said, () => said);
 }
 
 // Clarify and estimate change no diagram. Nothing is marked here; the words count later.

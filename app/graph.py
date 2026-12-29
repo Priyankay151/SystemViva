@@ -45,6 +45,24 @@ class Op(BaseModel):
     target: str = ""
 
 
+def copies(node: Node) -> str:
+    if node.shards > 1:
+        return f"{node.shards} shards, {node.replicas} {'copies' if node.replicas > 1 else 'copy'} each"
+    return f"1 primary and {node.replicas - 1} standby" if node.standby else str(node.replicas)
+
+
+def say_back(before: Graph, after: Graph) -> str:
+    """What was understood, with the counts, so the learner can spot a misheard design."""
+    parts = [f"{n.label}: {copies(n)}." for n in after.nodes if n.type != "client"]
+    if not parts:
+        return ""
+    start = "I understood this." if after != before else "I didn't hear a change, so your design stays the same."
+    listed = " ".join(parts)
+    if len(listed) > 160:  # too long to say aloud; the diagram shows it
+        listed = "The counts are in the diagram."
+    return f"{start} {listed} Is that right? If not, tell me what to change."
+
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:40]
 

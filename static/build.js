@@ -107,29 +107,13 @@ function actions(ready = true, label = "Continue") {
 function terms() {
   const ask = $("ask"), opened = ask.querySelector(".terms details")?.open;
   ask.querySelector(".terms")?.remove();
-  let text = ask.innerText.toLowerCase();
-  const found = glossary.flatMap((g) => [g.term, ...g.also].map((word) => [word.toLowerCase(), g])).sort((a, b) => b[0].length - a[0].length)
-    .filter(([word]) => { // the longest match wins, so "read replica" isn't also counted as something shorter
-      const match = new RegExp(`(?<![\\w-])${word.replace(/[-]/g, "\\-")}s?(?![\\w-])`, "g"), there = match.test(text);
-      text = text.replace(match, " ");
-      return there;
-    }).map(([, g]) => g);
-  const here = glossary.filter((g) => found.includes(g)), at = screens[state.at].key ?? String(state.at);
+  const here = termsIn(ask.innerText, glossary), at = screens[state.at].key ?? String(state.at);
   if (!here.length) return;
   for (const g of here) state.met[g.term] ??= at;
   save();
   const fresh = level === "beginner" ? here.filter((g) => state.met[g.term] === at) : [], rest = here.filter((g) => !fresh.includes(g));
-  const list = (some) => { const dl = el("dl"); for (const g of some) dl.append(el("dt", g.term), el("dd", g.means)); return dl; };
-  const box = el("div", "", "terms");
-  if (fresh.length) box.append(el("h3", "New terms"), list(fresh));
-  if (rest.length) {
-    const more = el("details");
-    more.open = Boolean(opened);
-    more.append(el("summary", `${fresh.length ? "Other terms" : "Terms"} on this screen (${rest.length})`), list(rest));
-    box.append(more);
-  }
   const buttons = [...ask.children].filter((node) => node.classList.contains("actions")).pop();
-  ask.insertBefore(box, buttons ?? null);
+  ask.insertBefore(termsBox(fresh, rest, opened), buttons ?? null);
 }
 
 function progress() {

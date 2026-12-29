@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from . import followups, practice, practice_design, practice_run, scorecard
 from .attacks import HOLDS, Attack, next_attack
-from .graph import Graph, apply_ops
+from .graph import Graph, apply_ops, say_back
 from .guide import available, page_view
 from . import interview as questions
 from .interpreter import InterpreterError, interpret, mode, offline
@@ -46,6 +46,8 @@ class SayResponse(BaseModel):
     signature: str  # lets the browser ask /api/speak to say this reply
     notice: str = ""  # set when a limit was reached and the offline parser was used instead
     skipped: list[str]
+    heard: str = ""  # says back the design, for the learner to confirm
+    heard_signature: str = ""
 
 
 class SpeakRequest(BaseModel):
@@ -169,7 +171,9 @@ def say(request: SayRequest, http: Request) -> SayResponse:
         raise HTTPException(502, str(error)) from error
     graph, skipped = apply_ops(request.graph, result.ops)
     reply = shorten(in_language(shorten(result.reply), request.language, http.state.session))
-    return SayResponse(graph=graph, reply=reply, signature=sign(reply), notice=notice, skipped=skipped)
+    heard = say_back(request.graph, graph)
+    return SayResponse(graph=graph, reply=reply, signature=sign(reply), notice=notice, skipped=skipped,
+                       heard=heard, heard_signature=sign(heard))
 
 
 async def read_body(request: Request, most: int) -> bytes:

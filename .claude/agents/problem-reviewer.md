@@ -50,7 +50,7 @@ If you and the pack disagree, show both workings. Don't assume that either one i
 
 ## Job: language
 1. Standard interview terms are used, not everyday phrases standing in for them.
-2. Beginners get a short definition the first time a term appears. Experienced learners don't get basic terms explained.
+2. Beginners get a short definition the first time a term appears. Experienced learners don't get basic terms explained. In Interview mode, definitions for a waiting question stay closed until it is answered. An alias in the glossary must not match an everyday word such as "misses".
 3. Sentences are short, direct and clear.
 4. One thing has one name everywhere. Abbreviations are explained once.
 5. Each question can be understood in only one way, and the label kept from an option means the same as the option.

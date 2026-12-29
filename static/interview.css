@@ -28,3 +28,6 @@ aside{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;paddi
 #skills blockquote{margin:8px 0 0;padding-left:12px;border-left:3px solid var(--line);color:var(--dim);overflow-wrap:anywhere}#tip{margin:0;font-size:18px}#rounds{margin:0;padding-left:20px}#rounds li{margin:8px 0}.outcome{display:block;font-weight:600}.outcome.held{color:var(--ok)}
 @media(max-width:900px){#task{grid-template-columns:minmax(0,1fr);padding:16px 16px 0}#clear{justify-self:start}#stages{margin:16px 16px 0}#stages li{font-size:13px}#interview{grid-template-columns:minmax(0,1fr);padding:16px}aside{order:-1;position:static;max-height:none}#card{margin:0 16px 16px;padding:18px}}
 #ask-list{margin:0 0 14px}#ask-buttons{display:grid;gap:6px;margin-top:8px}#ask-buttons button{margin:0;text-align:left}#skip button{margin-top:8px}
+
+#terms{padding:12px 18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;font-size:15px}#terms h3{margin:0;font-size:16px}#terms dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 24px;margin:8px 0 0}#terms dt{font-weight:600}#terms dd{margin:0;color:var(--dim)}#terms dl+details{margin-top:10px}
+#reply .said{display:block}#reply .also{display:block;margin-bottom:8px}

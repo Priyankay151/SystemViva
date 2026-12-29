@@ -51,7 +51,7 @@ def test_the_steps_use_interview_terms(problem):
 
 
 def test_the_screens_use_interview_terms():
-    for name in ("build.js", "build-design.js", "diagram.js"):
+    for name in ("build.js", "build-design.js", "diagram.js", "terms.js", "interview-terms.js", "opening.js", "followups.js"):
         text = (packs.CONTENT.parent / "static" / name).read_text()
         for phrase in (r"busiest", r"main copy|Main copy", r"\bclash", r"a second[\"`.]"):
             assert not re.search(phrase, text), (name, phrase)
@@ -67,3 +67,9 @@ def test_every_term_is_explained_once():
                                   "TTL", "rate limiting", "rolling deployment", "point-in-time recovery", "bottleneck", "stateless", "single point of failure"])
 def test_the_terms_an_interviewer_expects_are_taught(term):
     assert term in {g["term"] for g in GLOSSARY} and any(term.lower() in t.lower() for t in shown("url-shortener"))
+
+
+def test_the_terms_in_interview_mode_have_definitions():
+    names = {n.lower() for g in GLOSSARY for n in (g["term"], *g["also"])}
+    assert {"custom alias", "standby", "single point of failure", "primary", "qps", "302 redirect", "worker", "metric"} <= names
+    assert not {"miss", "misses"} & names  # "what it misses" once showed the definition of a cache miss
