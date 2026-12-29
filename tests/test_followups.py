@@ -205,3 +205,22 @@ def test_the_opening_is_served_only_when_approved(monkeypatch):
     monkeypatch.delenv("GUIDE_PREVIEW", raising=False)
     monkeypatch.setattr(interview, "approved", lambda _: False)
     assert client.get("/api/interview/url-shortener").status_code == 404
+
+
+WALK = "Walk me through what happens when someone opens a short URL."
+
+
+@pytest.mark.parametrize("lead", [
+    f"You said yes to the design. {WALK}",  # what the owner saw: the question came twice
+    WALK, "Now tell me what happens when someone opens a short URL.", "Let's see what happens when a short URL opens.", "You said yes to the design.",
+    "How does each URL get its own short code, then."])  # another question from the list
+def test_the_question_is_never_asked_twice(lead, sarvam):
+    others = [interview.words(p, interview.values(BUILT))["ask"] for p in BUILT.points]
+    said = [Said(text=DESIGN["text"]), Said(text="yes")]
+    assert safe_lead(lead, said, WALK, others) == ""
+    sarvam.reply = {"point": "redirect-flow", "lead_in": lead}
+    assert ask(said=[DESIGN, {"text": "yes"}])["next"]["question"].count("Walk me through") == 1
+
+
+def test_a_useful_lead_in_still_works():
+    assert safe_lead("You look up the short code in the database.", [Said(text=DESIGN["text"])], WALK) != ""
