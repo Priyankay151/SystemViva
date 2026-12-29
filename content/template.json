@@ -81,7 +81,7 @@
     "how": [
      "Start with the simplest path a request can take, from the user to the data.",
      "Size each component by the limit it reaches first, such as QPS or storage. Then add spares.",
-     "Add a component only when a number or a requirement needs it."
+     "Add a component only when a number or a requirement needs it. Then trace each request through the design."
     ]
    },
    {

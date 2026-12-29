@@ -131,3 +131,58 @@ def test_a_close_result_stays_close_everywhere(built):
             close = 1 / packs.ROUGH <= share <= packs.ROUGH
             effects = {o["effect"] for o, option in zip(now["options"], q.options, strict=True) if option.means != "never"}
             assert (now["keep"] == packs.fill(q.keep_near, values)) is close and len(effects) == 1, (assumptions, q.id)
+
+
+def test_every_request_can_be_followed_through_every_design(built):
+    """The path uses only arrows and components in their design. A component that no request reaches wouldn't be needed."""
+    for assumptions, counts, _, run in results(built):
+        arrows, reached = {(e.source, e.target) for e in practice_design._graph(counts).edges}, set()
+        for walk in run["walks"]:
+            been, text = ["users"], json.dumps(walk)
+            for hop in walk["hops"]:
+                assert any((a, hop["at"]) in arrows for a in been), (counts, walk["id"], hop["at"])
+                assert hop["at"] not in been, (counts, walk["id"], hop["at"])
+                # Another component with an arrow from here could look right, so we must say why it isn't.
+                other = {b for a, b in arrows if a in been and b not in been and b != hop["at"]}
+                assert other <= set(hop["not_yet"]), (counts, walk["id"], hop["at"], other)
+                # A component that this request never reaches needs its real reason, whenever it is chosen.
+                never = {p for p in ("cache", "db") if getattr(counts, p)} - {h["at"] for h in walk["hops"]}
+                assert never <= {p for h in walk["hops"] for p in h["not_yet"]}, (counts, walk["id"], never)
+                been.append(hop["at"])
+            assert {"db", "cache"} & set(been)
+            reached |= set(been)
+            assert counts.shards > 1 or "shard only" not in text, (counts, text)
+            assert counts.db > 1 or not re.search(r"\b[Aa] standby|the standby|replica first", text), (counts, text)
+        assert reached == {"users"} | {part for part in ("lb", "app", "cache", "db") if getattr(counts, part)}, counts
+
+
+def test_the_trace_follows_the_shard_key_they_chose(built):
+    q = next(q for q in built.design.steps.questions if q.id == "split")
+    counts = practice_design.Counts(lb=2, app=1, cache=2, db=3, shards=3)
+    for i, option in enumerate(q.options):
+        shown = practice_run.view(built, practice_run.known(built, known(built, {}), counts, {"split": i}))
+        text = json.dumps([shown["walks"], shown["diagram"]])
+        assert ("asks one shard only" in text) is (option.fit == "ours") and ("every shard" in text) is (option.fit != "ours"), option.text
+        assert "picks a healthy app server" not in text, "They have only one app server"
+
+
+def test_every_step_agrees_about_the_load_on_a_shard(built):
+    """A key that reads don't carry leaves every read on every shard, and a date sends all new writes to one shard."""
+    key, inputs = next(q for q in built.design.steps.questions if q.id == "split"), built.design.lesson.steps.inputs
+    for i, option in enumerate(key.options):
+        effects = practice_design.shard_key(built.design, {"split": i})
+        assert bool(effects["other_key"]) is (option.fit != "ours") and bool(effects["time_key"]) is ("new writes" in option.effect), option.text
+        for assumptions in ({}, {inputs[0].id: inputs[0].high}, {inputs[0].id: inputs[0].high, inputs[1].id: inputs[1].low}):
+            for cache_servers, shards in ((0, 1), (0, 3), (200, 12), (200, 300)):
+                counts = practice_design.Counts(lb=100_000, app=1_000_000, cache=cache_servers, db=2, shards=shards)
+                values = known(built, assumptions) | effects
+                later = practice_run.known(built, values, counts, {"split": i})
+                shown, tested = practice_run.view(built, later), practice_design.test(built.design, values, counts)
+                full = practice_design.shard_load(values, shards, bool(cache_servers)) > values["limit_database"] * packs.ROUGH
+                assert any("bottleneck" in c.say and ("shard" in c.say.split(".")[0] or "database" in c.say.split(".")[0]) for c in tested.checks) is full, (option.text, assumptions, counts)
+                assert (later["limits"]["db"] < 1) is full
+                if effects["other_key"]:
+                    said = json.dumps([shown["walks"], shown["recap"], [o for q in shown["questions"] if q["id"] == "growth_fix" for o in q["options"]], [c.say for c in tested.checks]])
+                    assert "sharding splits both" not in said and "split the load across more databases" not in said, (option.text, counts)
+    same = known(built, {})
+    assert practice_design.shard_load(same, 4, False) == pytest.approx(same["total_busy"] / 4)

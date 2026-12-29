@@ -76,5 +76,8 @@
   {"term": "stale data", "also": ["stale"], "means": "An old copy that hasn't been updated yet."},
   {"term": "API", "also": [], "means": "Application programming interface: the calls that clients can make to our system."},
   {"term": "trade-off", "also": [], "means": "What you give up to get something else, such as more cost for lower latency."},
-  {"term": "constraint", "also": [], "means": "A limit you must work within, such as budget, team size or a required region."}
+  {"term": "constraint", "also": [], "means": "A limit you must work within, such as budget, team size or a required region."},
+  {"term": "cache hit", "also": ["hits"], "means": "The cache has the data, so the database isn't asked."},
+  {"term": "cache miss", "also": ["misses"], "means": "The cache doesn't have the data, so the app server asks the database."},
+  {"term": "cache-aside", "also": [], "means": "The app server checks the cache first. On a miss, it reads the database and puts a copy in the cache."}
 ]

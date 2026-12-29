@@ -17,7 +17,7 @@ const decided = () => ({ assumptions: inputs(), target: fromGoals().target ?? nu
 
 async function loadDesign() {
   if (!lesson.design) return;
-  const now = JSON.stringify(decided()), later = { ...decided(), counts: state.counts, choices: Object.fromEntries(["saved", "reads"].filter((key) => key in state.choices).map((key) => [key, state.choices[key]])) };
+  const now = JSON.stringify(decided()), later = { ...decided(), counts: state.counts, choices: Object.fromEntries(["split", "off_call", "saved", "reads"].filter((key) => key in state.choices).map((key) => [key, state.choices[key]])) };
   const [first, second] = await Promise.all([
     now === designFor ? design : post(`/api/practice/${encodeURIComponent(id)}/design`, decided()),
     !lesson.run ? null : JSON.stringify(later) === runFor ? run : post(`/api/practice/${encodeURIComponent(id)}/run`, later)]);
@@ -37,7 +37,7 @@ function designScreens() {
     { section: 3, draw: () => tickItems("fields", "Which fields does each URL record need?", "Store only what a requirement needs. Every field is repeated for every URL.", "Select the fields to store") },
     ...ask("Data model", 3), ...ask("API calls", 4),
     { section: 5, draw: () => tickItems("parts", "Which components does it need?", "Choose the simplest design that meets your peak QPS and storage.", "Select the components") },
-    { section: 5, draw: howMany }, ...ask("High-level design", 5), ...write("why_parts", 5),
+    { section: 5, draw: howMany }, ...ask("High-level design", 5), ...(run ? [{ section: 5, key: "follow", draw: follow }] : []), ...write("why_parts", 5),
     ...ask("Choices", 6), ...write("defend", 6),
     ...(run ? [
       ...ask("Failures and growth", 7), ...write("fix_limits", 7),
@@ -131,9 +131,12 @@ function chooseOne(key, i, count) {
     ...(needs.length ? [el("h3", "Compare them on"), must] : []), list, more, next];
 }
 
-function drawing(counts) {
+// With `pick`, each component is a button, so that the learner can send a request through the diagram.
+function drawing(counts, pick) {
   const box = el("div", "", "drawing"), part = (name, count, more = "") => {
-    const node = el("div", "", `part ${{ "Cache": "fast", "Database": "data", "App server": "compute" }[name] ?? "traffic"}`);
+    const at = { "Load balancer": "lb", "App server": "app", Cache: "cache", Database: "db" }[name], node = pick && at ? button("", () => pick(at)) : el("div");
+    if (at) node.dataset.at = at;
+    node.className = `part ${{ "Cache": "fast", "Database": "data", "App server": "compute" }[name] ?? "traffic"}`;
     node.append(el("strong", name));
     if (count) node.append(el("span", `× ${count.toLocaleString("en")}${more}`));
     return node;
@@ -168,7 +171,7 @@ function howMany() {
     if (!counts) return says.replaceChildren(el("p", "Use whole numbers from 1. Each shard can have up to 10 database servers.", "wrong"));
     check.disabled = true;
     try {
-      const result = await post(`/api/practice/${encodeURIComponent(id)}/design/test`, { ...decided(), counts });
+      const result = await post(`/api/practice/${encodeURIComponent(id)}/design/test`, { ...decided(), counts, choices: "split" in state.choices ? { split: state.choices.split } : {} });
       const list = el("ul", "", "checks");
       list.append(...result.checks.map((c) => { const item = el("li", "", c.kind); item.append(el("strong", { works: "Works: ", watch: "Good to know: ", breaks: "Risk: " }[c.kind]), c.say); return item; }));
       says.replaceChildren(el("p", !result.passed ? "This design has a risk. Change it and test again, or continue as it is." : result.checks.some((c) => c.kind === "watch") ? "Your design works at peak. There is something to improve." : "Your design works.", result.passed ? "good" : "wrong"), list);
@@ -199,7 +202,7 @@ function howMany() {
       pick.setAttribute("aria-pressed", "false");
       return pick;
     }));
-    return [el("h3", "What if something changes?"), el("p", "Guess which components change, then choose one to see. The counts are our sizes for your numbers, so yours may differ.", "why"), row, shown];
+    return [el("h3", "What if something changes?"), el("p", `Guess which components change, then choose one to see. The counts are our sizes for your numbers, so yours may differ.${["poor", "possible"].includes(question("split")?.options[state.choices.split]?.fit) ? " They use the short code as the shard key." : ""}`, "why"), row, shown];
   };
   const check = el("button", "Test my design", "solid");
   const drawHints = () => {
@@ -223,6 +226,79 @@ function howMany() {
   return [el("h2", "How many servers of each type?"), el("p", "Enter your counts. A rough guess is fine. Our simulator sends your peak QPS through the design, then fails one server of each type.", "lead"),
     ...(added.length ? [el("p", `We added what the design can't work without: ${added.join(", ")}.`, "note")] : []),
     ...(dropped ? [el("p", "We left the queue out of this diagram, because a URL must be saved before we return it.", "note")] : []), form, hints, says, next];
+}
+
+// The learner sends each request through their own design, by choosing the component that it reaches next.
+function follow() {
+  let walk = 0, at = 0;
+  const walks = run.walks.filter((w) => level !== "beginner" || !w.experienced), past = el("div");
+  const NAME = { lb: "Load balancer", app: "App server", cache: "Cache", db: "Database" }, next = actions(Boolean(state.followed));
+  const title = el("h3"), start = el("p"), ask = el("p", "", "asks"), says = el("div"), path = el("ol", "", "path"), row = el("div", "", "row");
+  says.setAttribute("role", "status");
+  const picture = drawing(state.counts, (part) => {
+    const hop = walks[walk].hops[at];
+    if (!hop) return;
+    if (part === hop.at) return arrive();
+    const all = walks[walk].hops, been = all.slice(0, at).some((h) => h.at === part), later = all.slice(at).some((h) => h.at === part);
+    // A component that this request never reaches must not sound as if it comes later.
+    says.replaceChildren(el("p", hop.not_yet[part] ?? (been ? `The request has already reached the ${NAME[part].toLowerCase()}.` : later ? "Not yet. Follow the arrows: another component comes first." : all.map((h) => h.not_yet[part]).find(Boolean) ?? "This request doesn't go there."), "wrong"));
+  });
+  const help = button("Show me the next one", () => arrive());
+  function add(hop) {
+    const item = el("li");
+    item.append(el("strong", NAME[hop.at] + (hop.load && `: ${hop.load}`)), el("p", hop.says));
+    path.append(item);
+  }
+  function arrive() {
+    const now = walks[walk], hop = now.hops[at];
+    add(hop);
+    says.replaceChildren(el("p", `${NAME[hop.at]}. ${hop.says}`, "heard"));
+    at += 1;
+    show();
+    if (at < now.hops.length) return terms();
+    const done = el("li");
+    done.append(el("strong", "Back to the user"), el("p", now.end));
+    path.append(done, el("li", now.lesson, "lesson"));
+    says.replaceChildren(el("p", `${hop.says} ${now.end} ${now.lesson}`, "heard"));
+    if (walk + 1 < walks.length) {
+      const more = button(`Now trace ${walks[walk + 1].name}`, () => { keep(now); walk += 1; begin(); terms(); picture.querySelector("button").focus(); }, "solid");
+      row.replaceChildren(more); path.after(row);
+      more.focus();
+    } else {
+      row.replaceChildren();
+      state.followed = true; save();
+      next.querySelector("#next").disabled = false; next.querySelector("#next").focus();
+    }
+    terms();
+  }
+  function show() {
+    const now = walks[walk], here = now.hops[at - 1]?.at;
+    ask.textContent = now.hops[at]?.ask ?? "";
+    for (const node of picture.querySelectorAll("[data-at]")) {
+      node.classList.toggle("been", now.hops.slice(0, at).some((h) => h.at === node.dataset.at));
+      node.classList.toggle("here", node.dataset.at === here);
+    }
+  }
+  // The last request stays one click away, so the two paths can be compared.
+  function keep(now) {
+    const box = el("details"), list = el("ol", "", "path");
+    list.append(...path.childNodes);
+    box.append(el("summary", `What happened: ${now.name}`), list);
+    past.append(box);
+  }
+  function begin() {
+    const now = walks[walk];
+    at = 0;
+    title.textContent = `${walk + 1} of ${walks.length}: trace ${now.name}`; start.textContent = now.start;
+    says.replaceChildren(); path.replaceChildren(); row.replaceChildren(help); path.before(row);
+    // Every request starts the same way, so after the first one we fill that part in.
+    while (walk && ["lb", "app"].includes(now.hops[at]?.at)) add(now.hops[at++]);
+    show();
+  }
+  const body = el("div");
+  body.append(title, start, picture, ask, says, row, path, past);
+  begin();
+  return [el("h2", "Trace a request through your design"), el("p", "Choose the component that the request reaches next. The QPS counts only this kind of request, at your peak.", "lead"), body, next];
 }
 
 // The last screen of the ten: what they built, worked out by our server, and any choice worth another look.

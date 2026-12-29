@@ -340,6 +340,7 @@ class DesignRequest(NumbersRequest):
 
 class TestRequest(DesignRequest):
     counts: practice_design.Counts
+    choices: dict[str, int] = Field(default_factory=dict, max_length=40)  # only the shard key changes the test
 
 
 def design_for(problem_id: str) -> practice_design.DesignLesson:
@@ -362,7 +363,8 @@ def practice_design_test(problem_id: str, request: TestRequest) -> practice_desi
     """Runs the learner's own design with the learner's own numbers. No model is involved."""
     built = design_for(problem_id)
     try:
-        return practice_design.test(built, practice_design.known(built, request.assumptions, request.target, request.kept), request.counts)
+        values = practice_design.known(built, request.assumptions, request.target, request.kept)
+        return practice_design.test(built, values | practice_design.shard_key(built, request.choices), request.counts)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

@@ -1,5 +1,365 @@
 {
   "id": "url-shortener",
+  "walks": [
+    {
+      "id": "create",
+      "name": "a create request",
+      "start": "A user sends a long URL and asks for a short one.",
+      "experienced": false,
+      "only_if": null,
+      "by_code": false,
+      "hops": [
+        {
+          "at": "lb",
+          "ask": "Where does the request go first?",
+          "says": "It picks a healthy app server. App servers are stateless, so any of them can handle this request.",
+          "load": "creates_busy",
+          "only_if": null,
+          "instead": [
+            {
+              "amount": "one_app",
+              "fit": null,
+              "effect": "It passes the request to your only app server. With a second one, it could avoid a server that fails."
+            }
+          ],
+          "also": [],
+          "not_yet": {}
+        },
+        {
+          "at": "app",
+          "ask": "Where does the load balancer send the request?",
+          "says": "It checks that the long URL is valid, and generates a short code.",
+          "load": "creates_busy",
+          "only_if": null,
+          "instead": [],
+          "also": [
+            {
+              "amount": "kept_3",
+              "say": "If the user asked for a custom alias, that becomes the code."
+            }
+          ],
+          "not_yet": {}
+        },
+        {
+          "at": "db",
+          "ask": "The app server has a new code. Where must it save the code and the long URL?",
+          "says": "It saves them, and rejects a code that is already used.",
+          "load": "creates_busy",
+          "only_if": null,
+          "instead": [
+            {
+              "amount": "(shards - 1) * other_key",
+              "fit": null,
+              "effect": "It saves them, but it can't reject every code that is already used. Your shard key isn't the code, and each shard can check only its own codes, so two shards could save the same one."
+            }
+          ],
+          "also": [
+            {
+              "amount": "shards - 1",
+              "say": "The shard key decides which shard stores this URL."
+            },
+            {
+              "amount": "(shards - 1) * time_key",
+              "say": "Your shard key is a date, so all new URLs go to the same shard."
+            },
+            {
+              "amount": "standby * good_saved",
+              "say": "This is synchronous replication: the write is confirmed when a standby has it too."
+            },
+            {
+              "amount": "standby * (1 - good_saved)",
+              "say": "This is asynchronous replication: a standby gets its copy a moment later."
+            },
+            {
+              "amount": "no_standby",
+              "say": "You have no standby, so this is the only live copy."
+            }
+          ],
+          "not_yet": {
+            "cache": "A cache can lose its data, so the URL must be saved in the database. In this design, a create doesn't use the cache at all."
+          }
+        }
+      ],
+      "end": "The app server returns the short URL to the user.",
+      "end_instead": [
+        {
+          "amount": "confirm_first",
+          "fit": null,
+          "effect": "You confirm before the write is saved, so the user already has the short URL. If this write fails, that URL never works."
+        }
+      ],
+      "end_also": [],
+      "lesson": "Every create must reach the primary. A cache or replicas can't take that work away, so beyond one server's limit you need sharding.",
+      "lesson_instead": []
+    },
+    {
+      "id": "redirect",
+      "name": "a redirect",
+      "start": "Someone opens a short URL.",
+      "experienced": false,
+      "only_if": null,
+      "by_code": true,
+      "hops": [
+        {
+          "at": "lb",
+          "ask": "Where does the request go first?",
+          "says": "It picks a healthy app server. App servers are stateless, so any of them can handle this request.",
+          "load": "opens_busy",
+          "only_if": null,
+          "instead": [
+            {
+              "amount": "one_app",
+              "fit": null,
+              "effect": "It passes the request to your only app server. With a second one, it could avoid a server that fails."
+            }
+          ],
+          "also": [],
+          "not_yet": {}
+        },
+        {
+          "at": "app",
+          "ask": "Where does the load balancer send the request?",
+          "says": "It reads the code from the short URL. Now it needs the long URL.",
+          "load": "opens_busy",
+          "only_if": null,
+          "instead": [],
+          "also": [],
+          "not_yet": {}
+        },
+        {
+          "at": "cache",
+          "ask": "The app server needs the long URL. Where does it look first?",
+          "says": "On a cache hit, the app server gets the long URL from memory and doesn't ask the database. We assume about {hit_percent}% of reads are hits.",
+          "load": "opens_busy",
+          "only_if": "cache_used",
+          "instead": [],
+          "also": [],
+          "not_yet": {
+            "db": "That works, but it's slower and adds load to the database. There is a faster place to look first."
+          }
+        },
+        {
+          "at": "db",
+          "ask": "This one is a cache miss. Where does the app server look now?",
+          "says": "It finds the record by its code. The app server then puts a copy in the cache with a TTL, so the next read can be a hit. This pattern is called cache-aside.",
+          "load": "opens_busy * (1 - hit_share)",
+          "only_if": "cache_used",
+          "instead": [],
+          "also": [
+            {
+              "amount": "(shards - 1) * (1 - other_key)",
+              "say": "The code is the shard key, so the app server asks one shard only."
+            },
+            {
+              "amount": "(shards - 1) * other_key",
+              "say": "Your shard key isn't the code, so the app server must ask every shard."
+            },
+            {
+              "amount": "standby * (1 - reads_replica)",
+              "say": "The primary answers. A standby serves no traffic."
+            },
+            {
+              "amount": "reads_replica * (1 - reads_any)",
+              "say": "You read from a replica first, and from the primary if the URL isn't there yet."
+            },
+            {
+              "amount": "reads_any",
+              "say": "You read from any replica, so a URL created a moment ago may not be there yet."
+            },
+            {
+              "amount": "changes * (1 - reads_replica)",
+              "say": "After a change to a URL, the old copy may be served until the TTL expires, unless you also delete it from the cache."
+            },
+            {
+              "amount": "changes * reads_replica",
+              "say": "After a change to a URL, the old copy may be served until the TTL expires. Deleting it from the cache helps, but a replica that is behind can put it back."
+            }
+          ],
+          "not_yet": {
+            "cache": "The cache doesn't have it. The app server must get it from somewhere else."
+          }
+        },
+        {
+          "at": "db",
+          "ask": "The app server needs the long URL. Where does it look?",
+          "says": "It finds the record by its code. An index on the code means it doesn't scan the whole table.",
+          "load": "opens_busy",
+          "only_if": "1 - cache_used",
+          "instead": [],
+          "also": [
+            {
+              "amount": "(shards - 1) * (1 - other_key)",
+              "say": "The code is the shard key, so the app server asks one shard only."
+            },
+            {
+              "amount": "(shards - 1) * other_key",
+              "say": "Your shard key isn't the code, so the app server must ask every shard."
+            },
+            {
+              "amount": "standby * (1 - reads_replica)",
+              "say": "The primary answers. A standby serves no traffic."
+            },
+            {
+              "amount": "reads_replica * (1 - reads_any)",
+              "say": "You read from a replica first, and from the primary if the URL isn't there yet."
+            },
+            {
+              "amount": "reads_any",
+              "say": "You read from any replica, so a URL created a moment ago may not be there yet."
+            }
+          ],
+          "not_yet": {}
+        }
+      ],
+      "end": "The app server returns a redirect, and the browser opens the long URL.",
+      "end_instead": [],
+      "end_also": [
+        {
+          "amount": "kept_2 * (1 - cache_used) * (1 - reads_replica)",
+          "say": "If the URL was disabled, the user gets an error instead."
+        },
+        {
+          "amount": "kept_2 * cache_used * (1 - reads_replica)",
+          "say": "If the URL was disabled, the user gets an error instead, once the old cached copy is gone."
+        },
+        {
+          "amount": "kept_2 * cache_used * reads_replica",
+          "say": "If the URL was disabled, the user gets an error instead, once the cache and the replica both have the change."
+        },
+        {
+          "amount": "kept_2 * (1 - cache_used) * reads_replica",
+          "say": "If the URL was disabled, the user gets an error instead, once the replica has applied the change."
+        },
+        {
+          "amount": "kept_4",
+          "say": "The click is recorded asynchronously, so the user doesn't wait for it."
+        }
+      ],
+      "lesson": "Every redirect that reaches your servers also reaches the database, so more reads mean more load on it. Step 8 asks what to do about that.",
+      "lesson_instead": [
+        {
+          "amount": "(shards - 1) * other_key * (1 - cache_used)",
+          "fit": null,
+          "effect": "Every redirect asks every shard, so adding shards doesn't reduce the read load. With the code as the shard key, each shard would get only its part."
+        },
+        {
+          "amount": "cache_used",
+          "fit": null,
+          "effect": "Only cache misses ask the database for the URL. That is how a cache lowers its read load."
+        },
+        {
+          "amount": "other_key * (1 - reads_most)",
+          "fit": null,
+          "effect": "Every redirect that reaches your servers also reaches the database, and so does every create. A cache could take away the reads only. Sharding splits both only when the short code is the shard key."
+        },
+        {
+          "amount": "1 - reads_most",
+          "fit": null,
+          "effect": "Every redirect that reaches your servers also reaches the database, and so does every create. A cache could take away the reads only, but sharding splits both."
+        }
+      ]
+    },
+    {
+      "id": "disable",
+      "name": "a request to disable a URL",
+      "start": "Someone asks to disable a short URL that leads to a harmful page.",
+      "experienced": true,
+      "only_if": "kept_2",
+      "by_code": true,
+      "hops": [
+        {
+          "at": "lb",
+          "ask": "Where does the request go first?",
+          "says": "It picks a healthy app server. App servers are stateless, so any of them can handle this request.",
+          "load": null,
+          "only_if": null,
+          "instead": [
+            {
+              "amount": "one_app",
+              "fit": null,
+              "effect": "It passes the request to your only app server. With a second one, it could avoid a server that fails."
+            }
+          ],
+          "also": [],
+          "not_yet": {}
+        },
+        {
+          "at": "app",
+          "ask": "Where does the load balancer send the request?",
+          "says": "It checks that this person is authorized to disable the URL, by the rule you chose in step 5.",
+          "load": null,
+          "only_if": null,
+          "instead": [],
+          "also": [
+            {
+              "amount": "owner_disables",
+              "say": "To find out who created the URL, it must read the record first."
+            }
+          ],
+          "not_yet": {}
+        },
+        {
+          "at": "db",
+          "ask": "The request is authorized. Where must the app server save the change first?",
+          "says": "It marks the URL as disabled, and keeps the record so that the code isn't reused.",
+          "load": null,
+          "only_if": null,
+          "instead": [],
+          "also": [
+            {
+              "amount": "(shards - 1) * (1 - other_key)",
+              "say": "The code is the shard key, so the app server asks one shard only."
+            },
+            {
+              "amount": "(shards - 1) * other_key",
+              "say": "Your shard key isn't the code, so finding the record can mean asking every shard."
+            },
+            {
+              "amount": "standby * good_saved",
+              "say": "This is synchronous replication: the write is confirmed when a standby has it too."
+            },
+            {
+              "amount": "standby * (1 - good_saved)",
+              "say": "This is asynchronous replication: a standby gets its copy a moment later."
+            },
+            {
+              "amount": "no_standby",
+              "say": "You have no standby, so this is the only live copy."
+            },
+            {
+              "amount": "reads_replica",
+              "say": "A replica can return the old status until it has applied the change."
+            }
+          ],
+          "not_yet": {
+            "cache": "Save the change in the database first. If you delete only the cached copy, the next read can put the old one back."
+          }
+        },
+        {
+          "at": "cache",
+          "ask": "The change is written. Where must the app server now remove an old copy?",
+          "says": "The app server deletes the cached copy, so the next redirect gets the status from the database. Without this, the old copy is served until its TTL expires.",
+          "load": null,
+          "only_if": "cache_used",
+          "instead": [],
+          "also": [
+            {
+              "amount": "reads_replica",
+              "say": "But you read from replicas. If one is still behind, that read can put the old copy back in the cache. A short TTL limits how long that lasts, at the cost of more cache misses."
+            }
+          ],
+          "not_yet": {
+            "db": "The app server has just written the change there. Another component keeps its own copy."
+          }
+        }
+      ],
+      "end": "The app server confirms that the URL is disabled.",
+      "end_instead": [],
+      "end_also": [],
+      "lesson": "Each extra copy of the data can be out of date for a while. The browser can keep a redirect too, and step 7 asks how long it may.",
+      "lesson_instead": []
+    }
+  ],
   "questions": [
     {
       "id": "main_dies",
@@ -278,6 +638,21 @@
           "effect": "It works, but sharding is a lot of work. Try a cache first.",
           "fit": "fine",
           "instead": [
+            {
+              "amount": "other_key * cache_used",
+              "fit": "ours",
+              "effect": "You already have a cache, so sharding is the next step. But your shard key isn't the short code, so each read would still ask every shard. Change the key first, and then shards split the reads."
+            },
+            {
+              "amount": "other_key * (1 - reads_most)",
+              "fit": "ours",
+              "effect": "Writes are a big share of your load, so sharding is the next step. But your shard key isn't the short code, so each read would still ask every shard. Change the key first, and then shards split the reads."
+            },
+            {
+              "amount": "other_key",
+              "fit": null,
+              "effect": "It is a lot of work, so try a cache first. Also, your shard key isn't the short code, so each read would still ask every shard."
+            },
             {
               "amount": "1 - reads_most",
               "fit": "ours",

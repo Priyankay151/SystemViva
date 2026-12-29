@@ -203,6 +203,20 @@ def _derive(values: dict[str, float]) -> dict[str, float]:
         "counter_symbols": next(n for n in range(1, 50) if values["letters"] ** n >= values["links_total"])}
 
 
+def shard_key(built: DesignLesson, choices: dict[str, int]) -> dict[str, float]:
+    """What their shard key does. `other_key`: a read doesn't carry it, so every read must ask every shard.
+    `time_key`: it is a date, so all new writes also go to the same shard."""
+    options, chosen = next(q for q in built.steps.questions if q.id == "split").options, choices.get("split", -1)
+    text, other = (options[chosen].text.lower(), options[chosen].fit != "ours") if 0 <= chosen < len(options) else ("", False)
+    return {"other_key": float(other), "time_key": float(other and any(word in text for word in ("month", "date", "time", "day")))}
+
+
+def shard_load(values: dict[str, float], shards: float, with_cache: bool) -> float:
+    """The peak QPS on the busiest shard. Used by every step, so they can't disagree."""
+    reads = values["opens_busy"] * (1 - values["hit_share"] if with_cache else 1)
+    return values["creates_busy"] / (1 if values.get("time_key") else shards) + reads / (1 if values.get("other_key") else shards)
+
+
 def needs(values: dict[str, float], with_cache: bool) -> dict[str, int]:
     """How many must be running at the busiest time. A database shard needs one main copy."""
     found = {"lb": math.ceil(values["total_busy"] / values["limit_load_balancer"]), "app": math.ceil(values["total_busy"] / values["limit_service"])}
@@ -314,16 +328,32 @@ def test(built: DesignLesson, values: dict[str, float], counts: Counts) -> Teste
     normal, more = simulate(graph, actions), {
         "lb": "Add load balancers.", "app": "App servers are stateless, so you can add more of them.", "cache": "Add cache servers.",
         "db": "A cache takes reads away from it, and sharding splits both reads and writes." if not counts.cache else "You already have a cache, so sharding is the next step."}
+    if values.get("other_key"):  # one shard now, but this is the advice for adding more
+        more["db"] = ("A cache takes reads away from it. " if not counts.cache else "You already have a cache, so sharding is the next step. ") + "Before you shard, change the shard key to the short code, or each read asks every shard."
     full = {part: node.load / node.capacity for part, node in normal.nodes.items() if part in have and node.capacity}
+    all_shards = bool(values.get("other_key")) and counts.shards > 1
+    if all_shards:
+        each = shard_load(values, counts.shards, bool(counts.cache))
+        full["db"] = each / values["limit_database"]
     for part, share in full.items():
-        if share > ROUGH:
+        if part == "db" and all_shards and share > ROUGH:
+            load, reads = f"gets about {rough(each)} QPS and handles about {rough(values['limit_database'])}.", each - values["creates_busy"] / counts.shards
+            if values.get("time_key"):
+                add("breaks", f"One shard is a bottleneck. Your shard key is a date, so all new writes go to the same shard, and each read asks every shard. The busiest shard {load} More shards don't help with either, so change the shard key.")
+            elif reads > values["limit_database"] * ROUGH:
+                add("breaks", f"Every shard is a bottleneck. Your shard key isn't the short code, so each read asks every shard. One shard {load} More shards don't reduce the reads, so change the shard key.")
+            else:
+                add("breaks", f"Every shard is a bottleneck. One shard {load} Your shard key isn't the short code, so more shards split only the writes. Add shards, or change the shard key so that the reads are split too.")
+        elif share > ROUGH:
             add("breaks", f"The {NAMES[part]} is a bottleneck: about {rough(normal.nodes[part].load)} QPS arrives, and yours can handle about {rough(normal.nodes[part].capacity)}. {more[part]}")
         elif share > 1:
             add("watch", f"The {NAMES[part]} is right at its limit at peak. That is fine for a rough estimate, and a load test would tell you more.")
+    if all_shards and full["db"] <= ROUGH:
+        add("watch", "Your shard key isn't the short code, so each read asks every shard. " + ("It is also a date, so all new writes go to the same shard. More shards add storage, but no capacity for reads or new writes." if values.get("time_key") else "More shards add storage and write capacity, but no read capacity."))
     if all(share <= 1 for share in full.values()):
         add("works", f"It handles your peak traffic, about {rough(max(1, values['total_busy']))} QPS.")
     single = [part for part in have if have[part] == 1]
-    database_copes = values["total_busy"] <= counts.shards * values["limit_database"] * ROUGH
+    database_copes = shard_load(values, counts.shards, False) <= values["limit_database"] * ROUGH
     for part in single:
         if part == "cache":
             add("watch" if database_copes else "breaks", "You have only one cache server. If it fails, all the reads go to the database. " +

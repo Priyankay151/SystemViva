@@ -1,8 +1,60 @@
-# URL shortener: steps 8 to 10
+# URL shortener: following a request, and steps 8 to 10
 
 **Status: approved.** Made by `python -m app.practice_run review`. Change `practice-run.json`, not this file.
 
 Shown with our own numbers and design. Lines starting with **If** apply when the learner decided something different.
+
+## 6. Trace a request (the end of High-level design)
+The learner chooses the next component each time. It uses their own design and numbers. After the first request, we fill in the load balancer and app server.
+
+**Trace a create request**: A user sends a long URL and asks for a short one.
+
+| Component | We ask | We say | If they choose another |
+|---|---|---|---|
+| Load balancer<br>35 QPS | Where does the request go first? | It picks a healthy app server. App servers are stateless, so any of them can handle this request. **If** they have one app server, instead: It passes the request to your only app server. With a second one, it could avoid a server that fails. |  |
+| App server<br>35 QPS | Where does the load balancer send the request? | It checks that the long URL is valid, and generates a short code. **If** they included custom aliases: If the user asked for a custom alias, that becomes the code. |  |
+| Database<br>35 QPS | The app server has a new code. Where must it save the code and the long URL? | It saves them, and rejects a code that is already used. **If** they use shards, and chose another shard key, instead: It saves them, but it can't reject every code that is already used. Your shard key isn't the code, and each shard can check only its own codes, so two shards could save the same one. **If** they use shards: The shard key decides which shard stores this URL. **If** they shard by date: Your shard key is a date, so all new URLs go to the same shard. **If** they have a standby, and creates wait for it: This is synchronous replication: the write is confirmed when a standby has it too. **If** they confirm without waiting for the standby: This is asynchronous replication: a standby gets its copy a moment later. **If** they have no standby: You have no standby, so this is the only live copy. | Cache: A cache can lose its data, so the URL must be saved in the database. In this design, a create doesn't use the cache at all. |
+
+At the end: The app server returns the short URL to the user.
+- **If** they confirm before the write is saved, instead: You confirm before the write is saved, so the user already has the short URL. If this write fails, that URL never works.
+
+What it teaches: Every create must reach the primary. A cache or replicas can't take that work away, so beyond one server's limit you need sharding.
+
+**Trace a redirect**: Someone opens a short URL.
+
+| Component | We ask | We say | If they choose another |
+|---|---|---|---|
+| Load balancer<br>3,500 QPS | Where does the request go first? | It picks a healthy app server. App servers are stateless, so any of them can handle this request. **If** they have one app server, instead: It passes the request to your only app server. With a second one, it could avoid a server that fails. |  |
+| App server<br>3,500 QPS | Where does the load balancer send the request? | It reads the code from the short URL. Now it needs the long URL. |  |
+| Cache (only if they use a cache)<br>3,500 QPS | The app server needs the long URL. Where does it look first? | On a cache hit, the app server gets the long URL from memory and doesn't ask the database. We assume about 80% of reads are hits. | Database: That works, but it's slower and adds load to the database. There is a faster place to look first. |
+| Database (only if they use a cache)<br>690 QPS | This one is a cache miss. Where does the app server look now? | It finds the record by its code. The app server then puts a copy in the cache with a TTL, so the next read can be a hit. This pattern is called cache-aside. **If** they use shards, with the code as the shard key: The code is the shard key, so the app server asks one shard only. **If** they use shards, and chose another shard key: Your shard key isn't the code, so the app server must ask every shard. **If** they have a standby, and read from the primary: The primary answers. A standby serves no traffic. **If** they read from a replica, then the primary: You read from a replica first, and from the primary if the URL isn't there yet. **If** they read from any replica: You read from any replica, so a URL created a moment ago may not be there yet. **If** records can change, and they read from the primary: After a change to a URL, the old copy may be served until the TTL expires, unless you also delete it from the cache. **If** records can change, and they read from replicas: After a change to a URL, the old copy may be served until the TTL expires. Deleting it from the cache helps, but a replica that is behind can put it back. | Cache: The cache doesn't have it. The app server must get it from somewhere else. |
+| Database (only if they have no cache)<br>3,500 QPS | The app server needs the long URL. Where does it look? | It finds the record by its code. An index on the code means it doesn't scan the whole table. **If** they use shards, with the code as the shard key: The code is the shard key, so the app server asks one shard only. **If** they use shards, and chose another shard key: Your shard key isn't the code, so the app server must ask every shard. **If** they have a standby, and read from the primary: The primary answers. A standby serves no traffic. **If** they read from a replica, then the primary: You read from a replica first, and from the primary if the URL isn't there yet. **If** they read from any replica: You read from any replica, so a URL created a moment ago may not be there yet. |  |
+
+At the end: The app server returns a redirect, and the browser opens the long URL.
+- **If** they included disabling URLs, with no cache or replica reads, we add: If the URL was disabled, the user gets an error instead.
+- **If** they included disabling URLs, use a cache and read from the primary, we add: If the URL was disabled, the user gets an error instead, once the old cached copy is gone.
+- **If** they included disabling URLs, use a cache and read from replicas, we add: If the URL was disabled, the user gets an error instead, once the cache and the replica both have the change.
+- **If** they included disabling URLs, and read from replicas without a cache, we add: If the URL was disabled, the user gets an error instead, once the replica has applied the change.
+- **If** they included click analytics, we add: The click is recorded asynchronously, so the user doesn't wait for it.
+
+What it teaches: Every redirect that reaches your servers also reaches the database, so more reads mean more load on it. Step 8 asks what to do about that.
+- **If** they use shards with another shard key, and no cache, instead: Every redirect asks every shard, so adding shards doesn't reduce the read load. With the code as the shard key, each shard would get only its part.
+- **If** they use a cache, instead: Only cache misses ask the database for the URL. That is how a cache lowers its read load.
+- **If** they chose another shard key, and write QPS is at least as high as read QPS, instead: Every redirect that reaches your servers also reaches the database, and so does every create. A cache could take away the reads only. Sharding splits both only when the short code is the shard key.
+- **If** write QPS is at least as high as read QPS, instead: Every redirect that reaches your servers also reaches the database, and so does every create. A cache could take away the reads only, but sharding splits both.
+
+**Trace a request to disable a URL** (experienced only) (only if they included disabling URLs): Someone asks to disable a short URL that leads to a harmful page.
+
+| Component | We ask | We say | If they choose another |
+|---|---|---|---|
+| Load balancer | Where does the request go first? | It picks a healthy app server. App servers are stateless, so any of them can handle this request. **If** they have one app server, instead: It passes the request to your only app server. With a second one, it could avoid a server that fails. |  |
+| App server | Where does the load balancer send the request? | It checks that this person is authorized to disable the URL, by the rule you chose in step 5. **If** the URL's creator may disable it: To find out who created the URL, it must read the record first. |  |
+| Database | The request is authorized. Where must the app server save the change first? | It marks the URL as disabled, and keeps the record so that the code isn't reused. **If** they use shards, with the code as the shard key: The code is the shard key, so the app server asks one shard only. **If** they use shards, and chose another shard key: Your shard key isn't the code, so finding the record can mean asking every shard. **If** they have a standby, and creates wait for it: This is synchronous replication: the write is confirmed when a standby has it too. **If** they confirm without waiting for the standby: This is asynchronous replication: a standby gets its copy a moment later. **If** they have no standby: You have no standby, so this is the only live copy. **If** they read from replicas: A replica can return the old status until it has applied the change. | Cache: Save the change in the database first. If you delete only the cached copy, the next read can put the old one back. |
+| Cache (only if they use a cache) | The change is written. Where must the app server now remove an old copy? | The app server deletes the cached copy, so the next redirect gets the status from the database. Without this, the old copy is served until its TTL expires. **If** they read from replicas: But you read from replicas. If one is still behind, that read can put the old copy back in the cache. A short TTL limits how long that lasts, at the cost of more cache misses. | Database: The app server has just written the change there. Another component keeps its own copy. |
+
+At the end: The app server confirms that the URL is disabled.
+
+What it teaches: Each extra copy of the data can be out of date for a while. The browser can keep a redirect too, and step 7 asks how long it may.
 
 ## 8. Failures and growth
 
@@ -74,6 +126,9 @@ Shown with our own numbers and design. Lines starting with **If** apply when the
 | **If** they use a cache | Possible, but others fit better | You already have one, and it already has the hit rate we assume. |
 | **If** records can change, and they have no cache yet, we add | | It can also serve stale data until the TTL expires. |
 | Shards | Also fine | It works, but sharding is a lot of work. Try a cache first. |
+| **If** they chose another shard key, and use a cache | Our choice | You already have a cache, so sharding is the next step. But your shard key isn't the short code, so each read would still ask every shard. Change the key first, and then shards split the reads. |
+| **If** they chose another shard key, and write QPS is at least as high as read QPS | Our choice | Writes are a big share of your load, so sharding is the next step. But your shard key isn't the short code, so each read would still ask every shard. Change the key first, and then shards split the reads. |
+| **If** they chose another shard key | Also fine | It is a lot of work, so try a cache first. Also, your shard key isn't the short code, so each read would still ask every shard. |
 | **If** write QPS is at least as high as read QPS | Our choice | With your numbers, writes are a big share of the load, and sharding splits both reads and writes. |
 | **If** they use a cache | Our choice | You already have a cache, so the next step is to split the load across more databases. |
 

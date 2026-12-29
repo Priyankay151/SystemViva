@@ -65,7 +65,7 @@ Rules are in [REQUIREMENTS.md](REQUIREMENTS.md), section 16. These come before i
 - [x] B2. Teach links, not exact numbers: one tolerance in every step, what-if cases, no blocking
 - [x] B3. [FEEDBACK.md](FEEDBACK.md): past mistakes as rules, read by the reviewer, with tests for every problem
 - [x] C. A "where, why, how" header on every step, from the shared template
-- [ ] C2. Trace one create and one redirect through the learner's design (the reviewer found this missing)
+- [x] C2. Trace a create and a redirect through the learner's own design, at the end of step 6. Experienced learners also trace a disable
 - [x] D. One estimation sheet instead of separate calculations: limits shown first, questions about what the numbers mean
 - [ ] C3. Extra features in the numbers: click analytics should add writes and storage, and editing should bring up cached redirects
 - [ ] E. The learner's diagram always visible, with an early failure to fix

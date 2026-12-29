@@ -75,7 +75,7 @@ Each goal needs a target, a reason, and what it decides in the design.
 | 2. Non-functional | The 3 goals that matter most | All seven, with measurable targets |
 | 3. Numbers | One sheet: traffic and storage, and what they tell you | The same, plus every other number that decides something |
 | 4 and 5. Data and API | Main data, one call for each action | Errors, retries, and how data is split |
-| 6. Design | Draw it and trace one action | Trace every action, and explain every count |
+| 6. Design | Draw it, and trace the main write and the main read | Trace every action, and explain every count |
 | 7. Choices | One choice | At least three, with options compared |
 | 8. Failures | One failure and its fix | Several, and what each fix doesn't solve |
 | 9. Running it | "How would you know it broke?" | Signals, release, recovery and cost |
