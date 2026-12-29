@@ -29,6 +29,36 @@ async function loadDesign() {
   for (const key of ["watch", "protect"]) state[key] = state[key].filter((i) => run?.[key][i]);
 }
 
+// Our choices for the design steps before `target` that the learner hasn't done. See jumpTo in build.js.
+// One step at a time, because the options in a step depend on the choices before it.
+async function fillDesign(target) {
+  let filled = false;
+  const tick = (key, items) => {
+    if (state.ticked[key]) return;
+    state[key] = items.flatMap((item, i) => (item.kind === "core" || item.kind === "ours" ? [i] : []));
+    state.ticked[key] = filled = true;
+  };
+  for (let section = 3; section < target; section++) {
+    if (section === 3) tick("fields", design.fields);
+    if (section === 5) {
+      tick("parts", design.parts);
+      if (!state.counts) {
+        state.counts = { lb: 1, app: 1, cache: 0, db: 1, shards: 1 };
+        for (const r of ourSizes()) { state.counts[r.part] = r.copies; if (r.part === "db") state.counts.shards = r.shards; }
+        state.tested = filled = true;
+      }
+      await loadDesign();
+    }
+    if (section === 8 && run) tick("watch", run.watch);
+    for (const q of questions()) if (sections[section] === q.section && (level !== "beginner" || !q.experienced) && !(q.id in state.choices)) {
+      state.choices[q.id] = q.options.findIndex((o) => o.fit === "ours");
+      filled = true;
+    }
+    await loadDesign();
+  }
+  return filled;
+}
+
 function designScreens() {
   const mine = (section) => questions().filter((q) => q.section === section && (level !== "beginner" || !q.experienced));
   const ask = (section, number) => mine(section).map((q, i, all) => ({ section: number, key: q.id, draw: () => chooseOne(q.id, i, all.length) }));

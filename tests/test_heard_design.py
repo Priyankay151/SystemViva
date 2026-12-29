@@ -68,7 +68,7 @@ def test_the_page_waits_for_every_script_before_it_starts():
 def test_the_design_is_said_back_with_its_counts(base):
     after = apply_ops(base, [Op(op="set_replicas", id="app_server", replicas=3), Op(op="set_standby", id="database", replicas=2, standby=True)])[0]
     assert say_back(base, after) == ("I understood this. Load Balancer: 1. App Server: 3. Database: 1 primary and 1 standby. "
-                                     "Is that right? If not, tell me what to change.")
+                                     "Is that right? Say yes, or tell me what to change.")
     assert say_back(base, base).startswith("I didn't hear a change") and say_back(Graph(), Graph()) == ""
     big = Graph(nodes=[Node(id=f"n{i}", type="service", label="x" * 40) for i in range(30)])
     assert len(say_back(base, big)) < MAX_SPOKEN and "in the diagram" in say_back(base, big)

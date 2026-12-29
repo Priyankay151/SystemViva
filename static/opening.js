@@ -1,7 +1,7 @@
 // The first minutes of an interview: clarify, estimate, design, then how many of each.
 // Requirements come before components. The prompts are in content/<problem>/interview.json.
-const newStart = () => ({ at: 0, agreed: [], estimate: "" });
-let start = newStart(); // agreed: the questions they asked, with our answers
+const newStart = () => ({ at: 0, agreed: [], estimate: "", read: [] });
+let start = newStart(); // agreed: the questions they asked, with our answers; read: the prompts whose answer they opened
 let opening = null; // the prompt on screen
 const scripts = {}; // each problem's prompts, once loaded
 
@@ -56,6 +56,7 @@ function agree(answers) {
 
 function nextPrompt(note = "") {
   start.at++;
+  start.confirm = false;
   if (opening?.id === "design" && !graph.nodes.length) start.at++; // nothing to size yet
   $("text").value = "";
   resume();
@@ -65,12 +66,32 @@ function nextPrompt(note = "") {
   if (innerWidth <= 900) $("say").scrollIntoView({ block: "start" });
 }
 
+// "Yes" and "nothing to change" in the learner's words, in English or Hindi. Anything that names a part or a number is a change.
+const AGREES = /^(yes|yeah|yep|yup|ok|okay|sure|correct|right|perfect|fine|done|haan?|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक)( |$)|\b(no|nothing|not?hing|don'?t|do not|without)\b.*\bchang(e|es|ed|ing)\b|\b(that'?s|that is|it'?s|it is|looks?|this is|all) (all |also )?(right|correct|good|fine|ok|okay|it|my design)\b|\b(same|as it is|keep it|leave it|kuch nahi|koi change nahi|koi badlav nahi|badalna nahi)\b|कुछ नहीं|बदलना नहीं|कोई बदलाव नहीं/;
+const CHANGES = /\d|\b(but|except|wrong|incorrect|isn'?t|not (right|correct)|add|remove|more|one|two|three|four|five|six|do|teen|char|balancers?|servers?|databases?|db|cache|redis|queue|standby|replicas?|shards?|cdn|galat)\b|गलत|लेकिन|सर्वर|डेटाबेस|कैश/;
+const plainWords = (words) => words.toLowerCase().replace(/[’`]/g, "'").replace(/[.,!?।"]/g, " ").replace(/\s+/g, " ").trim();
+const agrees = (words) => { const said = plainWords(words); return said.length < 80 && AGREES.test(said) && !CHANGES.test(said); };
+const refuses = (words) => /^(no|nope|nah|wrong|incorrect|not right|not correct|that'?s (wrong|not right|not correct)|nahi|nahin|galat|नहीं|गलत)$/.test(plainWords(words));
+
+// Answers "Is that right?" without the model. Returns false if the words may describe a change.
+function answeredDesign(words) {
+  if (opening?.id !== "size" && !start.confirm || !graph.nodes.length) return false;
+  if (agrees(words)) { hush(); nextPrompt(); return true; }
+  if (!start.confirm || !refuses(words)) return false;
+  hush();
+  $("text").value = "";
+  message("What should I change? For example: 3 app servers and 2 load balancers.");
+  return true;
+}
+
 // Attacks use this diagram, so the learner confirms the counts before moving on.
 function heardDesign(prompt, before, { notice, skipped, reply, heard, heard_signature: signature }) {
   const changed = JSON.stringify(graph) !== before, extra = [notice, ...skipped].filter(Boolean).join(" ");
   if (!graph.nodes.length) return message(extra || reply || "I couldn't draw that. Name the components, and how they connect.");
   if (prompt.id === "design" && changed) return nextPrompt(extra);
+  if (start.confirm && !changed) return nextPrompt("I still didn't hear a change, so I'll use this design. You can change it at any time."); // never ask the same thing again and again
   start.confirm = true;
+  $("next-prompt").classList.add("yes");
   $("next-prompt").textContent = "Yes, that's my design";
   message(extra);
   const line = document.createElement("span"), said = show(line, heard, signature);

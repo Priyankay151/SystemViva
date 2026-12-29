@@ -60,7 +60,7 @@ def say_back(before: Graph, after: Graph) -> str:
     listed = " ".join(parts)
     if len(listed) > 160:  # too long to say aloud; the diagram shows it
         listed = "The counts are in the diagram."
-    return f"{start} {listed} Is that right? If not, tell me what to change."
+    return f"{start} {listed} Is that right? Say yes, or tell me what to change."
 
 
 def slug(text: str) -> str:

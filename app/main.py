@@ -284,7 +284,11 @@ def choose_attack(request: NextAttackRequest) -> NextAttackResponse:
     if not request.graph.nodes:
         raise HTTPException(422, "Describe your design first, then I'll attack it.")
     try:
-        attack = next_attack(request.graph, PROBLEMS[request.problem].actions, request.used)
+        ranked = flows = None
+        if followups.ready(request.problem):
+            built = questions.interview(request.problem)
+            ranked, flows = questions.attacks_for(built, request.graph), [f.action for f in built.flows]
+        attack = next_attack(request.graph, PROBLEMS[request.problem].actions, request.used, ranked, flows)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     return NextAttackResponse(attack=attack, signature=sign(attack.question) if attack else "")
@@ -316,6 +320,12 @@ def interview_opening(problem_id: str) -> dict:
     """What the interviewer asks first, and the questions that learners can ask back."""
     built = questions_for(problem_id)
     return {"opening": [o | {"signature": sign(o["ask"])} for o in questions.prompts(built)], "clarify": questions.clarifying(built)}
+
+
+@app.get("/api/interview/{problem_id}/points")
+def interview_points(problem_id: str, level: Literal["beginner", "experienced"] = "beginner") -> list[dict]:
+    """What a complete interview covers, for the scorecard. The browser asks only at the end."""
+    return questions.report(questions_for(problem_id), level)
 
 
 @app.post("/api/clarify")

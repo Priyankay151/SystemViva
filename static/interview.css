@@ -31,3 +31,5 @@ aside{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;paddi
 
 #terms{padding:12px 18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;font-size:15px}#terms h3{margin:0;font-size:16px}#terms dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 24px;margin:8px 0 0}#terms dt{font-weight:600}#terms dd{margin:0;color:var(--dim)}#terms dl+details{margin-top:10px}
 #reply .said{display:block}#reply .also{display:block;margin-bottom:8px}
+#coverage{margin:16px 0 0}#coverage h3{margin-top:0}#covered-count{margin:4px 0 0;font-size:18px}#points{margin:12px 0 24px;padding:0;list-style:none}#points li{padding:8px 12px;border-left:4px solid var(--dim);margin:0 0 8px;background:var(--soft);border-radius:4px}#points li.covered{border-left-color:var(--ok)}#points li.vague{border-left-color:var(--hot)}#points p{margin:0}#points a,#skills a{font-size:15px;color:var(--accent)}
+#next-prompt.yes{width:100%;color:var(--bg);background:var(--accent);border-color:var(--accent);font-weight:600}

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from .attacks import HOLDS
 from .graph import Graph
 from .interpreter import mode, sarvam_failure
+from .interview import steps
 from .judge import MODEL, JudgeError, facts
 from .problems import Problem
 from .simulate import SimResult, simulate
@@ -26,42 +27,46 @@ SKILLS = {
         "Does not say what the system must do.",
         "Mentions one need, without linking it to the design.",
         "Covers some of the main needs.",
-        "Covers most of the needs and links them to parts of the design.",
+        "Covers most of the needs and links them to the design.",
         "Covers the needs clearly and says what matters most, such as speed or heavy reading."]),
     "structure": ("Structure", "how well the parts in final_design fit together and suit the problem", [
         "There is no design that works yet.",
-        "Names some parts, but the path of a request is not clear.",
-        "The main path works, but an important part is missing or its job is unclear.",
-        "The path of a request is clear, and the parts fit the problem.",
-        "Every part has a clear job, and the choices fit the needs of the problem."]),
+        "Names some components, but the path of a request is not clear.",
+        "The main path works, but an important component is missing or its job is unclear.",
+        "The path of a request is clear, and the components fit the problem.",
+        "Every component has a clear job, and the choices fit the requirements."]),
     "scaling": ("Scaling", "how well the learner handles the attacks with more traffic", [
         "Does not say what more traffic would do.",
         "Knows that more traffic causes trouble, but not where.",
-        "Finds the part that gets overloaded, but the fix is missing or does not work.",
-        "Finds the overloaded part and makes a change that helps.",
-        "Explains the limit, fixes it, and knows which part would struggle next."]),
+        "Finds the component that gets overloaded, but the fix is missing or does not work.",
+        "Finds the overloaded component and makes a change that helps.",
+        "Explains the limit, fixes it, and knows the next bottleneck."]),
     "failures": ("Failure handling", "how well the learner handles the attacks where a part dies", [
-        "Does not say what happens when a part fails.",
+        "Does not say what happens when a component fails.",
         "Knows something goes wrong, but not what users would see.",
         "Says what users would see, but the reason or the fix is missing.",
         "Explains what fails and why, and makes a change that helps.",
         "Explains the failure, fixes it, and knows the cost or limit of the fix."]),
     "explanation": ("Explanation", "how clearly the learner gives reasons in learner_words", [
-        "Gives no reasons, only names of parts or very short answers.",
+        "Gives no reasons, only names of components or very short answers.",
         "Gives a reason now and then, but it is hard to follow.",
         "Gives reasons for some answers, in simple steps.",
         "Gives a clear reason for most answers.",
         "Gives a clear reason every time and compares the options."]),
 }
+# The guided step that teaches each skill, by its name in content/template.json.
+PRACTISE = {"requirements": "Functional requirements", "structure": "High-level design", "scaling": "Failures and growth",
+            "failures": "Failures and growth", "explanation": "Choices"}
+WEAK = 2  # link to the step at this score or lower
 UNTESTED = {
     "scaling": "Not tested yet. Face an attack with more traffic.",
-    "failures": "Not tested yet. Face an attack where a part dies.",
+    "failures": "Not tested yet. Face an attack where a component fails.",
 }
 TIPS = {
-    "requirements": "Before you name any parts, say what the system must do and how many people will use it.",
-    "structure": "Follow one request from the user to the database, and say what each part does.",
-    "scaling": "Practise the traffic attacks. For each part, say how much it can handle and what you would add.",
-    "failures": "Choose any part and ask what happens if it dies. Then add a spare copy and try the attack again.",
+    "requirements": "Before you name any components, say what the system must do and how much traffic to expect.",
+    "structure": "Follow one request from the user to the database, and say what each component does.",
+    "scaling": "Practise the traffic attacks. For each component, say how much it can handle and what you would add.",
+    "failures": "Choose any component and ask what happens if it fails. Then add redundancy and try the attack again.",
     "explanation": "Always say why. After each answer, add one more sentence that gives your reason.",
 }
 ALL_GOOD = "You did well on every skill. Try the other problem next, or explain this design to a friend."
@@ -81,8 +86,9 @@ class Round(BaseModel):
     fixes: list[Fix] = Field(default_factory=list, max_length=3)
 
     @property
-    def skill(self) -> str:
-        return "failures" if self.killed else "scaling"
+    def skills(self) -> set[str]:
+        """More traffic with a failed component tests both."""
+        return ({"failures"} if self.killed else set()) | ({"scaling"} if self.traffic > 1 or not self.killed else set())
 
 
 class SkillScore(BaseModel):
@@ -91,6 +97,8 @@ class SkillScore(BaseModel):
     score: int | None  # 0 to 4, or None if nothing tested it
     level: str
     quote: str = ""  # the learner's exact words
+    step: str = ""  # the guided step to practise, if the score is low
+    number: int = 0
 
 
 class Scorecard(BaseModel):
@@ -116,7 +124,7 @@ def evidence(problem: Problem, graph: Graph, said: list[str], rounds: list[Round
         result = attacked(r.graph, r)
         after = attacked(r.fixes[-1].graph, r) if r.fixes else result
         if after.success_rate < HOLDS:
-            unfixed.add(r.skill)
+            unfixed |= r.skills
         history.append({"number": number, **facts(r.graph, result, r.traffic, r.killed),
                         "after_the_learners_fix": after.outcome() if r.fixes else "No fix was tried."})
     quotes = {f"w{i}": pair for i, pair in enumerate(words[-MAX_QUOTES:], 1)}
@@ -152,7 +160,7 @@ def score(problem: Problem, graph: Graph, said: list[str], rounds: list[Round]) 
     if mode() != "sarvam":
         raise JudgeError("Scores need a Sarvam key.", 503)
     state, quotes, unfixed = evidence(problem, graph, said, rounds)
-    tested = [s for s in SKILLS if s not in UNTESTED or any(r.skill == s for r in rounds)]
+    tested = [s for s in SKILLS if s not in UNTESTED or any(s in r.skills for r in rounds)]
     from sarvamai import SarvamAI
 
     client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=60)
@@ -172,6 +180,10 @@ def score(problem: Problem, graph: Graph, said: list[str], rounds: list[Round]) 
         value, quote = found[skill]
         points = min(max(int(value + 0.5), 0), UNFIXED if skill in unfixed else len(levels) - 1)
         skills.append(SkillScore(id=skill, name=name, score=points, level=levels[points],
+                                 step=PRACTISE[skill] if points <= WEAK else "",
+                                 number=steps()[PRACTISE[skill]] if points <= WEAK else 0,
                                  quote=quotes.get(quote, "") if points else ""))  # 0 means there is no evidence
     weakest = min((s for s in skills if s.score is not None), key=lambda s: s.score)
-    return Scorecard(skills=skills, tip=TIPS[weakest.id] if weakest.score < 4 else ALL_GOOD)
+    if weakest.score == 4:  # an untested skill isn't a good one yet
+        weakest = next((s for s in skills if s.score is None), None)
+    return Scorecard(skills=skills, tip=TIPS[weakest.id] if weakest else ALL_GOOD)

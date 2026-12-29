@@ -119,6 +119,7 @@ function setStep(step, attack = null) {
   if (step !== "follow") following = null;
   opening = step === "open" ? attack : null;
   $("skip").hidden = !opening;
+  $("next-prompt").classList.remove("yes");
   $("to-design").hidden = !["clarify", "estimate"].includes(opening?.id);
   $("next-prompt").textContent = opening?.id === "clarify" ? "Move on" : "Skip this";
   setHelp();
@@ -312,6 +313,7 @@ $("say").addEventListener("submit", async (event) => {
   if (pending) return reveal();
   if (following) return sendFollowUp();
   if (opening && opening.id !== "design" && opening.id !== "size") return sendOpening();
+  if (opening && answeredDesign($("text").value)) return;
   setBusy(true);
   hush();
   message("Thinking…");
@@ -396,7 +398,7 @@ function element(tag, className, text = "") {
   return made;
 }
 
-function skillItem({ name, score, level, quote }) {
+function skillItem({ name, score, level, quote, step, number }) {
   const item = document.createElement("li"), head = element("p", "skill-head"), meaning = document.createElement("p");
   head.append(element("span", "", name), element("span", "", score === null ? "" : `${score} of 4`));
   item.append(head);
@@ -409,6 +411,7 @@ function skillItem({ name, score, level, quote }) {
   show(meaning, level);
   item.append(meaning);
   if (quote) item.append(element("blockquote", "", `You said: “${quote}”`));
+  if (step && problem?.guided) item.append(practise(number, step));
   return item;
 }
 
@@ -434,6 +437,7 @@ async function finish() {
   showStage();
   $("complete").hidden = true;
   loadComplete();
+  showCoverage();
   $("card-status").textContent = online ? "Reading your answers…" : "Scores need a Sarvam key. Here is what happened to your design.";
   $("card").focus({ preventScroll: true });
   $("card").scrollIntoView({ block: "start" });

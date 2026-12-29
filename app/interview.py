@@ -3,10 +3,11 @@
     python -m app.interview review url-shortener
     python -m app.interview approve url-shortener     (only the owner runs this)
 
-This holds the content only. Interview mode doesn't use it yet; see docs/PLAN.md.
+followups.py asks about the points, and attacks.py uses the ranked attacks.
 """
 import hashlib
 import json
+import re
 import sys
 from datetime import date
 from functools import cache
@@ -15,8 +16,11 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from . import packs, practice_run
+from .attacks import Attack
+from .graph import Graph
 from .packs import Strict, fill, work_out
 from .problems import PROBLEMS
+from .simulate import READS
 
 PRIORITIES = {"must": "Must cover", "should": "Should cover", "extra": "If time allows"}
 ROUNDS = 6  # follow-up questions in one interview, so it stays near 30 to 40 minutes
@@ -174,6 +178,32 @@ def question(attack: RankedAttack, problem_id: str, name: str = "") -> str:
     return attack.ask.replace("{name}", name).replace("{today}", packs.rough(peak)).replace("{qps}", packs.rough(peak * (attack.times or 1)))
 
 
+def attacks_for(built: Interview, graph: Graph) -> list[Attack]:
+    """The approved attacks that fit this design, in order. Components that aren't on the list come last."""
+    found = []
+    for a in built.attacks:
+        if a.kill is None:
+            found.append(Attack(id=f"traffic:{a.times}", traffic=a.times, question=question(a, built.id)))
+            continue
+        for n in (n for n in graph.nodes if n.type == a.kill):
+            text = question(a, built.id, n.label)
+            if n.type == "database" and any(READS.fullmatch(w) for w in re.findall(r"[a-z]+", f"{n.label} {n.id}".lower().replace("_", " "))):
+                text = plain(n.label)  # a separate read database takes no writes
+            found.append(Attack(id=f"traffic:{a.times}+kill:{n.id}" if a.times else f"kill:{n.id}", traffic=a.times or 1, killed=[n.id], question=text))
+    listed = {a.kill for a in built.attacks} | {"client"}
+    return found + [Attack(id=f"kill:{n.id}", killed=[n.id], question=plain(n.label)) for n in graph.nodes if n.type not in listed]
+
+
+def plain(label: str) -> str:
+    return f"One copy of your {label} just failed. What do users see, and why?"
+
+
+def report(built: Interview, level: Literal["beginner", "experienced"]) -> list[dict]:
+    """What the scorecard lists: each point, how much it matters, and the guided step that teaches it."""
+    return [{"id": p.id, "name": p.name, "priority": p.priority, "step": p.step, "number": steps()[p.step], "first": p.first or ""}
+            for p in points_for(built, level)]
+
+
 @cache
 def interview(problem_id: str) -> Interview:
     return Interview.model_validate_json((packs.CONTENT / problem_id / "interview.json").read_text())
@@ -216,7 +246,9 @@ def review(built: Interview) -> str:
                   "", f"- **Hint:** {w['hint']}", f"- **Bigger hint:** {w['bigger_hint']}", f"- **Our answer:** {w['answer']}"]
     lines += ["", "## Attacks", "",
               "The simulator still proves what breaks, and we ask only about attacks that break the design. The ones that break the most critical flow come first, then we follow the order below. If nothing breaks it, the last challenge is 50 times the traffic, as today. "
-              "A design that can't handle an ordinary day faces that first, as today. Components not listed here come last.", "",
+              "A design that can't handle an ordinary day faces that first, as today. Components not listed here come last. "
+              "If the extra traffic alone does most of the damage, we don't also fail a component. "
+              "We don't add traffic to a design that can't handle an ordinary day.", "",
               "**Flows, most critical first**", "", *(f"{n}. **{f.name}:** {f.why}" for n, f in enumerate(built.flows, 1)),
               "", "| | Attack | We ask | Why it is here |", "|---|---|---|---|"]
     for number, a in enumerate(built.attacks, 1):

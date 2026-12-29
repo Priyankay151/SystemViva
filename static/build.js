@@ -116,6 +116,21 @@ function terms() {
   ask.insertBefore(termsBox(fresh, rest, opened), buttons ?? null);
 }
 
+// Opens one step directly, from the Interview mode scorecard. Steps the learner hasn't done yet get our choices.
+// Nothing they already chose is changed.
+async function jumpTo(number) {
+  const target = Math.min(Math.max(Math.round(number) || 1, 1), ready()) - 1;
+  let filled = false;
+  if (screens[state.at].section < target) {
+    if (!state.compared) { state.features = lesson.features.flatMap((f, i) => (f.kind === "extra" ? [] : [i])); state.compared = filled = true; }
+    if (target > 1) for (const goal of lesson.goals) if ((level !== "beginner" || lesson.focus.includes(goal.kind)) && !(goal.kind in state.goals)) { state.goals[goal.kind] = goal.options.findIndex((o) => o.fit === "ours"); filled = true; }
+    await refresh();
+    if (target > 3 && await fillDesign(target)) filled = true;
+  }
+  await go(screens.findIndex((s) => s.section === target));
+  if (filled) $("ask").prepend(el("p", "We filled in the earlier steps you hadn't done with our choices. Go back to any step to change them.", "note filled"));
+}
+
 function progress() {
   const now = screens[state.at].section, list = el("ol");
   list.append(...sections.map((section, i) => {
@@ -432,7 +447,10 @@ const load = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(String
   $("interview").href = `/interview?problem=${encodeURIComponent(id)}`;
   await refresh().catch(() => { state.inputs = {}; return refresh(); }); // saved numbers may no longer be allowed
   $("title").textContent = `${lesson.title} · ${name(level)}${lesson.approved && (!design || design.approved) && (!run || run.approved) ? "" : " · Preview"}`;
-  go(state.at);
+  const step = new URLSearchParams(location.search).get("step");
+  if (!step) return go(state.at);
+  await jumpTo(Number(step));
+  history.replaceState(null, "", `/build?problem=${encodeURIComponent(id)}`); // refreshing must not jump again
 })().catch((error) => {
   const link = el("a", "Go to Interview mode", "go"), missing = error.message === "404";
   link.href = missing ? `/interview?problem=${encodeURIComponent(id)}` : "/interview";

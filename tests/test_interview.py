@@ -4,10 +4,12 @@ import json
 import re
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import interview, packs, practice_run
 from app.attacks import HOLDS
+from app.main import app
 from app.interview import Interview, points_for, question, values, words
 from app.problems import PROBLEMS
 from app.simulate import simulate
@@ -125,3 +127,17 @@ def test_a_change_needs_approval_again(built):
 
 def test_the_review_page_is_up_to_date(built):
     assert (packs.CONTENT / built.id / "REVIEW-INTERVIEW.md").read_text() == interview.review(built)
+
+
+def test_the_scorecard_lists_each_point_with_its_step(monkeypatch):
+    monkeypatch.setattr(interview, "approved", lambda _: True)
+    points = TestClient(app).get("/api/interview/url-shortener/points?level=beginner").json()
+    by = {p["id"]: p for p in points}
+    assert [p["priority"] for p in points[:5]] == ["must"] * 5 and by["redirect-flow"]["number"] == 6
+    assert by["unique-codes"]["step"] == "Data model"  # step 7 teaches it to experienced learners only
+    assert TestClient(app).get("/api/interview/twitter/points").status_code == 404
+
+
+def test_every_skill_links_to_a_real_step():
+    from app import scorecard
+    assert set(scorecard.PRACTISE) == set(scorecard.SKILLS) and set(scorecard.PRACTISE.values()) <= set(interview.steps())

@@ -1,5 +1,5 @@
 // Follow-up questions, asked before the attacks. The server decides what to ask; see app/followups.py.
-const newTalk = () => ({ said: [], asked: [], covered: [], next: null, over: false });
+const newTalk = () => ({ said: [], asked: [], covered: [], marks: {}, helped: {}, next: null, over: false });
 let talk = newTalk(); // answers: { text, about }, and the ids of points already asked or covered
 let following = null; // the question waiting for an answer
 const STATUS = { covered: "You covered this.", vague: "I heard part of this.", missed: "I didn't hear this yet.", unchecked: "Compare your answer with ours." };
@@ -14,6 +14,8 @@ function showTalkButton() {
 }
 
 function setHelp(shown = 0) {
+  if (opening && shown > 2 && !start.read.includes(opening.name)) start.read.push(opening.name);
+  if (following) talk.helped[following.id] = Math.max(talk.helped[following.id] ?? 0, shown);
   const now = following ?? opening, { hint, bigger_hint: bigger, answer } = now ?? {};
   $("help").hidden = $("number").hidden = !now;
   $("next-step").hidden = Boolean(now || pending); // one thing at a time
@@ -62,7 +64,10 @@ async function requestNext(extra = {}) {
   return post("/api/follow-up", { problem: problem.id, level: level(), said: everythingSaid(), asked: talk.asked, covered: talk.covered, ...extra });
 }
 
-const remember = (marks) => talk.covered = [...new Set([...talk.covered, ...marks.filter((m) => m.status === "covered").map((m) => m.id)])];
+function remember(marks) {
+  for (const m of marks) if (talk.marks[m.id] !== "covered") talk.marks[m.id] = m.status;
+  talk.covered = [...new Set([...talk.covered, ...marks.filter((m) => m.status === "covered").map((m) => m.id)])];
+}
 
 async function startTalk() {
   if (talk.next) { clearFeedback(); return askNext(talk.next, talk.next.rounds); }

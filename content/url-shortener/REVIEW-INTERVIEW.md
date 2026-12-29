@@ -419,7 +419,7 @@ Not enough:
 
 ## Attacks
 
-The simulator still proves what breaks, and we ask only about attacks that break the design. The ones that break the most critical flow come first, then we follow the order below. If nothing breaks it, the last challenge is 50 times the traffic, as today. A design that can't handle an ordinary day faces that first, as today. Components not listed here come last.
+The simulator still proves what breaks, and we ask only about attacks that break the design. The ones that break the most critical flow come first, then we follow the order below. If nothing breaks it, the last challenge is 50 times the traffic, as today. A design that can't handle an ordinary day faces that first, as today. Components not listed here come last. If the extra traffic alone does most of the damage, we don't also fail a component. We don't add traffic to a design that can't handle an ordinary day.
 
 **Flows, most critical first**
 

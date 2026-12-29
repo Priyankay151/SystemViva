@@ -101,7 +101,11 @@ def test_the_tip_is_for_the_weakest_skill_and_can_be_spoken(prism):
     from app.speech import check_line
     check_line(data["tip"], data["signature"])
     prism.scores, prism.score = {}, 4
-    assert card()[1]["tip"] == scorecard.ALL_GOOD
+    data = card()[1]
+    untested = [x["id"] for x in data["skills"] if x["score"] is None]
+    assert untested and data["tip"] == scorecard.TIPS[untested[0]]  # "you did well on every skill" would be untrue
+    calm = {**FIXED, "killed": [], "graph": TWO, "fixes": []}  # tests scaling, and holds
+    assert card(rounds=[FIXED, calm])[1]["tip"] == scorecard.ALL_GOOD
 
 
 def test_hindi_sentences_are_split_exactly():
@@ -132,3 +136,9 @@ def test_levels_fit_one_translation_and_need_no_signature(monkeypatch):
     for line in scorecard.LINES:
         response = client.post("/api/translate", json={"text": line, "language": "hi-IN"})
         assert response.status_code == 503  # allowed, then stopped only because there is no key
+
+
+def test_more_traffic_with_a_failure_tests_both_skills(prism):
+    both = {**FIXED, "traffic": 10, "killed": ["load_balancer"], "fixes": []}
+    skills, _ = card(rounds=[both])
+    assert skills["scaling"]["score"] is not None and skills["failures"]["score"] is not None
