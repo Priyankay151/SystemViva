@@ -51,6 +51,8 @@ Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown wo
 - [ ] 5. "How to" guide: one page for each goal and tool, with quizzes. Caching first
 - [ ] 6. New judging, with "not sure"
 - [ ] 7. Changed retry problem, and progress saved in the browser
+  - [x] Saved progress: built, tested and approved by the owner. Going back keeps the furthest step, the front page shows the step for each problem, and clearing answers asks first
+  - [ ] Changed retry problem
 - [ ] 8. Test with 3 to 5 people
 - [ ] 9. Twitter feed pack
   - [x] Interview mode and guided steps 1 to 5: written, reviewed, tested and approved by the owner

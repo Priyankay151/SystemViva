@@ -24,3 +24,15 @@ def test_the_path_shows_the_same_sections_as_every_pack():
     assert all(x["beginner"] and x["experienced"] for x in sections)
 
 
+def test_the_front_page_reads_the_progress_that_the_steps_save():
+    """Both pages share one saved record, so a renamed field would silently lose the learner's place."""
+    steps, front = client.get("/static/build.js").text, client.get("/static/welcome.js").text
+    assert "`build:${id}`" in steps and "`build:${id}`" in front
+    for field in ("at", "section", "reached", "level"):
+        assert f"state.{field} = " in steps and re.search(rf"old\??\.{field}\b", front), field
+
+
+def test_clearing_a_learners_answers_asks_first_on_both_pages():
+    for name in ("build.js", "welcome.js"):
+        page = client.get(f"/static/{name}").text
+        assert page.index("You can't undo it.") < page.index('button("Clear my answers"')

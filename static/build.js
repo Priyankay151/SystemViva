@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get("problem") || "url-shortener";
 const KEY = `build:${id}`;
 const FIT = { ours: "Our choice too.", fine: "Also a fine choice.", poor: "Not a good fit here.", possible: "It can work, but other options fit better." };
-let glossary = [], lesson, template, sections, level, screens = [], sheet = null, online = false;
+let canSave = true, glossary = [], lesson, template, sections, level, screens = [], sheet = null, online = false;
 const fresh = () => ({ at: 0, asked: [], features: [], compared: false, words: {}, goals: {}, inputs: {}, read: {}, hints: {},
   fields: [], parts: [], ticked: {}, choices: {}, counts: null, tested: false, watch: [], protect: [], fixing: false, met: {} }); // the second line is for steps 4 to 10
 let state = fresh();
@@ -23,7 +23,7 @@ function button(text, onClick, className) {
   return node;
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* private browsing: it works, but isn't remembered */ }
+  try { localStorage.setItem(KEY, JSON.stringify(state)); canSave = true; } catch { canSave = false; } // the page still works, and says that nothing is kept
 }
 async function post(path, body, type = "application/json") {
   const response = await fetch(path, { method: "POST", headers: { "Content-Type": type }, body: body instanceof Blob ? body : JSON.stringify(body) });
@@ -59,6 +59,8 @@ async function go(to) {
     screens = plan();
   }
   state.at = Math.max(0, Math.min(to, screens.length - 1));
+  state.section = screens[state.at].section; // the front page shows this step
+  state.reached = Math.max(state.reached ?? 0, state.section); // going back to change something must not lose their place
   save();
   render(true);
 }
@@ -117,7 +119,7 @@ function terms() {
 }
 
 // Opens one step directly, from the Interview mode scorecard. Steps the learner hasn't done yet get our choices.
-// Nothing they already chose is changed.
+// Nothing they already chose is changed. Going forward again after a change uses this too, in case the change cleared a later answer.
 async function jumpTo(number) {
   const target = Math.min(Math.max(Math.round(number) || 1, 1), ready()) - 1;
   let filled = false;
@@ -128,21 +130,26 @@ async function jumpTo(number) {
     if (target > 3 && await fillDesign(target)) filled = true;
   }
   await go(screens.findIndex((s) => s.section === target));
-  if (filled) $("ask").prepend(el("p", "We filled in the earlier steps you hadn't done with our choices. Go back to any step to change them.", "note filled"));
+  if (filled) $("ask").prepend(el("p", "Some earlier steps had no answer, so we filled them in with our choices. Go back to any step to change them.", "note filled"));
 }
 
 function progress() {
   const now = screens[state.at].section, here = now < ready() ? now : -1, list = el("ol"); // the last screen is not a step
+  const reached = Math.max(state.reached ?? 0, now), furthest = Math.min(reached, ready() - 1);
+  const forward = (i) => jumpTo(i + 1).catch((error) => $("ask").append(el("p", error.message, "wrong")));
   list.append(...sections.map((section, i) => {
-    const item = el("li", "", i < now ? "done" : i === here ? "now" : ""), jump = button("", () => go(screens.findIndex((s) => s.section === i)));
-    jump.disabled = i >= now;
-    jump.setAttribute("aria-label", `${i + 1}. ${section}${i < now ? ", done" : i === here ? ", you are here" : ", later"}`);
+    const item = el("li", "", i === here ? "now" : i < reached ? "done" : i === reached ? "open" : "");
+    const jump = button("", () => (i > now ? forward(i) : go(screens.findIndex((s) => s.section === i))));
+    jump.disabled = i === here || i > furthest;
+    jump.setAttribute("aria-label", `${i + 1}. ${section}${i === here ? ", you are here" : i < reached ? ", done" : i === reached && i <= furthest ? ", started" : ", later"}`);
     jump.title = section;
     if (i === here) jump.setAttribute("aria-current", "step");
     item.append(jump);
     return item;
   }));
-  $("progress").replaceChildren(list, el("p", now < ready() ? `Step ${now + 1} of ${sections.length}: ${sections[now]} (${template.find((s) => s.sections.some((x) => x.name === sections[now])).step} stage)` : ready() === sections.length ? `All ${sections.length} steps are done` : `Steps 1 to ${ready()} of ${sections.length} are done`));
+  const kept = el("p", canSave ? "Your progress is saved in this browser. You can close this page and carry on later." : "This browser isn't saving your progress. Keep this page open until you finish.", canSave ? "" : "unsaved");
+  if (now < furthest) kept.prepend(button(`Return to step ${furthest + 1}`, () => forward(furthest), "quiet return"), " ");
+  $("progress").replaceChildren(list, el("p", now < ready() ? `Step ${now + 1} of ${sections.length}: ${sections[now]} (${template.find((s) => s.sections.some((x) => x.name === sections[now])).step} stage)` : ready() === sections.length ? `All ${sections.length} steps are done` : `Steps 1 to ${ready()} of ${sections.length} are done`), kept);
 }
 
 function soFar() {
@@ -352,7 +359,18 @@ function done() {
   return [el("h2", run ? "You finished all ten steps" : ready() === 5 ? "You have a data model and an API" : design ? "You have a working design" : "You have clear requirements"), el("p", ready() === 5 ? "You know what the system must do, what it stores and how clients use it. The design comes next, and it must serve all three." : design ? "You went from a one-line problem to a complete design, and saw what changes when traffic grows or a server fails." : "You defined the functional and non-functional requirements, and estimated the scale. Every later decision depends on them.", "lead"),
     el("p", run ? "Next, try Interview mode. You describe a design in your own words, and it gets attacked. It uses our numbers instead of yours." : `The next steps, from ${ready() === 5 ? "the high-level design" : design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
     ...(run ? [button("See the complete diagram", () => showDiagram(run.diagram, "Your complete design", level), "solid")] : []),
-    button("Start this problem again", () => { state = fresh(); refresh().then(() => go(0)); }, "quiet")];
+    startAgain()];
+}
+
+// Clearing every answer can't be undone, so it asks first.
+function startAgain() {
+  const box = el("div", "", "restart"), first = button("Start this problem again", () => {
+    box.replaceChildren(el("p", "This clears all your answers for this problem. You can't undo it."),
+      button("Clear my answers", () => { state = { ...fresh(), level }; refresh().then(() => go(0)); }, "quiet"), button("Keep them", () => { box.replaceChildren(first); first.focus(); }, "quiet"));
+    box.querySelector("button:last-child").focus();
+  }, "quiet");
+  box.append(first);
+  return box;
 }
 
 // A box to write in, or speak into when a Sarvam key is set.
@@ -426,7 +444,7 @@ function restore() {
       && Object.entries(merged.goals).every(([kind, n]) => lesson.goals.find((g) => g.kind === kind)?.options[n]);
     if (!old.read) merged.at = 0; // saved before the estimates moved to one screen
     if (fits && merged.level === level) state = merged;
-    else if (fits) state = { ...merged, at: 0 }; // a new level has different tasks, so start from the top but keep the decisions
+    else if (fits) state = { ...merged, at: 0, section: 0, reached: 0 }; // a new level has different tasks, so start from the top but keep the decisions
   } catch { /* damaged or missing: start fresh */ }
 }
 
@@ -447,7 +465,8 @@ const load = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(String
   $("interview").href = `/interview?problem=${encodeURIComponent(id)}`;
   await refresh().catch(() => { state.inputs = {}; return refresh(); }); // saved numbers may no longer be allowed
   $("title").textContent = `${lesson.title} · ${name(level)}${lesson.approved && (!design || design.approved) && (!run || run.approved) ? "" : " · Preview"}`;
-  const step = new URLSearchParams(location.search).get("step");
+  const step = new URLSearchParams(location.search).get("step"), moved = screens[state.at]?.section !== state.section;
+  if (Number.isInteger(state.section) && moved) state.at = Math.max(0, screens.findIndex((s) => s.section === state.section)); // the problem gained or lost a screen since
   if (!step) return go(state.at);
   await jumpTo(Number(step));
   history.replaceState(null, "", `/build?problem=${encodeURIComponent(id)}`); // refreshing must not jump again

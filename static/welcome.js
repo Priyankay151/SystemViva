@@ -40,8 +40,28 @@ function remembered() {
   } catch { return {}; }
 }
 
-function started(id) {
-  try { return JSON.parse(localStorage.getItem(`build:${id}`)).at > 0; } catch { return false; }
+// How far they got with a problem. Null if they haven't started.
+function saved(id) {
+  try {
+    const old = JSON.parse(localStorage.getItem(`build:${id}`));
+    return old.at > 0 ? old : null;
+  } catch { return null; }
+}
+function howFar(problem) {
+  const old = problem.guided && saved(problem.id), total = template.flatMap((s) => s.sections).length;
+  if (!old) return "";
+  if (!Number.isInteger(old.reached)) return "You've started this one."; // saved before we kept the step
+  return old.reached >= total ? `You finished all ${total} steps.` : `You've reached step ${Math.min(old.reached + 1, problem.steps)} of ${total}.`;
+}
+// Clearing every answer can't be undone, so it asks first.
+function startAgain(id) {
+  const box = el("div", "", "restart"), first = button("Start this problem again", () => {
+    box.replaceChildren(el("p", "This clears all your answers for this problem. You can't undo it."),
+      button("Clear my answers", () => { localStorage.removeItem(`build:${id}`); plan(); }, "quiet"), button("Keep them", () => { box.replaceChildren(first); first.focus(); }, "quiet"));
+    box.querySelector("button:last-child").focus();
+  }, "quiet");
+  box.append(first);
+  return box;
 }
 
 function suggest({ why, experience }) {
@@ -84,6 +104,8 @@ function question(index, focus = true) {
         if (index + 1 < QUESTIONS.length) question(index + 1); else finish();
       });
       pick.append(el("strong", name), el("span", detail));
+      const far = q.id === "problem" && howFar(problems.find((p) => p.id === id));
+      if (far) pick.append(el("span", far, "far"));
       pick.setAttribute("aria-pressed", String(choices[q.id] === id));
       item.append(pick);
       return item;
@@ -112,13 +134,15 @@ function plan(focus = true) {
       pick.setAttribute("aria-pressed", String(choices.level === id));
       return pick;
     }));
-    const go = el("a", !problem.guided ? "Start in Interview mode" : started(problem.id) ? "Carry on building" : "Start step 1", "go");
+    const old = problem.guided && saved(problem.id), same = old && (!old.level || old.level === choices.level), step = old?.section + 1;
+    const go = el("a", !problem.guided ? "Start in Interview mode" : !same ? "Start step 1" : step <= problem.steps ? `Carry on from step ${step}` : step ? "Open my finished design" : "Carry on building", "go");
     go.href = `/${problem.guided ? "build" : "interview"}?problem=${encodeURIComponent(problem.id)}`;
     return [heading, el("p", problem.brief, "lead"), el("h3", "Your level"), levels,
       el("p", choices.level === suggested ? `We suggest this one. ${reason}` : `You chose this one. We suggested ${LEVELS[suggested]}.`, "why"),
       ...(problem.guided ? [] : [el("p", "Building it step by step isn't ready yet. Today you can describe your whole design in Interview mode, by voice or text, and defend it.", "note")]),
       ...(problem.guided && problem.steps < 10 ? [el("p", `The first ${problem.steps} of ten steps are ready. Interview mode covers the design and its failures.`, "note")] : []),
-      go, button("Change my answers", () => question(0), "quiet")];
+      ...(old ? [el("p", same ? howFar(problem) : `${howFar(problem)} That was at the ${LEVELS[old.level]} level. This level has different tasks, so it starts from step 1 and keeps your decisions.`, "note saved")] : []),
+      go, ...(old ? [startAgain(problem.id)] : []), button("Answer the three questions again", () => question(0), "quiet")];
   }, focus);
 }
 

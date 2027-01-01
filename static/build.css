@@ -2,7 +2,7 @@
 #progress{max-width:1160px;margin:0 auto;padding:24px 32px 0}#progress ol{display:flex;align-items:center;margin:0;padding:0;list-style:none}
 #progress li{position:relative;flex:1}#progress li:last-child{flex:none}#progress li:not(:last-child)::after{content:"";position:absolute;left:18px;right:0;top:50%;height:2px;background:var(--line)}
 #progress button{position:relative;display:block;width:18px;height:18px;margin:0;padding:0;border:2px solid var(--line);border-radius:5px;background:var(--bg)}#progress button:disabled{opacity:1;cursor:default}
-#progress .now button{border-color:var(--accent)}#progress .done button{border-color:var(--accent);background:var(--accent)}#progress p{margin:10px 0 0;font-size:15px;color:var(--dim)}
+#progress .now button{border-color:var(--accent)}#progress .open button{border-color:var(--accent)}#progress .unsaved{color:var(--bad)}#progress .return{display:inline;width:auto;height:auto;margin:0 8px 0 0;border:0;border-radius:0;background:none}#progress .done button{border-color:var(--accent);background:var(--accent)}#progress p{margin:10px 0 0;font-size:15px;color:var(--dim)}
 #welcome{padding-top:40px}#ask h2{font-size:clamp(26px,3.4vw,38px)}#ask .lead{margin-top:14px}
 #path{position:sticky;top:24px;max-height:calc(100vh - 48px);overflow:auto}#sofar h3{margin:0 0 4px;font-size:15px}#sofar ul{margin:0 0 20px;padding:0;list-style:none}#sofar li{margin:4px 0}#sofar li span{color:var(--dim)}#sofar p{margin:0 0 20px;color:var(--dim)}
 .options .note-line{margin-top:6px;color:var(--ink)}.options .mark{display:inline;font-weight:600}.mark.ours,.mark.core,.good{color:var(--ok)}.mark.poor,.mark.missed{color:var(--hot)}
