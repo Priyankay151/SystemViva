@@ -692,7 +692,7 @@ def review(pack: Pack) -> str:
     """The page the owner reads before approving."""
     r, values = pack.requirements, numbers(pack.requirements)
     link = _links(pack)
-    name = {i.id: i.name.lower() for i in [*r.assumptions, *r.calculations]}
+    name = {i.id: re.sub(r"\b[A-Z][a-z]+|\bA\b", lambda m: m[0].lower(), i.name) for i in [*r.assumptions, *r.calculations]}  # keeps QPS and SMS
 
     lines = [f"# {pack.title}: requirements and numbers", "",
              f"**Status: {'approved' if is_approved(pack, 'requirements') else 'waiting for the owner'}.** "

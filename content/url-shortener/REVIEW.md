@@ -58,14 +58,14 @@ Design a service that turns a long URL into a short URL, and redirects anyone wh
 
 | What | Working | Result | What it tells us |
 |---|---|---|---|
-| Average write QPS | new urls per day ÷ 86,400 = 1 million ÷ 86,400 | **11.57 QPS** | Small. There are 86,400 seconds in a day, and the estimates below build on this one. |
-| Peak write QPS | average write qps × peak-to-average ratio = 11.57 × 3 | **34.72 QPS** | Very few writes, so write throughput is no reason to shard. |
-| Average read QPS | average write qps × redirects per url = 11.57 × 100 | **1,157 QPS** | The system is read-heavy, so make the lookup by code fast. |
-| Peak read QPS | average read qps × peak-to-average ratio = 1,157 × 3 | **3,472 QPS** | One well-indexed database may well handle this, but load-test it. A cache is optional here. |
-| Total URLs stored | new urls per day × 365 × years to plan for = 1 million × 365 × 5 | **1.825 billion URLs** | This is how many unique codes we need. |
-| Total storage | total urls stored × storage per url ÷ 1 billion = 1.825 billion × 500 ÷ 1 billion | **912.5 GB** | Fits on one server, even if indexes double it. Storage is no reason to shard yet. |
+| Average write QPS | new URLs per day ÷ 86,400 = 1 million ÷ 86,400 | **11.57 QPS** | Small. There are 86,400 seconds in a day, and the estimates below build on this one. |
+| Peak write QPS | average write QPS × peak-to-average ratio = 11.57 × 3 | **34.72 QPS** | Very few writes, so write throughput is no reason to shard. |
+| Average read QPS | average write QPS × redirects per URL = 11.57 × 100 | **1,157 QPS** | The system is read-heavy, so make the lookup by code fast. |
+| Peak read QPS | average read QPS × peak-to-average ratio = 1,157 × 3 | **3,472 QPS** | One well-indexed database may well handle this, but load-test it. A cache is optional here. |
+| Total URLs stored | new URLs per day × 365 × years to plan for = 1 million × 365 × 5 | **1.825 billion URLs** | This is how many unique codes we need. |
+| Total storage | total URLs stored × storage per URL ÷ 1 billion = 1.825 billion × 500 ÷ 1 billion | **912.5 GB** | Fits on one server, even if indexes double it. Storage is no reason to shard yet. |
 | Possible codes | characters available to the power of code length = 62 to the power of 7 | **3.522 trillion codes** | Far more codes than URLs, so 7 characters are enough. |
-| New URLs per collision, at the end | possible codes ÷ total urls stored = 3.522 trillion ÷ 1.825 billion | **1,930 URLs** | If codes are random, about 1 new URL in this many collides with an existing code. Collisions are rare but certain to happen, so the design must handle them. |
+| New URLs per collision, at the end | possible codes ÷ total URLs stored = 3.522 trillion ÷ 1.825 billion | **1,930 URLs** | If codes are random, about 1 new URL in this many collides with an existing code. Collisions are rare but certain to happen, so the design must handle them. |
 
 **Compared with the real world**
 

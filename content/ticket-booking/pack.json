@@ -1,0 +1,355 @@
+{
+  "id": "ticket-booking",
+  "title": "Ticket booking",
+  "shape": "transaction",
+  "load": [
+    "read-heavy",
+    "sudden peaks when a sale opens",
+    "contention: many users want the same seat"
+  ],
+  "requirements": {
+    "goal": "Design a service where users find an event, choose seats, pay, and get tickets. Two users must never get the same seat.",
+    "actions": [
+      {
+        "text": "Find an event and see its free seats.",
+        "why": "Most users look at many events and seats before they buy."
+      },
+      {
+        "text": "Hold seats while paying.",
+        "why": "Without a hold, two users could pay for the same seat. An account can take up to 4 seats for one event."
+      },
+      {
+        "text": "Pay and get a booking.",
+        "why": "An outside payment provider charges the user. A hold becomes a booking only after the payment."
+      },
+      {
+        "text": "See my tickets.",
+        "why": "The ticket is needed at the entrance, sometimes months later."
+      }
+    ],
+    "goals": [
+      {
+        "kind": "scalability",
+        "target": "Normal days today, and a sale with {sale_fans} fans for one event.",
+        "why": "One popular event can bring more traffic than all the others together.",
+        "changes": "Whether adding servers is enough when everyone wants the same seats."
+      },
+      {
+        "kind": "performance",
+        "target": "{views_busy} read QPS on a normal day, and about {sale_busy} QPS in the first minutes of a big sale.",
+        "why": "This is the throughput the system must handle.",
+        "changes": "How many servers we need, and how much of it the database can take."
+      },
+      {
+        "kind": "latency",
+        "target": "Server-side p95 latency under 300 ms for the seat map and for holding seats. This target is an assumption.",
+        "why": "Users compete for seats, so a slow answer can lose the seat.",
+        "changes": "How much work we may do for each seat map and each hold."
+      },
+      {
+        "kind": "availability",
+        "target": "Each action works 99.9% of the time, not counting failures of the payment provider. This target is an assumption.",
+        "why": "Nobody can buy while we are down, and users need their ticket at the entrance.",
+        "changes": "How much redundancy each component needs, and which actions keep working when the payment provider fails."
+      },
+      {
+        "kind": "reliability",
+        "target": "If a server fails during a payment, the user still gets the booking, or gets the money back.",
+        "why": "The payment is made in another company's system, so it can succeed while ours fails.",
+        "changes": "How we find and finish payments that stopped halfway."
+      },
+      {
+        "kind": "durability",
+        "target": "A booking is never lost.",
+        "why": "The user has paid, and nothing else proves which seat is theirs.",
+        "changes": "Synchronous replication before we confirm a booking."
+      },
+      {
+        "kind": "consistency",
+        "target": "A seat is never sold twice. If we aren't sure that it is free, we refuse the hold. The seat map may be a few seconds stale, but users see their own new tickets at once.",
+        "why": "Two users with the same seat is the worst failure. A stale map only costs a second try.",
+        "changes": "Strong consistency for holds, bookings and a user's own tickets, and eventual consistency for the seat map."
+      }
+    ],
+    "out_of_scope": [
+      {
+        "text": "Cancelling a booking.",
+        "why": "A good follow-up. We do return the money when a payment succeeds but the booking can't."
+      },
+      {
+        "text": "Resale between users.",
+        "why": "It needs its own rules about price and identity."
+      },
+      {
+        "text": "Search and recommendations.",
+        "why": "They need a separate search system. We list events by city and date."
+      },
+      {
+        "text": "Prices that change with demand.",
+        "why": "Each seat has a fixed price."
+      },
+      {
+        "text": "Multi-region deployment.",
+        "why": "Nothing in the requirements needs it."
+      }
+    ],
+    "clarify": [
+      {
+        "question": "What traffic should we expect each day?",
+        "our_answer": "1 million tickets sold, and 25 million views of events and seats.",
+        "if_different": "For one small theatre, one database server and its standby would be enough."
+      },
+      {
+        "question": "How big can one sale be?",
+        "our_answer": "50,000 seats and 1 million fans, who all arrive within 5 minutes.",
+        "if_different": "Without big sales, we could design for a normal day."
+      },
+      {
+        "question": "Do users choose exact seats?",
+        "our_answer": "Yes.",
+        "if_different": "With only a number of standing tickets, everyone would update one counter, which is a different bottleneck."
+      },
+      {
+        "question": "How long can a user hold a seat?",
+        "our_answer": "10 minutes. Then it is free again.",
+        "if_different": "Without a time limit, seats of users who leave would never become free."
+      },
+      {
+        "question": "What if the payment succeeds after the hold ended?",
+        "our_answer": "Our provider charges at once. If the seats are still free, we make the booking. If not, we return the money.",
+        "if_different": "If the provider could authorize a payment first and capture it later, we would only capture it once the seats are theirs."
+      },
+      {
+        "question": "Must the seat map be exact?",
+        "our_answer": "No, it may be a few seconds stale. The hold decides.",
+        "if_different": "If it had to be exact, every view would have to read the newest data."
+      },
+      {
+        "question": "Is there a limit for each account?",
+        "our_answer": "Yes, 4 seats for each event.",
+        "if_different": "Without a limit, we wouldn't count seats for each account, but a few users or bots could take most of them."
+      },
+      {
+        "question": "What constraints must we work within?",
+        "our_answer": "One region, a small team, and widely used tools.",
+        "if_different": "A fixed budget, or a law about where data is stored, can rule out a design."
+      }
+    ],
+    "assumptions": [
+      {
+        "id": "tickets_per_day",
+        "name": "Tickets sold per day",
+        "value": 1000000,
+        "unit": "tickets",
+        "why": "Cinemas, concerts and sport together."
+      },
+      {
+        "id": "tickets_per_booking",
+        "name": "Tickets per booking",
+        "value": 2,
+        "unit": "tickets",
+        "why": "Most users go with someone."
+      },
+      {
+        "id": "views_per_booking",
+        "name": "Views per booking",
+        "value": 50,
+        "unit": "views",
+        "why": "Event pages and seat maps, including users who don't buy."
+      },
+      {
+        "id": "busy_factor",
+        "name": "Peak-to-average ratio",
+        "value": 3,
+        "unit": "times",
+        "why": "Traffic is not even through the day. Three is a common starting guess."
+      },
+      {
+        "id": "sale_seats",
+        "name": "Seats in a big sale",
+        "value": 50000,
+        "unit": "seats",
+        "why": "One stadium show."
+      },
+      {
+        "id": "sale_fans",
+        "name": "Fans who come to a big sale",
+        "value": 1000000,
+        "unit": "fans",
+        "why": "Far more than the seats, which is normal for a popular artist."
+      },
+      {
+        "id": "arrive_minutes",
+        "name": "Time in which they arrive",
+        "value": 5,
+        "unit": "minutes",
+        "why": "Everyone knows when the sale opens."
+      },
+      {
+        "id": "reads_per_fan",
+        "name": "Pages each fan opens first",
+        "value": 4,
+        "unit": "requests",
+        "why": "The event, the prices and the seat map, twice."
+      },
+      {
+        "id": "holds_per_fan",
+        "name": "Holds each fan tries first",
+        "value": 1,
+        "unit": "holds",
+        "why": "More if the first seats are gone."
+      },
+      {
+        "id": "refresh_seconds",
+        "name": "Time between refreshes",
+        "value": 30,
+        "unit": "seconds",
+        "why": "Fans who haven't got a seat yet keep checking."
+      },
+      {
+        "id": "hold_minutes",
+        "name": "How long a hold lasts",
+        "value": 10,
+        "unit": "minutes",
+        "why": "Enough to pay, including a check by the bank."
+      },
+      {
+        "id": "server_qps",
+        "name": "What one database server handles",
+        "value": 5000,
+        "unit": "QPS",
+        "why": "A rough figure for teaching. Real limits depend on the machine and the work."
+      },
+      {
+        "id": "server_gb",
+        "name": "What one database server stores",
+        "value": 2000,
+        "unit": "GB",
+        "why": "Also a rough figure. Larger servers exist, but backups and restores get slow."
+      },
+      {
+        "id": "years_kept",
+        "name": "Years to plan for",
+        "value": 5,
+        "unit": "years",
+        "why": "Bookings are kept for accounts and complaints."
+      },
+      {
+        "id": "bytes_per_ticket",
+        "name": "Storage per ticket",
+        "value": 500,
+        "unit": "bytes",
+        "why": "The seat, event, booking, user, price, timestamps and indexes."
+      }
+    ],
+    "calculations": [
+      {
+        "id": "bookings_average",
+        "name": "Average bookings per second",
+        "formula": "tickets_per_day / tickets_per_booking / 86400",
+        "unit": "per second",
+        "decision": "Small. There are 86,400 seconds in a day, and the estimates below build on this one."
+      },
+      {
+        "id": "bookings_busy",
+        "name": "Peak bookings per second on a normal day",
+        "formula": "bookings_average * busy_factor",
+        "unit": "per second",
+        "decision": "Very few, so saving bookings is not the bottleneck."
+      },
+      {
+        "id": "views_busy",
+        "name": "Peak read QPS on a normal day",
+        "formula": "bookings_busy * views_per_booking",
+        "unit": "QPS",
+        "decision": "Well below what one database server handles, so a normal day is not the problem."
+      },
+      {
+        "id": "sale_requests",
+        "name": "QPS from fans who arrive",
+        "formula": "sale_fans * (reads_per_fan + holds_per_fan) / (arrive_minutes * 60)",
+        "unit": "QPS",
+        "decision": "Many times a normal day, and all for one event, so splitting the data by event doesn't spread it."
+      },
+      {
+        "id": "refresh_busy",
+        "name": "QPS from fans who keep refreshing",
+        "formula": "sale_fans / refresh_seconds",
+        "unit": "QPS",
+        "decision": "Even more than the arrivals. An answer to a fan who can't buy yet must be very cheap."
+      },
+      {
+        "id": "sale_busy",
+        "name": "Peak QPS in a big sale",
+        "formula": "sale_requests + refresh_busy",
+        "unit": "QPS",
+        "decision": "After about five minutes, the last fans arrive while all the others refresh. This is the number to size for."
+      },
+      {
+        "id": "hold_attempts",
+        "name": "Holds tried per second when it opens",
+        "formula": "sale_fans * holds_per_fan / (arrive_minutes * 60)",
+        "unit": "per second",
+        "decision": "One database server could count these, but they compete for the same seats. This contention is the hard part: most holds must fail, and fail quickly."
+      },
+      {
+        "id": "seats_gone",
+        "name": "Time until every seat is held",
+        "formula": "sale_seats / tickets_per_booking / hold_attempts",
+        "unit": "seconds",
+        "decision": "If nothing slows the fans down. Everyone who arrives later finds no free seat, until a hold ends without a payment."
+      },
+      {
+        "id": "sale_rate",
+        "name": "Payments per second during the sale",
+        "formula": "sale_seats / tickets_per_booking / (hold_minutes * 60)",
+        "unit": "per second",
+        "decision": "All the holds are paid or given back within about ten minutes. It is more than on a normal day, but still small."
+      },
+      {
+        "id": "fans_per_booking",
+        "name": "Fans for each possible booking",
+        "formula": "sale_fans * tickets_per_booking / sale_seats",
+        "unit": "fans",
+        "decision": "Almost all fans will leave without a ticket, so tell them early that the seats are gone."
+      },
+      {
+        "id": "storage_gb",
+        "name": "Storage for tickets",
+        "formula": "tickets_per_day * 365 * years_kept * bytes_per_ticket / 1000000000",
+        "unit": "GB",
+        "decision": "It fits on one database server, so storage is not a reason to shard yet."
+      }
+    ],
+    "reality_check": [
+      {
+        "text": "When Ticketmaster sold Taylor Swift's tour in November 2022, it counted 3.5 billion requests in total, four times its earlier peak. It sold over 2 million tickets in one day, and estimated that about 15% of interactions had issues.",
+        "source": "tm"
+      },
+      {
+        "text": "In the same statement, Ticketmaster says that a stadium show usually takes about an hour to sell. In our numbers, every seat is held within seconds, so how fast a sale goes is a design decision.",
+        "source": "tm"
+      },
+      {
+        "text": "BookMyShow said that 13 million fans tried to get tickets for two Coldplay shows in Mumbai in September 2024. Our 1 million fans is a much smaller sale.",
+        "source": "bms"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "id": "tm",
+      "title": "Ticketmaster: Taylor Swift, The Eras Tour onsale explained",
+      "url": "https://business.ticketmaster.com/press-release/taylor-swift-the-eras-tour-onsale-explained/",
+      "published": "November 2022",
+      "checked": "2027-01-02"
+    },
+    {
+      "id": "bms",
+      "title": "Pollstar: BookMyShow buckles under Coldplay onsale in India",
+      "url": "https://news.pollstar.com/2024/09/26/bookmyshow-buckles-under-coldplay-onsale-in-india-as-13-million-try-to-secure-tickets/",
+      "published": "September 2024",
+      "checked": "2027-01-02"
+    }
+  ]
+}

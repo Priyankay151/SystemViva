@@ -63,6 +63,10 @@ Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown wo
   - [x] Interview mode: requirements, 18 follow-up points and 7 attacks, approved. Live check on 20 sample answers: 19 agree, and no weak answer was marked as covered
   - [x] Guided steps 8 to 10, with tracing a request: built, reviewed, tested and approved by the owner, in `app/practice_feed_run.py`
 - [ ] 10. The agent workflow
+- [ ] 11. Notification service
+  - [x] Requirements and numbers: written, reviewed and approved by the owner
+- [ ] 12. Ticket booking
+  - [x] Requirements and numbers: written, reviewed and approved by the owner
 
 ## Next: the owner's review of Dec 29
 

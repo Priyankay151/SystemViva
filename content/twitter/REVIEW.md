@@ -68,11 +68,11 @@ Design a service where people publish short posts, follow other accounts, and re
 | What | Working | Result | What it tells us |
 |---|---|---|---|
 | Average write QPS | new posts per day ÷ 86,400 = 5 million ÷ 86,400 | **57.87 QPS** | Small. There are 86,400 seconds in a day, and the estimates below build on this one. |
-| Peak write QPS | average write qps × peak-to-average ratio = 57.87 × 3 | **173.6 QPS** | Few writes, so saving posts is not the bottleneck. |
-| Peak feed loads | peak write qps × feed loads per post = 173.6 × 20 | **3,472 QPS** | The system is read-heavy, so make loading a feed cheap. |
+| Peak write QPS | average write QPS × peak-to-average ratio = 57.87 × 3 | **173.6 QPS** | Few writes, so saving posts is not the bottleneck. |
+| Peak feed loads | peak write QPS × feed loads per post = 173.6 × 20 | **3,472 QPS** | The system is read-heavy, so make loading a feed cheap. |
 | Database queries with fan-out on read | peak feed loads × database queries to build one feed = 3,472 × 20 | **69,444 QPS** | Far more than one database server can handle, so this method needs many servers. |
-| Feed updates with fan-out on write | peak write qps × average followers per post = 173.6 × 200 | **34,722 updates per second** | A lot of small writes, but a cache can handle them, and each load needs only two lookups. |
-| Memory for prepared feeds | daily users × post ids kept in each feed × storage per feed entry ÷ 1 billion = 10 million × 500 × 20 ÷ 1 billion | **100 GB** | It fits in the memory of a few cache servers, because a feed holds post IDs and not the posts. |
+| Feed updates with fan-out on write | peak write QPS × average followers per post = 173.6 × 200 | **34,722 updates per second** | A lot of small writes, but a cache can handle them, and each load needs only two lookups. |
+| Memory for prepared feeds | daily users × post IDs kept in each feed × storage per feed entry ÷ 1 billion = 10 million × 500 × 20 ÷ 1 billion | **100 GB** | It fits in the memory of a few cache servers, because a feed holds post IDs and not the posts. |
 | Total posts stored | new posts per day × 365 × years to plan for = 5 million × 365 × 5 | **9.125 billion posts** | Each one needs a unique ID that sorts by time. |
 | Storage for posts | total posts stored × storage per post ÷ 1 billion = 9.125 billion × 1,000 ÷ 1 billion | **9,125 GB** | More than one database server should hold, so plan to shard. |
 | New photos per day | new posts per day × posts with a photo × storage per photo ÷ 1,000 = 5 million × 0.2 × 1 ÷ 1,000 | **1,000 GB** | Far more than the text, so photos go to object storage, not the database. |

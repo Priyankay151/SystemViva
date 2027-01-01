@@ -1,0 +1,375 @@
+{
+  "id": "notification-service",
+  "title": "Notification service",
+  "shape": "pipeline",
+  "load": [
+    "write-heavy",
+    "large campaigns on top of steady traffic",
+    "slow outside providers"
+  ],
+  "requirements": {
+    "goal": "Design a service that other teams use to send push notifications, SMS and email to users, through outside providers.",
+    "actions": [
+      {
+        "text": "Send an urgent notification to one user.",
+        "why": "For example a login code or an order update. Interviewers often call these transactional notifications."
+      },
+      {
+        "text": "Send a campaign to many users.",
+        "why": "For example a sale that starts today. One request reaches millions of users. These are also called promotional notifications."
+      },
+      {
+        "text": "Change notification preferences.",
+        "why": "A user decides which types of notification they get, and on which channel."
+      },
+      {
+        "text": "Check the status of a notification.",
+        "why": "The sending team needs to know if it was sent, and why it wasn't."
+      }
+    ],
+    "goals": [
+      {
+        "kind": "scalability",
+        "target": "Campaigns to {campaign_users} users today, with a plan for more.",
+        "why": "Campaigns grow with the number of users.",
+        "changes": "Whether we can add capacity without changing the design."
+      },
+      {
+        "kind": "performance",
+        "target": "{sends_busy} notifications per second at peak, when a campaign runs on top of urgent traffic.",
+        "why": "This is the throughput the system must handle.",
+        "changes": "How many servers we need, and whether one database can record every notification."
+      },
+      {
+        "kind": "latency",
+        "target": "Urgent notifications reach the provider within 5 seconds at p95. A campaign finishes within {campaign_minutes} minutes. Both targets are assumptions.",
+        "why": "A login code is useless if it is late. A campaign can wait.",
+        "changes": "How we keep urgent notifications ahead of a campaign."
+      },
+      {
+        "kind": "availability",
+        "target": "The service accepts requests 99.9% of the time. This target is an assumption.",
+        "why": "Other teams call us in the middle of their own work, such as a login.",
+        "changes": "Whether we call the provider during the request, or afterwards."
+      },
+      {
+        "kind": "reliability",
+        "target": "If a provider fails, its notifications wait and are retried. The other channels are not affected.",
+        "why": "Outside providers do fail, and we can't fix them.",
+        "changes": "How we isolate one provider's failure from the other channels."
+      },
+      {
+        "kind": "durability",
+        "target": "Once we accept a notification, we never lose it silently. We send it, or we record why we didn't.",
+        "why": "The team that sent it relies on us. An expired login code is not sent, but its status says so.",
+        "changes": "Whether we save a notification before we confirm it."
+      },
+      {
+        "kind": "consistency",
+        "target": "At-least-once delivery to the provider, for every notification that is still valid. A repeated request doesn't notify the user again, but a failure can still cause a rare duplicate. When a user opts out, it applies to everything we send afterwards, except login codes.",
+        "why": "A duplicate is annoying, but a missing login code is worse.",
+        "changes": "How we recognise a repeated request, and when we check the preferences."
+      }
+    ],
+    "out_of_scope": [
+      {
+        "text": "Notifications inside the app.",
+        "why": "A good follow-up. They need a list for each user and often a live connection."
+      },
+      {
+        "text": "Writing and designing the notifications.",
+        "why": "Teams send us the final text or a template name."
+      },
+      {
+        "text": "Choosing who gets a campaign.",
+        "why": "A marketing tool gives us the list of users."
+      },
+      {
+        "text": "Collecting contact details.",
+        "why": "The sign-up page and the apps send us each phone number, email address and device."
+      },
+      {
+        "text": "A limit on how many notifications each team or user gets.",
+        "why": "A good follow-up. It stops one team from using all the capacity or annoying users."
+      },
+      {
+        "text": "Multi-region deployment.",
+        "why": "Nothing in the requirements needs it."
+      }
+    ],
+    "clarify": [
+      {
+        "question": "What traffic should we expect each day?",
+        "our_answer": "30 million urgent notifications, and one campaign to 5 million users.",
+        "if_different": "With a few thousand a day, one server could do everything."
+      },
+      {
+        "question": "Which channels do we support?",
+        "our_answer": "Push, SMS and email. Campaigns use only push.",
+        "if_different": "With only one channel, one provider's failure couldn't affect another channel."
+      },
+      {
+        "question": "How fast must a notification be sent?",
+        "our_answer": "Urgent ones within 5 seconds. A campaign within 10 minutes.",
+        "if_different": "If everything could wait an hour, urgent notifications wouldn't need to go first."
+      },
+      {
+        "question": "Is a duplicate worse, or a lost notification?",
+        "our_answer": "A lost one is worse, but duplicates must be rare.",
+        "if_different": "If a duplicate were never allowed, we couldn't retry when we don't know whether the first try worked."
+      },
+      {
+        "question": "What happens when a provider is down?",
+        "our_answer": "Notifications wait, and we retry. A login code that is older than 5 minutes is not sent.",
+        "if_different": "With a second provider for each channel, we could switch to it, but both might then send the same notification."
+      },
+      {
+        "question": "Do other teams send us the phone number or email address?",
+        "our_answer": "No, only a user ID. We keep the contact details.",
+        "if_different": "If each request carried them, every team would have to keep them up to date."
+      },
+      {
+        "question": "Can users opt out?",
+        "our_answer": "Yes, for each type of notification and each channel. Login codes are always sent.",
+        "if_different": "Without preferences, we would only need the contact details before we send."
+      },
+      {
+        "question": "How long do we keep the status?",
+        "our_answer": "30 days.",
+        "if_different": "Keeping it for years would make storage a reason to shard."
+      },
+      {
+        "question": "What constraints must we work within?",
+        "our_answer": "One region, a small team, and widely used tools.",
+        "if_different": "A fixed budget, or a law about where data is stored, can rule out a design."
+      }
+    ],
+    "assumptions": [
+      {
+        "id": "urgent_per_day",
+        "name": "Urgent notifications per day",
+        "value": 30000000,
+        "unit": "notifications",
+        "why": "About three for each daily user, if 10 million people use our apps each day."
+      },
+      {
+        "id": "busy_factor",
+        "name": "Peak-to-average ratio",
+        "value": 3,
+        "unit": "times",
+        "why": "Traffic is not even through the day. Three is a common starting guess."
+      },
+      {
+        "id": "campaign_users",
+        "name": "Users in one campaign",
+        "value": 5000000,
+        "unit": "users",
+        "why": "Half of the daily users. We count one device for each user."
+      },
+      {
+        "id": "campaign_minutes",
+        "name": "Time to send a campaign",
+        "value": 10,
+        "unit": "minutes",
+        "why": "Fast enough for a sale that starts today."
+      },
+      {
+        "id": "sms_share",
+        "name": "Urgent notifications sent by SMS",
+        "value": 0.05,
+        "unit": "of urgent notifications",
+        "why": "SMS costs more than push, so we use it mostly for login codes."
+      },
+      {
+        "id": "email_share",
+        "name": "Urgent notifications sent by email",
+        "value": 0.2,
+        "unit": "of urgent notifications",
+        "why": "For example receipts. The rest are push."
+      },
+      {
+        "id": "provider_ms",
+        "name": "Time for one provider call",
+        "value": 200,
+        "unit": "ms",
+        "why": "The provider is another company's service, reached over the internet."
+      },
+      {
+        "id": "reads_per_send",
+        "name": "Database reads per notification",
+        "value": 1,
+        "unit": "reads",
+        "why": "The user's contact details and preferences, in one record."
+      },
+      {
+        "id": "writes_per_send",
+        "name": "Database writes per notification",
+        "value": 2,
+        "unit": "writes",
+        "why": "One when we accept it, and one with the result."
+      },
+      {
+        "id": "server_qps",
+        "name": "What one database server handles",
+        "value": 5000,
+        "unit": "QPS",
+        "why": "A rough figure for teaching. Real limits depend on the machine and the work."
+      },
+      {
+        "id": "server_gb",
+        "name": "What one database server stores",
+        "value": 2000,
+        "unit": "GB",
+        "why": "Also a rough figure. Larger servers exist, but backups and restores get slow."
+      },
+      {
+        "id": "outage_minutes",
+        "name": "Provider outage to survive",
+        "value": 30,
+        "unit": "minutes",
+        "why": "Long enough for most short outages."
+      },
+      {
+        "id": "days_kept",
+        "name": "Days to keep the status",
+        "value": 30,
+        "unit": "days",
+        "why": "Teams look into problems within a few weeks."
+      },
+      {
+        "id": "bytes_per_record",
+        "name": "Storage per notification",
+        "value": 1000,
+        "unit": "bytes",
+        "why": "The IDs, text, channel, status, timestamps and indexes."
+      }
+    ],
+    "calculations": [
+      {
+        "id": "urgent_average",
+        "name": "Average urgent notifications per second",
+        "formula": "urgent_per_day / 86400",
+        "unit": "per second",
+        "decision": "There are 86,400 seconds in a day, and the estimates below build on this one."
+      },
+      {
+        "id": "urgent_busy",
+        "name": "Peak urgent notifications per second",
+        "formula": "urgent_average * busy_factor",
+        "unit": "per second",
+        "decision": "This traffic is always there, and a campaign must not slow it down."
+      },
+      {
+        "id": "campaign_rate",
+        "name": "Campaign notifications per second",
+        "formula": "campaign_users / (campaign_minutes * 60)",
+        "unit": "per second",
+        "decision": "Far more than the urgent traffic. If we handle them in the order they arrive, a login code waits behind a campaign."
+      },
+      {
+        "id": "sends_busy",
+        "name": "All notifications per second at peak",
+        "formula": "urgent_busy + campaign_rate",
+        "unit": "per second",
+        "decision": "Capacity is sized for this, and most of it is idle between campaigns."
+      },
+      {
+        "id": "open_calls",
+        "name": "Concurrent provider calls",
+        "formula": "sends_busy * provider_ms / 1000",
+        "unit": "calls",
+        "decision": "Each call mostly waits for the provider, so one server should handle many calls concurrently."
+      },
+      {
+        "id": "push_per_minute",
+        "name": "Peak push notifications per minute",
+        "formula": "(urgent_busy * (1 - sms_share - email_share) + campaign_rate) * 60",
+        "unit": "per minute",
+        "decision": "Providers have rate limits. This is close to a common one (see below), so we must control how fast we send."
+      },
+      {
+        "id": "sms_busy",
+        "name": "Peak SMS per second",
+        "formula": "urgent_busy * sms_share",
+        "unit": "per second",
+        "decision": "Small for us, but above a common default limit for SMS (see below). Ask for a higher limit, and stay within it."
+      },
+      {
+        "id": "reads_busy",
+        "name": "Peak database reads",
+        "formula": "sends_busy * reads_per_send",
+        "unit": "QPS",
+        "decision": "More than one database server handles. A campaign reads each user only once, so remembering earlier answers helps little."
+      },
+      {
+        "id": "writes_busy",
+        "name": "Peak database writes",
+        "formula": "sends_busy * writes_per_send",
+        "unit": "QPS",
+        "decision": "Also more than one server handles, and we can't skip them. Plan to shard, or to group several writes into one."
+      },
+      {
+        "id": "waiting",
+        "name": "Notifications waiting after a push outage",
+        "formula": "campaign_users + urgent_busy * (1 - sms_share - email_share) * outage_minutes * 60",
+        "unit": "notifications",
+        "decision": "The worst case is an outage at the start of a campaign. They must be kept safely, and sent slowly afterwards, or a retry storm overloads the provider again."
+      },
+      {
+        "id": "storage_gb",
+        "name": "Storage for notifications",
+        "formula": "(urgent_per_day + campaign_users) * days_kept * bytes_per_record / 1000000000",
+        "unit": "GB",
+        "decision": "This assumes one campaign a day, and that we delete old records. It fits on one server, so storage is not a reason to shard."
+      }
+    ],
+    "reality_check": [
+      {
+        "text": "Duolingo sent 4 million push notifications during a Super Bowl advertisement in 2024. 95% went out within 3.9 seconds, and 99% within 5.7 seconds. Our campaign has 10 minutes, so it needs far fewer servers.",
+        "source": "duolingo"
+      },
+      {
+        "text": "Firebase, which delivers push notifications, allows 600,000 a minute for each project by default. Above that, it returns status 429. Our peak is just below this limit.",
+        "source": "fcm"
+      },
+      {
+        "text": "Amazon SNS lists a default delivery rate of 20 SMS a second. Our peak of about 52 is more than twice that, so we would have to ask for more.",
+        "source": "sns"
+      },
+      {
+        "text": "AWS warns that, on rare occasions, one of its widely used services can hand over the same item twice, and it advises idempotent applications. So expect a rare duplicate even when nothing is broken.",
+        "source": "sqs"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "id": "duolingo",
+      "title": "InfoQ: Duolingo's 4 million push notifications in 6 seconds",
+      "url": "https://www.infoq.com/news/2024/04/qcon-london-duolingo-super-bowl/",
+      "published": "April 2024",
+      "checked": "2027-01-02"
+    },
+    {
+      "id": "fcm",
+      "title": "Firebase: FCM throttling and quotas",
+      "url": "https://firebase.google.com/docs/cloud-messaging/throttling-and-quotas",
+      "published": "",
+      "checked": "2027-01-02"
+    },
+    {
+      "id": "sns",
+      "title": "AWS: Amazon SNS endpoints and quotas",
+      "url": "https://docs.aws.amazon.com/general/latest/gr/sns.html",
+      "published": "",
+      "checked": "2027-01-02"
+    },
+    {
+      "id": "sqs",
+      "title": "AWS: Amazon SQS at-least-once delivery",
+      "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html",
+      "published": "",
+      "checked": "2027-01-02"
+    }
+  ]
+}
