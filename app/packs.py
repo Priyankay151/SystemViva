@@ -358,7 +358,7 @@ def numbers(r: Requirements, changes: dict[str, float] | None = None) -> dict[st
 def design_numbers(pack: Pack, changes: dict[str, float] | None = None) -> dict[str, float]:
     """Everything a design formula may use: the requirements' numbers, the simulator's limits and its own."""
     values = numbers(pack.requirements, changes) | {f"limit_{k}": v for k, v in CAPACITY.items() if k != "client"}
-    for item in [*pack.designs.assumptions, *(n for c in pack.designs.decisions for n in c.numbers)]:
+    for item in [*pack.designs.assumptions, *(n for c in pack.designs.decisions for n in c.numbers)] if pack.designs else []:
         if item.id in values:
             raise ValueError(f"{item.id} is defined twice.")
         values[item.id] = (changes or {}).get(item.id, item.value) if isinstance(item, Assumption) else work_out(item.formula, values)

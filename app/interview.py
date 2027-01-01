@@ -20,7 +20,7 @@ from .attacks import Attack
 from .graph import Graph
 from .packs import Strict, fill, work_out
 from .problems import PROBLEMS
-from .simulate import READS
+from .simulate import CACHE_HIT, CAPACITY, JOB, READS
 
 PRIORITIES = {"must": "Must cover", "should": "Should cover", "extra": "If time allows"}
 ROUNDS = 6  # follow-up questions in one interview, so it stays near 30 to 40 minutes
@@ -137,8 +137,16 @@ def steps() -> dict[str, int]:
     return {name: number for number, name in enumerate(names, 1)}
 
 
+def guided(problem_id: str) -> bool:
+    return (packs.CONTENT / problem_id / "practice-run.json").exists()
+
+
 def values(built: Interview) -> dict[str, float]:
-    known = practice_run.ours(practice_run.run_lesson(built.id))
+    if guided(built.id):
+        known = practice_run.ours(practice_run.run_lesson(built.id))
+    else:  # no guided steps yet, so the approved requirements and the simulator's limits are all there is
+        known = packs.numbers(packs.load_pack(built.id).requirements) | {f"limit_{k}": v for k, v in CAPACITY.items() if k != "client"} | {"job": JOB}
+        known["hit_percent"] = round(CACHE_HIT * 100)
     for name, formula in built.numbers.items():
         if name in known:
             raise ValueError(f"{name} is defined twice.")
@@ -154,7 +162,7 @@ def prompts(built: "Interview") -> list[dict]:
 
 def clarifying(built: "Interview") -> list[dict]:
     """The questions a learner should ask first, with our answers. Approved with the requirements."""
-    return [{"question": c.question, "answer": c.our_answer} for c in practice_run.run_lesson(built.id).design.lesson.pack.requirements.clarify]
+    return [{"question": c.question, "answer": c.our_answer} for c in packs.load_pack(built.id).requirements.clarify]
 
 
 def words(point: BaseModel, known: dict[str, float]) -> dict:
@@ -210,7 +218,7 @@ def interview(problem_id: str) -> Interview:
 
 
 def fingerprint(built: Interview) -> str:
-    part = {"interview": built.model_dump(mode="json"), "earlier": practice_run.fingerprint(practice_run.run_lesson(built.id))}
+    part = {"interview": built.model_dump(mode="json"), "earlier": practice_run.fingerprint(practice_run.run_lesson(built.id)) if guided(built.id) else packs.fingerprint(packs.load_pack(built.id), "requirements")}
     return hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()
 
 

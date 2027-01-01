@@ -229,18 +229,28 @@ function svg(tag, attributes, text) {
   return element;
 }
 
+// A worker often writes to a cache or database that something else calls too. That arrow points back, so the diagram stays narrow.
+function pointsBack(e) {
+  const type = (id) => graph.nodes.find((n) => n.id === id).type;
+  return type(e.source) === "worker" && ["cache", "database", "storage"].includes(type(e.target)) && graph.edges.some((x) => x.target === e.target && type(x.source) !== "worker");
+}
+
 // Each part sits one column to the right of the furthest part that calls it.
 function layout() {
+  const forward = graph.edges.filter((e) => !pointsBack(e));
   const column = Object.fromEntries(graph.nodes.map((n) => [n.id, 0]));
   for (let i = 0; i < graph.nodes.length; i++)
-    for (const e of graph.edges) column[e.target] = Math.max(column[e.target], column[e.source] + 1);
+    for (const e of forward) column[e.target] = Math.max(column[e.target], column[e.source] + 1);
   const columns = [];
-  for (const n of graph.nodes) (columns[column[n.id]] ??= []).push(n.id);
+  const queuesLast = [...graph.nodes].sort((a, b) => (a.type === "queue") - (b.type === "queue"));
+  for (const n of queuesLast) (columns[column[n.id]] ??= []).push(n.id);
   const rows = Math.max(1, ...columns.map((c) => c.length));
   const height = Math.max(250, rows * 110 + 30);
   const at = {};
   columns.forEach((ids, c) => ids.forEach((id, r) => {
     at[id] = { x: 100 + c * 200, y: (height * (r + 1)) / (ids.length + 1) };
+    const [caller, ...others] = forward.filter((e) => e.target === id);
+    if (ids.length === 1 && caller && !others.length && graph.edges.some((e) => e.source === id && pointsBack(e))) at[id].y = at[caller.source].y; // beside its queue
   }));
   return { at, height, width: columns.length * 200 };
 }
@@ -260,7 +270,8 @@ function draw(result) {
   for (const e of graph.edges) {
     const a = at[e.source], b = at[e.target], middle = (a.x + b.x) / 2;
     root.append(svg("path", { class: "edge", "marker-end": "url(#arrow)",
-      d: `M${a.x + 75} ${a.y}C${middle} ${a.y} ${middle} ${b.y} ${b.x - 75} ${b.y}` }));
+      d: pointsBack(e) && a.x > b.x && a.y > b.y + 34 ? `M${a.x} ${a.y - 34}C${a.x} ${b.y} ${a.x} ${b.y} ${b.x + 75} ${b.y}`
+        : pointsBack(e) && a.x > b.x ? `M${a.x - 75} ${a.y}L${b.x + 75} ${b.y}` : `M${a.x + 75} ${a.y}C${middle} ${a.y} ${middle} ${b.y} ${b.x - 75} ${b.y}` }));
   }
   for (const n of graph.nodes) {
     const state = result.nodes[n.id], { x, y } = at[n.id];
@@ -411,7 +422,7 @@ function skillItem({ name, score, level, quote, step, number }) {
   show(meaning, level);
   item.append(meaning);
   if (quote) item.append(element("blockquote", "", `You said: “${quote}”`));
-  if (step && problem?.guided) item.append(practise(number, step));
+  if (step && number <= (problem?.steps ?? 0)) item.append(practise(number, step));
   return item;
 }
 

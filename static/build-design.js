@@ -64,11 +64,12 @@ function designScreens() {
   const ask = (section, number) => mine(section).map((q, i, all) => ({ section: number, key: q.id, draw: () => chooseOne(q.id, i, all.length) }));
   const write = (key, number) => (level === "beginner" ? [] : [{ section: number, draw: () => explain([...design.writes, ...(run?.writes ?? [])].find((w) => w.id === key)) }]);
   return [
-    { section: 3, draw: () => tickItems("fields", "Which fields does each URL record need?", "Store only what a requirement needs. Every field is repeated for every URL.", "Select the fields to store") },
+    { section: 3, draw: () => tickItems("fields", `Which fields does each ${design.record} need?`, `Store only what a requirement needs. Every field is repeated for every ${design.record.split(" ")[0]}.`, "Select the fields to store") },
     ...ask("Data model", 3), ...ask("API calls", 4),
+    ...(design.parts.length ? [
     { section: 5, draw: () => tickItems("parts", "Which components does it need?", "Choose the simplest design that meets your peak QPS and storage.", "Select the components") },
     { section: 5, draw: howMany }, ...ask("High-level design", 5), ...(run ? [{ section: 5, key: "follow", draw: follow }] : []), ...write("why_parts", 5),
-    ...ask("Choices", 6), ...write("defend", 6),
+    ...ask("Choices", 6), ...write("defend", 6)] : []),
     ...(run ? [
       ...ask("Failures and growth", 7), ...write("fix_limits", 7),
       { section: 8, draw: () => tickItems("watch", "Which metrics would you monitor?", "Choose the ones that show a problem before your users report it.", "Select the metrics") }, ...ask("Running it", 8),
@@ -81,7 +82,7 @@ function designScreens() {
 
 function designSoFar(group) {
   if (!design) return;
-  if (state.ticked.fields) group("URL record", state.fields.map((i) => [design.fields[i].text]));
+  if (state.ticked.fields) group(design.record[0].toUpperCase() + design.record.slice(1), state.fields.map((i) => [design.fields[i].text]));
   const picked = (section) => questions().filter((q) => q.section === section && q.id in state.choices && !q.fact).map((q) => [q.options[state.choices[q.id]].keep]);
   const show = (title, lines) => { if (lines.length) group(title, lines); };
   show("Data model", picked("Data model"));

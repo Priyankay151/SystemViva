@@ -139,9 +139,13 @@ def status() -> dict:
         {"id": i, "name": own if own == name else f"{own} ({name})"} for i, (name, own) in NAMES.items()]}
 
 
+def steps_ready(problem_id: str) -> int:
+    return 10 if practice_run.ready(problem_id) else (7 if practice_design.design_lesson(problem_id).steps.parts else 5) if practice_design.ready(problem_id) else 3 if practice.ready(problem_id) else 0
+
+
 @app.get("/api/problems")
 def problems() -> list[Problem]:
-    return [p.model_copy(update={"guided": practice.ready(p.id), "followups": followups.ready(p.id)}) for p in PROBLEMS.values()]
+    return [p.model_copy(update={"guided": practice.ready(p.id), "steps": steps_ready(p.id), "followups": followups.ready(p.id)}) for p in PROBLEMS.values()]
 
 
 def in_language(reply: str, language: Language, session: str) -> str:

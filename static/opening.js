@@ -100,10 +100,21 @@ function heardDesign(prompt, before, { notice, skipped, reply, heard, heard_sign
 }
 
 // Clarify and estimate change no diagram. Nothing is marked here; the words count later.
+// "No more questions" in the learner's words ends the first step, like the button does. Every word must be one of these,
+// so "Users post and read a feed, that's all" is still read as a requirement.
+const ENDING = new Set(("no nope none nothing done next skip more other further any questions question else that's thats that is all it i i'm im am have don't dont do not from me my side for now "
+  + "thank you thanks ok okay move on let's lets nahi nahin bas aur koi kuch sawal और कोई कुछ सवाल नहीं मेरे मेरा मेरी तरफ से हैं है बस").split(" "));
+const ENDS = /(^| )(no|nope|none|nothing|done|next|skip|move on|(that's|thats|that is) (all|it)|(don't|dont|do not) have|nahi|nahin|bas|नहीं|बस)( |$)/;
+const noMore = (words) => {
+  const said = plainWords(words).replaceAll(",", " ").replace(/ +/g, " ");
+  return !words.includes("?") && ENDS.test(said) && said.split(" ").every((word) => ENDING.has(word));
+};
+
 async function sendOpening() {
   const words = $("text").value.trim();
   if (!words) return;
   hush();
+  if (opening.id === "clarify" && noMore(words)) return nextPrompt();
   if (opening.id === "estimate") {
     said.push(words);
     start.estimate = words;

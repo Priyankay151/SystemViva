@@ -402,8 +402,8 @@ def parse_reply(content: str) -> Interpretation:
 _WORDS = [
     ("load_balancer", "Load Balancer", r"load balancer|\blb\b|nginx"),
     ("cdn", "CDN", r"\bcdn\b|cloudfront"),
-    ("cache", "Redis Cache", r"redis|\bcache\b|memcached"),
-    ("queue", "Queue", r"kafka|rabbitmq|\bsqs\b|\bqueue\b"),
+    ("cache", "Redis Cache", r"redis|\bcaches?\b|memcached"),
+    ("queue", "Queue", r"kafka|rabbitmq|\bsqs\b|\bqueues?\b"),
     ("worker", "Worker", r"\bworkers?\b|consumers?"),
     ("database", "Database", r"postgres|mysql|mongo\w*|database|\bdb\b"),
     ("storage", "Storage", r"\bs3\b|blob|\bstorage\b"),
@@ -437,10 +437,18 @@ def offline(text: str, graph: Graph) -> Interpretation:
         if kind == "cache":  # apps usually talk to the cache and the database side by side
             source = next((i for i, k in reversed(path[:path.index((target, _))]) if k != "cache"), source)
         ops.append(Op(op="connect", source=source, target=target))
-    split = re.search(r"(\w+) (?:shards?|partitions?)\b", lowered)
+    # Workers fill the cache and the database, but it is the app server that reads them.
+    app = next((i for i, kind in path if kind == "service"), "")
+    if app and any(kind in ("queue", "worker") for _, kind in path):
+        after = path[[i for i, _ in path].index(app) + 1:]
+        ops += [Op(op="connect", source=app, target=i) for i, kind in after if kind in ("cache", "database")
+                and not any(o.op == "connect" and (o.source, o.target) == (app, i) for o in ops)]
+    split = re.search(r"(\w+) (?:database |db )?(?:shards?|partitions?)\b", lowered)
     count = split and (int(split[1]) if split[1].isdigit() else _NUMBERS.get(split[1]))
     stored = next((i for i, kind in path if kind == "database"), next((n.id for n in graph.nodes if n.type == "database"), ""))
     if count and stored:
+        ops = [o.model_copy(update={"replicas": 1}) if o.op == "add_node" and o.id == stored and re.search(r"(?:database|db) (?:shards?|partitions?)\b", lowered)
+               else o for o in ops if not (o.op == "set_replicas" and o.id == stored)]  # "5 database shards" isn't 5 copies
         ops.append(Op(op="set_shards", id=stored, shards=count))
     reply = "Diagram updated. What fails first if traffic grows 10x?" if ops else "I didn't catch any parts. Try: client, load balancer, 2 app servers, Redis, database."
     return Interpretation(ops=ops, reply=reply)

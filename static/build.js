@@ -40,7 +40,7 @@ const fromGoals = () => Object.assign({}, ...Object.keys(state.goals).map((kind)
 
 const roughly = (f) => (f.answer.startsWith("less") ? f.answer : `about ${f.answer}`);
 
-const ready = () => (run ? 10 : design ? 7 : 3); // how many of the ten steps can be done today
+const ready = () => (run ? 10 : design ? design.ready : 3); // how many of the ten steps can be done today
 
 function plan() {
   const goals = level === "beginner" ? lesson.focus.map((kind) => lesson.goals.find((g) => g.kind === kind)) : lesson.goals;
@@ -132,13 +132,13 @@ async function jumpTo(number) {
 }
 
 function progress() {
-  const now = screens[state.at].section, list = el("ol");
+  const now = screens[state.at].section, here = now < ready() ? now : -1, list = el("ol"); // the last screen is not a step
   list.append(...sections.map((section, i) => {
-    const item = el("li", "", i < now ? "done" : i === now ? "now" : ""), jump = button("", () => go(screens.findIndex((s) => s.section === i)));
+    const item = el("li", "", i < now ? "done" : i === here ? "now" : ""), jump = button("", () => go(screens.findIndex((s) => s.section === i)));
     jump.disabled = i >= now;
-    jump.setAttribute("aria-label", `${i + 1}. ${section}${i < now ? ", done" : i === now ? ", you are here" : ", later"}`);
+    jump.setAttribute("aria-label", `${i + 1}. ${section}${i < now ? ", done" : i === here ? ", you are here" : ", later"}`);
     jump.title = section;
-    if (i === now) jump.setAttribute("aria-current", "step");
+    if (i === here) jump.setAttribute("aria-current", "step");
     item.append(jump);
     return item;
   }));
@@ -349,8 +349,8 @@ function done() {
   const link = el("a", "Try the whole design in Interview mode", "go"), row = el("div", "", "actions");
   link.href = `/interview?problem=${encodeURIComponent(id)}`;
   row.append(link, button("Back", () => go(state.at - 1), "quiet"));
-  return [el("h2", run ? "You finished all ten steps" : design ? "You have a working design" : "You have clear requirements"), el("p", design ? "You went from a one-line problem to a complete design, and saw what changes when traffic grows or a server fails." : "You defined the functional and non-functional requirements, and estimated the scale. Every later decision depends on them.", "lead"),
-    el("p", run ? "Next, try Interview mode. You describe a design in your own words, and it gets attacked. It uses our numbers instead of yours." : `The next steps, from ${design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
+  return [el("h2", run ? "You finished all ten steps" : ready() === 5 ? "You have a data model and an API" : design ? "You have a working design" : "You have clear requirements"), el("p", ready() === 5 ? "You know what the system must do, what it stores and how clients use it. The design comes next, and it must serve all three." : design ? "You went from a one-line problem to a complete design, and saw what changes when traffic grows or a server fails." : "You defined the functional and non-functional requirements, and estimated the scale. Every later decision depends on them.", "lead"),
+    el("p", run ? "Next, try Interview mode. You describe a design in your own words, and it gets attacked. It uses our numbers instead of yours." : `The next steps, from ${ready() === 5 ? "the high-level design" : design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
     ...(run ? [button("See the complete diagram", () => showDiagram(run.diagram, "Your complete design", level), "solid")] : []),
     button("Start this problem again", () => { state = fresh(); refresh().then(() => go(0)); }, "quiet")];
 }

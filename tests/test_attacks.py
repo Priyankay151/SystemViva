@@ -53,9 +53,9 @@ def test_a_strong_design_gets_praise_and_a_harder_attack(design):
 
 
 def test_the_api_asks_without_giving_away_the_result(design):
-    body = {"graph": design.model_dump(), "problem": "twitter"}
+    body = {"graph": design.model_dump(), "problem": "url-shortener"}
     said = client.post("/api/next-attack", json=body).json()
-    assert said["attack"]["killed"] == ["load_balancer"]
+    assert said["attack"]["killed"] == ["database"]
     assert "success" not in str(said)
     assert said["signature"] == sign(said["attack"]["question"])
     everything = [f"kill:{n.id}" for n in design.nodes] + ["traffic:3", "traffic:10", "traffic:50"]

@@ -18,6 +18,11 @@ def built():
 
 
 @pytest.fixture
+def feed():
+    return lesson("twitter")
+
+
+@pytest.fixture
 def preview(monkeypatch):
     monkeypatch.setenv("GUIDE_PREVIEW", "1")
 
@@ -31,8 +36,8 @@ def test_nothing_is_shown_before_approval(monkeypatch):
 
 
 def test_only_problems_with_steps_are_offered(preview):
-    assert {p["id"]: p["guided"] for p in client.get("/api/problems").json()} == {"url-shortener": True, "twitter": False}
-    assert client.get("/api/practice/twitter").status_code == client.get("/api/practice/..%2Fguide").status_code == 404
+    assert {p["id"]: (p["guided"], p["steps"]) for p in client.get("/api/problems").json()} == {"url-shortener": (True, 10), "twitter": (True, 5)}
+    assert client.get("/api/practice/twitter").status_code == 200 and client.get("/api/practice/nothing").status_code == client.get("/api/practice/..%2Fguide").status_code == 404
 
 
 def test_the_review_page_is_up_to_date(built):
@@ -64,6 +69,23 @@ def test_close_to_a_limit_the_other_answer_is_close_too(built, urls, right, clos
     found = fits(built, "storage", links_per_day=urls)
     other = "over" if right == "within" else "within"
     assert found[right][0] == "ours" and found[other][0] == ("fine" if close else "poor")
+
+
+def test_twitter_compares_building_a_feed_with_preparing_it(feed):
+    assert {f["id"]: f["answer"] for f in sheet(feed, {})["figures"]} == {
+        "peak_total": "3,600 QPS", "build_queries": "69,000 QPS", "cache_work": "42,000 QPS", "storage_gb": "9,100 GB"}
+    right = lambda name, **a: next(means for means, (fit, _) in fits(feed, name, **a).items() if fit == "ours")
+    assert [right(q) for q in ("build", "storage", "updates", "large")] == ["over", "over", "within", "over"]
+    assert right("updates", loads_per_post=1000, followers=1) == "over"  # feed loads use the cache too
+    assert right("build", posts_per_day=1e5) == right("storage", posts_per_day=1e5) == "within"  # a small app needs neither
+    assert right("updates", followers=1000) == "over"
+    assert (packs.CONTENT / "twitter" / "REVIEW-STEPS.md").read_text() == review(feed)
+
+
+def test_a_problem_without_later_steps_says_what_beginners_see(feed):
+    raw = feed.steps.model_dump(mode="json") | {"focus": None}
+    with pytest.raises(ValueError, match="beginners"):
+        Lesson(pack=feed.pack, steps=Steps.model_validate(raw))
 
 
 def test_bad_requests_are_refused(preview):

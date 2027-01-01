@@ -124,7 +124,7 @@ def test_losing_one_shard_loses_only_its_data():
 def test_a_cdn_can_keep_a_shared_answer_but_not_a_personal_feed():
     graph = draw("users > cdn > app > db", app=2)
     assert simulate(graph, URL).nodes["app"].load == pytest.approx(35 + 694.4)
-    assert simulate(graph, TWITTER).nodes["app"].load == 1500
+    assert simulate(graph, TWITTER).nodes["app"].load == 174 + 3472
 
 
 def test_a_feed_kept_ready_by_workers_is_read_from_the_cache_alone():
@@ -191,3 +191,83 @@ def test_results_always_make_sense(problem):
                 result = simulate(graph, problem.actions, 3, killed)
                 assert all(0 <= a.rate <= 1 for a in result.actions)
                 assert result.success_rate <= healthy.success_rate + 1e-9
+
+
+# One post reaches many feeds. Ours is fan-out on write: workers keep each feed ready in a cache.
+POST, FEED = (a.name for a in TWITTER)
+WRITE = ("users > app > db", "app > feeds_cache", "app > queue > worker > feeds_cache")
+
+
+def test_the_twitter_traffic_matches_its_requirements():
+    from app import packs
+    known = packs.numbers(packs.load_pack("twitter").requirements)
+    assert [a.rps for a in TWITTER] == [round(known["posts_busy"]), round(known["loads_busy"])]
+    assert (TWITTER[0].reaches, TWITTER[1].builds) == (known["followers"], known["queries_per_load"])
+
+
+def test_fan_out_on_write_moves_the_work_to_workers_and_the_cache():
+    result = simulate(draw(*WRITE, app=3), TWITTER)
+    assert result.nodes["worker"].load == 174 * 2  # 200 followers are two jobs of 100
+    assert result.nodes["feeds_cache"].load == 174 * 200 + 3472 + 174  # the author's own feed too
+    assert result.nodes["db"].load < 1500 and result.success_rate == 1
+    assert any("200 feeds" in n for n in result.notes)
+
+
+def test_fan_out_on_read_needs_many_database_queries():
+    graph = draw("users > app > db", app=3, db=1)
+    result = simulate(graph, TWITTER)
+    assert result.nodes["db"].load == 174 + 3472 * 20 and result.success_rate < 0.1
+    graph.node("db").shards = 20  # a real choice, if they pay for it
+    assert simulate(graph, TWITTER).success_rate == 1
+    assert any("built when it is opened" in n for n in result.notes)
+
+
+def test_losing_the_prepared_feeds_overloads_the_database():
+    lost = simulate(draw(*WRITE, app=3, feeds_cache=1, db=1), TWITTER, killed=["feeds_cache"])
+    assert lost.nodes["db"].load == 174 + 3472 * 20 and lost.success_rate < 0.1
+
+
+def test_workers_never_serve_feed_loads():
+    graph = draw("users > app > db", "app > feeds_cache", "app > worker > feeds_cache", app=3, worker=2)
+    assert simulate(graph, TWITTER).nodes["worker"].load == 174 * 2 and simulate(graph, TWITTER).success_rate == 1
+    assert rates(graph, TWITTER, killed=["worker"])[FEED] == 1
+
+
+def test_two_feed_caches_survive_a_failure_but_each_update_is_written_twice():
+    graph = draw(*WRITE, app=30, worker=9, feeds_cache=2)
+    healthy = simulate(graph, TWITTER)
+    assert healthy.success_rate == simulate(graph, TWITTER, killed=["feeds_cache"]).success_rate == 1
+    assert healthy.nodes["feeds_cache"].capacity < 60_000 and any("written twice" in n for n in healthy.notes)
+    assert simulate(graph, TWITTER, 3).nodes["feeds_cache"].status == "overloaded"
+    graph.node("feeds_cache").replicas = 6
+    assert simulate(graph, TWITTER, 3).success_rate == 1  # it can be fixed
+
+
+def test_overloaded_workers_leave_feeds_behind():
+    graph = draw(*WRITE, app=30, feeds_cache=9, worker=1)
+    result = simulate(graph, TWITTER, 3)
+    assert next(a.rate for a in result.actions if a.name == QUEUED) < 0.5
+    assert {a.rate for a in result.actions if a.name != QUEUED} == {1}  # posts are saved, and feeds still load
+
+
+def test_photo_traffic_is_not_mixed_with_the_posts():
+    graph = draw(*WRITE, "users > cdn > photo_storage", "app > photo_storage", app=30)
+    graph.node("photo_storage").type = "storage"
+    result = simulate(graph, TWITTER, 3)
+    assert result.nodes["photo_storage"].load == 0 and not any("Photo" in e for e in result.events)
+    assert sum("We don't count that traffic" in n for n in result.notes) == 2 and not any("isn't used" in n for n in result.notes)
+
+
+def test_a_feed_load_reads_the_feed_cache_and_the_post_cache():
+    result = simulate(draw(*WRITE, "app > post_cache", app=3), TWITTER)
+    assert result.nodes["post_cache"].load >= 3472 and result.nodes["feeds_cache"].load >= 3472
+
+
+def test_a_near_miss_never_shows_the_same_number_twice():
+    said = " ".join(simulate(draw("users > app > db", app=1), [Action(name="Read", rps=2010)]).events)
+    assert "slightly more than the 2,000" in said
+
+
+def test_the_url_shortener_never_fans_out():
+    assert all(a.reaches == 0 and a.builds == 1 for a in URL)
+    assert simulate(draw(*WRITE, app=3), URL).nodes["feeds_cache"].load < 4000

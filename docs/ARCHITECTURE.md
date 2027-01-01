@@ -23,7 +23,7 @@ The browser holds the diagram. The server keeps only the audio of recent intervi
 **Scorecard.** The browser keeps what the learner said and the design at each step, and sends them to `POST /api/score` when asked. `app/scorecard.py` works out every success rate again, then makes one Prism call: a 0 to 4 score and the best sentence for each skill. Prism returns only the sentence's number. Our code keeps scores on the scale, leaves out untested skills and limits the score while an attack still breaks the design. `static/coverage.js` lists the critical points and what the follow-up questions found, with no AI. Links open a guided step with `/build?problem=…&step=6`; steps the learner hasn't done get our choices.
 
 ## Simulator assumptions
-- Each problem lists what users do (`actions` in `app/problems.py`). URL shortener: 35 links created and 3,472 opened a second, from its approved pack. Twitter app: 30 posts and 1,470 feed reads. These are teaching assumptions.
+- Each problem lists what users do (`actions` in `app/problems.py`). URL shortener: 35 links created and 3,472 opened a second, from its approved pack. Twitter app: 174 posts created and 3,472 feeds loaded a second, from its own pack. These are teaching assumptions.
 - Each action is followed from the user to where the data is kept. With no path to a database or storage, it fails. The headline result is the action that does worst.
 - One app server handles 2,000 requests a second and one database copy 5,000. Database copies share reads, but each stores every write. A standby answers no reads. Shards split both.
 - A healthy cache answers 80% of reads and never helps writes. It isn't counted as a safe place to keep data. A CDN helps only when everyone gets the same answer.

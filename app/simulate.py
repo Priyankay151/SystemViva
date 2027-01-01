@@ -6,6 +6,12 @@ It follows each thing users do, such as "Create a short URL", from the user to w
 - Reads and writes are separate. Copies of a database share its reads, but every copy must store every write.
   Shards split both.
 - A healthy cache answers CACHE_HIT of the reads. It never helps a write, and it is not a safe place to keep data.
+- In a feed app, workers that fill a cache prepare every follower's feed when someone posts (fan-out on write), so one
+  post is many cache writes. Without them, each feed is built from the database when it is opened, which costs many
+  queries (fan-out on read). If those workers are overloaded, feeds fall further and further behind, so that counts.
+- With several cache servers, each prepared feed is kept on two of them, so losing one loses no feeds. Every feed update
+  is then written twice.
+- Photos and other files kept beside a database are shown, but their traffic isn't counted.
 - A queue accepts writes. The work behind it can be late, but it must not stop.
 - An action works only if it has a path to the data.
 - Killing a part removes ONE copy, so spare copies matter.
@@ -21,6 +27,7 @@ from pydantic import BaseModel, Field
 from .graph import Graph
 
 CACHE_HIT = 0.8
+JOB = 100  # feeds that a worker updates in one job
 # Requests per second that one copy can handle. Chosen for teaching: real limits depend on the machine and the work.
 CAPACITY = {"client": float("inf"), "cdn": 100_000, "load_balancer": 50_000, "service": 2_000,
             "cache": 50_000, "database": 5_000, "queue": 50_000, "worker": 500, "storage": 5_000}
@@ -40,6 +47,8 @@ class Action(BaseModel):
     rps: float = Field(gt=0)  # requests per second on an ordinary day
     writes: bool = False
     shared: bool = False  # everyone gets the same answer, so a CDN can keep it
+    reaches: int = Field(default=0, ge=0)  # feeds that one post must appear in
+    builds: int = Field(default=1, ge=1)  # database queries that one read costs if nothing was prepared ahead
 
 
 class ActionResult(BaseModel):
@@ -148,8 +157,10 @@ class _Design:
             return self.suited(targets, action, entry=True)
         if not action.writes:
             targets = [t for t in targets if self.kind[t] != "queue" and not self.named(t, MAKES_IDS)]
+            targets = [t for t in targets if self.kind[t] != "worker"] or targets  # background work isn't part of a read
         return [t for kind in dict.fromkeys(self.kind[t] for t in targets)
-                for t in self.suited([t for t in targets if self.kind[t] == kind], action)]
+                for same in [[t for t in targets if self.kind[t] == kind]]
+                for t in (same if kind == "cache" else self.suited(same, action))]  # one read may need several caches, such as feeds and posts
 
     def _path(self, i: str, writes: bool) -> bool:
         if self.kind[i] in KEEPS_DATA:
@@ -192,6 +203,9 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
         total, each = sum(load[i]), CAPACITY[kind[i]]
         if kind[i] != "database":
             limit[i] = each * left[i] if kind[i] != "client" else each
+            if kind[i] == "cache" and i in design.fed and left[i] > 1 and total and any(a.reaches for a in actions):
+                writes = sum(amount for amount, a in zip(load[i], actions) if a.writes)
+                limit[i] *= total / (total + writes)  # the second copy of each update takes room too
             served[i] = 1.0 if total <= limit[i] else limit[i] / total
             return
         writes = sum(amount for amount, a in zip(load[i], actions) if a.writes) / shards[i]
@@ -228,6 +242,24 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
         return not a.writes and any(kind[t] == "cache" and up[t] and sum(load[i]) <= limit_of_cache(t)
                                     for t in needed(i, a))
 
+    def prepared(i: str, a: Action) -> bool:
+        """Do workers keep a running cache filled, so that this read needs no building?"""
+        return any(t in design.fed and kind[t] == "cache" and up[t] for t in [i, *needed(i, a)])
+
+    def copies_of(i: str, t: str, a: Action) -> float:
+        """How many requests part t gets for each one that part i sends on."""
+        jobs = max(1, -(-a.reaches // JOB))
+        if a.writes and a.reaches and kind[t] == "worker" and kind[i] != "worker":
+            return jobs
+        if a.writes and a.reaches and kind[i] == "worker" and kind[t] == "cache":
+            return a.reaches / jobs
+        return a.builds if not a.writes and kind[t] == "database" and not prepared(i, a) else 1
+
+    def files(t: str) -> bool:
+        """Photos and other files beside the data, or the CDN in front of them."""
+        return kind[t] == "storage" and any(t in design.extras(i) for i in order) or \
+            kind[t] == "cdn" and any(kind[x] == "storage" for x in graph.targets(t)) and all(kind[x] == "storage" for x in graph.targets(t))
+
     def limit_of_cache(t: str) -> float:
         return CAPACITY["cache"] * left[t]
 
@@ -251,14 +283,15 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
             if not a.writes and up[i] and (kind[i] == "cache" or kind[i] == "cdn" and a.shared):
                 passed *= 1 - CACHE_HIT
             for t in needed(i, a):
-                load[t][n] += passed * (1 - CACHE_HIT) if kind[t] in KEEPS_DATA and cached(i, a) else passed
+                load[t][n] += copies_of(i, t, a) * (passed * (1 - CACHE_HIT) if kind[t] in KEEPS_DATA and cached(i, a) else passed)
             for t in design.extras(i):
-                if a.writes or kind[i] not in KEEPS_DATA:
+                if (a.writes or kind[i] not in KEEPS_DATA) and not files(t):
                     load[t][n] += passed
 
     def works(i: str, a: Action, late: bool = False) -> float:
         """The share of this action that succeeds from here on. Work behind a queue may be late, but not lost."""
-        own = served[i] if not late else (1 - 1 / shards[i] if left[i] == 0 else 1.0)
+        behind_now = kind[i] == "worker" and a.reaches  # feeds that fall behind are not caught up during the peak
+        own = served[i] if not late or behind_now else (1 - 1 / shards[i] if left[i] == 0 else 1.0)
         if kind[i] in KEEPS_DATA:
             return own
         targets = needed(i, a)
@@ -300,7 +333,9 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
         elif caches and not stores and not any(design.saves(t, a) for t in targets if t not in caches):
             data = max(works(t, a, late) for t in caches)
         elif cached(i, a):
-            data = CACHE_HIT + (1 - CACHE_HIT) * data
+            # Feed updates can overload a cache that workers fill, and then its reads fail too.
+            answered = max(served[t] if t in design.fed else 1 for t in caches if up[t])
+            data = CACHE_HIT * answered + (1 - CACHE_HIT) * data
         return own * data
 
     def works_alone(i: str, a: Action, late: bool) -> float:
@@ -344,7 +379,8 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
                           else f"{label[i]} is down: it had no spare copy.")
         elif total > most:
             status = "overloaded"
-            events.append(f"{label[i]} is overloaded: it gets about {rough(total)} QPS, and can handle about {rough(most)}.")
+            events.append(f"{label[i]} is overloaded: it gets about {rough(total)} QPS, and can handle about {rough(most)}." if rough(total) != rough(most)
+                          else f"{label[i]} is overloaded: it gets slightly more than the {rough(most)} QPS or so that it can handle.")
         elif total == 0:
             status = "idle"
         else:
@@ -353,7 +389,9 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
             events.append(f"{label[i]} lost a copy and kept running.")
         results[i] = NodeResult(load=round(total, 1), capacity=None if most == float("inf") else round(most, 1),
                                 status=status)
-        if i in optional:
+        if files(i):
+            notes.append(f"{label[i]} is for files such as photos. We don't count that traffic here.")
+        elif i in optional:
             notes.append(f"{label[i]} is treated as an extra: users can do the main actions without it.")
         elif status == "idle" and not killed and kind[i] != "client":
             notes.append(f"{label[i]} isn't used by the actions tested here.")
@@ -361,6 +399,13 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
             notes.append(f"The spare copies of {label[i]} only wait to take over. They don't answer reads."
                          if part[i].standby else
                          f"The copies of {label[i]} share the reads, but each one still has to store every write.")
+    for a in actions:
+        if a.reaches and any(kind[i] == "worker" and kind[t] == "cache" for i in order for t in graph.targets(i)):
+            notes.append(f"Workers add each post to about {a.reaches} feeds, up to {JOB} feeds in one job, so feeds are ready before they are opened.")
+            notes += [f"Each feed is kept on two servers of {label[i]}, so losing one loses no feeds. Each update is written twice."
+                      for i in order if kind[i] == "cache" and i in design.fed and part[i].replicas > 1]
+        elif a.builds > 1 and any(kind[i] == "database" and sum(load[i]) for i in order) and not any(kind[i] == "cache" and i in design.fed for i in order):
+            notes.append(f"Each feed is built when it is opened. We count that as {a.builds} database queries, because it needs recent posts from many accounts.")
     for i in order:
         both = [label[t] for t in dict.fromkeys(t for a in actions for t in design.uses(i, a)) if kind[t] == "database"]
         if len(both) > 1 and any(sum(kind[t] == "database" for t in design.uses(i, a)) > 1 for a in actions):

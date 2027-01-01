@@ -1,0 +1,721 @@
+{
+  "id": "twitter",
+  "numbers": {
+    "total_busy": "posts_busy + loads_busy",
+    "loads_per_day": "posts_per_day * loads_per_post",
+    "server_gb": "2000",
+    "cache_busy": "feed_updates + loads_busy * 2",
+    "big_seconds": "largest / limit_cache"
+  },
+  "opening": [
+    {
+      "id": "clarify",
+      "name": "Clarify",
+      "ask": "Design an app like Twitter. Before you draw anything: what must it do, and what would you ask me?",
+      "placeholder": "Users should be able to… I would also ask…",
+      "help_from": null,
+      "hint": "What do users write, and what do they read? Then ask about anything that could change your design.",
+      "bigger_hint": "Ask how much traffic to expect, whether the feed is in time order, how many followers one account can have, and how soon they must see a new post.",
+      "answer": "Users create posts, follow accounts, and load a home feed with the newest posts from those accounts. I would ask how much traffic to expect each day, whether the feed is in time order or ranked, how many followers the largest account has, and how soon followers must see a new post. Likes, search and direct messages can wait."
+    },
+    {
+      "id": "estimate",
+      "name": "Estimate",
+      "ask": "Roughly how much traffic and storage should we plan for? Say what you assume.",
+      "placeholder": "I assume about… a day, so at peak that is about…",
+      "help_from": "estimates",
+      "hint": null,
+      "bigger_hint": null,
+      "answer": null
+    },
+    {
+      "id": "design",
+      "name": "Design",
+      "ask": "Now walk me through your design, from the user to the data. Start simple. We'll decide how many of each next.",
+      "placeholder": "A user's request goes to…",
+      "help_from": null,
+      "hint": "Which component receives the request first, and where is each post saved?",
+      "bigger_hint": "Follow one new post and one feed load. Which component does the work, which one stores the data, and where does each feed come from?",
+      "answer": "A user's request goes to a load balancer, then to an app server. The app server saves posts in a database, and puts a job on a queue. Workers take the job, look up the followers in the database, and add the post to each follower's feed in a cache. To load a feed, the app server reads that cache, and uses the database for anything missing."
+    },
+    {
+      "id": "size",
+      "name": "How many",
+      "ask": "How many of each component do you need, and why? Use your own estimate, or about {total_busy} QPS and {storage_gb} GB. One app server handles about {limit_service} QPS, one load balancer, cache or queue {limit_cache}, and one database server {limit_database}, with up to {server_gb} GB. If you use workers, one does {limit_worker} jobs a second.",
+      "placeholder": "At peak we get about… QPS, so I need…",
+      "help_from": null,
+      "hint": "For each component, divide the peak work that reaches it by what one can handle, and round up. Then check storage, and ask what happens when one fails. If you use workers, one job can update {job} feeds. If you keep feeds in a cache, assume that a large cache server holds about 200 GB.",
+      "bigger_hint": "With our estimate, {total_busy} ÷ {limit_service} is a little under 2, so 2 app servers can handle it, plus one in case of a failure. If you update feeds when someone posts, multiply about {posts_busy} posts a second by {followers} followers. If you build feeds when they are opened, multiply {loads_busy} loads by about {queries_per_load} queries. Which component gets that work?",
+      "answer": "At about {total_busy} QPS, 2 app servers can handle the traffic, so I run 3 in case one fails. The cache gets about {cache_busy} QPS, mostly feed updates, and the feeds need about {feed_memory_gb} GB of memory. One large cache server could handle that, so I run 2 and keep each feed on both. If each job updates {job} feeds, there are fewer than {limit_worker} jobs a second. One worker could do that, so I run 2 in case one fails. I run 2 load balancers and 2 queue servers, so neither is a single point of failure. Posts need about {storage_gb} GB, so I use 5 database shards, each with a standby. The trade-off is paying for spare capacity."
+    }
+  ],
+  "points": [
+    {
+      "id": "feed-load",
+      "priority": "must",
+      "name": "Loading the home feed",
+      "step": "High-level design",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Feed loads are almost all of the traffic. If this flow is slow or wrong, nothing else matters.",
+      "ask": "Walk me through what happens when a user opens their home feed.",
+      "needs": [
+        {
+          "text": "The app server finds the posts for this user, for example from a prepared feed or from the accounts they follow.",
+          "experienced": false
+        },
+        {
+          "text": "The user gets the newest posts first.",
+          "experienced": false
+        },
+        {
+          "text": "Something that keeps the load fast, such as a cache, a batch lookup or a small page.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Building the feed when it is opened, if they say how it finds the posts.",
+        "Keeping only post IDs in the feed, then loading the posts in one batch."
+      ],
+      "not_enough": [
+        "Naming the components without saying what each one does with the request.",
+        "Returning all recent posts, and not only those from accounts the user follows."
+      ],
+      "hint": "Follow one request from the app to the data, and back.",
+      "bigger_hint": "The request tells you who the user is. How do you find the newest posts from the accounts they follow?",
+      "answer": "The load balancer sends the request to an app server. The app server reads the user's feed from a cache, which holds a list of post IDs, newest first. It then loads those posts in one batch, from a cache where possible, skips any that were deleted, and returns the first 20. If the feed isn't in the cache, it builds one from the database."
+    },
+    {
+      "id": "fan-out",
+      "priority": "must",
+      "name": "Getting a post into feeds",
+      "step": "Choices",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "This is the main decision in this problem. It decides which component does most of the work.",
+      "ask": "One post must appear in the feeds of about {followers} followers. Do you do that work when someone posts, or when a follower opens their feed? Why?",
+      "needs": [
+        {
+          "text": "The answer says whether feeds are updated when someone posts or built when they are opened.",
+          "experienced": false
+        },
+        {
+          "text": "A reason that comes from this system, such as far more reads than writes, or low latency.",
+          "experienced": false
+        },
+        {
+          "text": "What the choice costs, such as many writes for each post, delayed feeds, or more work on every load.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Fan-out on write, fan-out on read, or both together.",
+        "Building feeds when they are opened, if they say how the database or a cache handles the extra reads."
+      ],
+      "not_enough": [
+        "Saying that a cache makes it fast, without saying how a post gets into a feed.",
+        "Making the author wait until every follower's feed is updated."
+      ],
+      "hint": "Compare how often people post with how often they open their feed.",
+      "bigger_hint": "There are about {loads_per_post} feed loads for each post. Would you rather do the work once for each post, or again on every load?",
+      "answer": "I would do it when someone posts, which is called fan-out on write. The app server saves the post and puts a job on a queue, and workers look up the followers and add the post ID to each follower's feed in a cache. There are {loads_per_post} feed loads for each post, so this keeps each load cheap. The trade-off is about {feed_updates} feed updates a second at peak, and followers see a post a little later."
+    },
+    {
+      "id": "large-accounts",
+      "priority": "must",
+      "name": "Accounts with millions of followers",
+      "step": "Failures and growth",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "One post from a very large account can delay everyone else's posts.",
+      "ask": "An account with {largest} followers publishes a post. What happens in your design, and what would you change, if anything?",
+      "needs": [
+        {
+          "text": "The problem that this post causes, such as millions of feed updates, a long delay, or very many reads of the same posts.",
+          "experienced": false
+        },
+        {
+          "text": "A way to handle it that fits their design, such as adding this account's posts when a feed is opened, or caching its posts.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Fan-out on read for every account, if they say how they handle many reads of the same posts.",
+        "A separate queue for large accounts, if they accept that some followers see the post later."
+      ],
+      "not_enough": [
+        "Only adding more servers, with no idea of how much work one post creates.",
+        "Saying that a queue solves it, without mentioning the delay."
+      ],
+      "hint": "How much work does this one post create, and when does that work happen?",
+      "bigger_hint": "If you update feeds when someone posts, that is {largest} updates, and a cache handles about {limit_cache} QPS. If you build feeds when they are opened, millions of loads read the same few posts. Which one is yours, and which component suffers?",
+      "answer": "With fan-out on write, this post needs {largest} feed updates. At {limit_cache} QPS, one cache server would need about {big_seconds} seconds for this post alone, while other posts wait. So I would not fan out posts from very large accounts. I would keep their recent posts in a cache, and merge them in when a follower opens the feed. The trade-off is two code paths, and a little more work on each load."
+    },
+    {
+      "id": "durability",
+      "priority": "must",
+      "name": "Durability of posts",
+      "step": "High-level design",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "A feed can be rebuilt from posts, but nothing can rebuild a lost post.",
+      "ask": "A published post must never be lost. When do you tell the user that it is published, and what if a database server fails just after that?",
+      "needs": [
+        {
+          "text": "They confirm only after the post is saved in durable storage.",
+          "experienced": false
+        },
+        {
+          "text": "The post survives the failure, because another server already has it.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Synchronous replication to a standby or a replica.",
+        "A managed database that saves each write in several places before it confirms.",
+        "Confirming after a durable queue has saved the post on several servers, if they say how the author sees it at once."
+      ],
+      "not_enough": [
+        "Asynchronous replication alone. The newest posts could be lost.",
+        "Confirming when the post is only in a cache or in memory.",
+        "Only backups. Anything saved after the last backup could be lost."
+      ],
+      "hint": "How many servers have the post at the moment you confirm it?",
+      "bigger_hint": "Compare synchronous and asynchronous replication. Which one can lose the newest posts?",
+      "answer": "I confirm after the primary and a standby both have the post. This is synchronous replication, so if the primary fails, the standby still has it. I don't wait for the followers' feeds, because those can be rebuilt. The trade-off is slightly higher write latency."
+    },
+    {
+      "id": "freshness",
+      "priority": "must",
+      "name": "Availability and freshness",
+      "step": "Non-functional requirements",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "It decides whether the work after a post can happen later, and what users see during a failure.",
+      "ask": "What matters more for the home feed: that it always loads, or that it always shows the very latest posts? What target would you set?",
+      "needs": [
+        {
+          "text": "That loading matters more, so a slightly old feed is acceptable.",
+          "experienced": false
+        },
+        {
+          "text": "A target with a number, such as 99.9% availability or a delay of a few seconds.",
+          "experienced": false
+        },
+        {
+          "text": "What this allows in the design, such as asynchronous feed updates or serving an old feed during a failure.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Choosing fresh data first, if they say what it costs and why this app needs it.",
+        "Different targets for the author and the followers."
+      ],
+      "not_enough": [
+        "Saying that both are always needed, with no target."
+      ],
+      "hint": "Which is worse for a user: an error page, or a post that arrives a few seconds late?",
+      "bigger_hint": "Suppose a new post takes 5 seconds to appear. Who would notice: the author or the followers?",
+      "answer": "Loading matters more, because a slightly old feed is better than an error page. I would target 99.9% availability, and show new posts to most followers within about 5 seconds. Authors should see their own post at once, which is called read-your-writes consistency. For followers, eventual consistency is enough, so feed updates can be asynchronous. The trade-off is that two followers may briefly see different feeds."
+    },
+    {
+      "id": "scope",
+      "priority": "should",
+      "name": "Scope",
+      "step": "Functional requirements",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "It shows that you design what was asked, and nothing more.",
+      "ask": "What must users be able to do, and what did you leave out of scope?",
+      "needs": [
+        {
+          "text": "Create a post, and load a home feed.",
+          "experienced": false
+        },
+        {
+          "text": "Follow an account.",
+          "experienced": false
+        },
+        {
+          "text": "At least one feature that is out of scope, or a question that settles the scope.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Including extras such as likes or search, if they say so on purpose."
+      ],
+      "not_enough": [
+        "A long list of features with nothing left out."
+      ],
+      "hint": "Start with what every user does.",
+      "bigger_hint": "One action writes a post, one reads the feed, and one decides whose posts appear in it. Which other features could wait?",
+      "answer": "Users can create a post, follow an account, load their home feed, and delete their own post. Likes, search, ranking and direct messages are out of scope for now."
+    },
+    {
+      "id": "estimates",
+      "priority": "should",
+      "name": "Estimates",
+      "step": "Numbers",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Without rough numbers, you can't justify a cache, a queue or a shard.",
+      "ask": "Roughly how much traffic and storage do you expect, and what do those numbers tell you?",
+      "needs": [
+        {
+          "text": "A rough QPS, based on an assumption they state.",
+          "experienced": false
+        },
+        {
+          "text": "A rough total for storage.",
+          "experienced": false
+        },
+        {
+          "text": "What at least one of the numbers decides in the design.",
+          "experienced": false
+        },
+        {
+          "text": "They allow for peak traffic, not only the average.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Any reasonable assumptions. We check the method, not the exact number."
+      ],
+      "not_enough": [
+        "Numbers that lead to no decision."
+      ],
+      "hint": "Start with new posts per day, then ask how often people open their feed.",
+      "bigger_hint": "Divide the daily total by about 100,000 seconds, then allow for the peak. For storage, multiply the number of posts by the size of each.",
+      "answer": "I assume {posts_per_day} new posts a day, {loads_per_post} feed loads for each post, and a peak of 3 times the average. That is about {posts_busy} write QPS and {loads_busy} read QPS at peak, so the system is read-heavy. At about 1 KB for each post, storage is about {storage_gb} GB after {years_kept} years. That is more than the {server_gb} GB we allow on one database server, so I would plan to shard."
+    },
+    {
+      "id": "data-model",
+      "priority": "should",
+      "name": "Data model",
+      "step": "Data model",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "The keys decide whether a feed needs a few lookups or a slow search.",
+      "ask": "What do you store for posts and for follows, and how do you look them up?",
+      "needs": [
+        {
+          "text": "A post has an ID, its author, its text and the time it was created.",
+          "experienced": false
+        },
+        {
+          "text": "A follow links the follower to the account they follow.",
+          "experienced": false
+        },
+        {
+          "text": "An index or key that finds an author's newest posts, or an account's followers, without scanning everything.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Storing each follow twice, once for each direction.",
+        "A post ID that sorts by time, in place of a separate timestamp."
+      ],
+      "not_enough": [
+        "Keeping the list of followers inside one user record. Large accounts have millions."
+      ],
+      "hint": "What links a post to the people who should see it?",
+      "bigger_hint": "You need three lookups: posts by one author, the accounts a user follows, and the followers of an account. Which key helps with each?",
+      "answer": "I store posts with an ID, author ID, text, photo URL and created timestamp. I index them by author and time, to find an author's newest posts. I store follows as pairs of follower and followed account, indexed in both directions, because I need both a user's followers and the accounts they follow."
+    },
+    {
+      "id": "database-choice",
+      "priority": "should",
+      "name": "Choice of database",
+      "step": "Choices",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "It is hard to change later, and interviewers listen for the reason.",
+      "ask": "Which kind of database would you choose for posts, and why?",
+      "needs": [
+        {
+          "text": "A named kind of database, or a product.",
+          "experienced": false
+        },
+        {
+          "text": "A reason that comes from this system, such as looking up posts by author and time, durability or data size.",
+          "experienced": false
+        },
+        {
+          "text": "What they give up, or when another kind would be better.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Relational, key-value, wide-column and document databases can all fit, if the reason does."
+      ],
+      "not_enough": [
+        "Saying only that NoSQL scales better, or that they have used it before.",
+        "An in-memory store as the only copy of the posts."
+      ],
+      "hint": "How are posts looked up, and how much data is there?",
+      "bigger_hint": "You read one author's newest posts, and storage passes one server. Compare a relational database that you shard with a wide-column store.",
+      "answer": "I would choose a wide-column database. It keeps each author's posts together in time order, and it shards the data for me, which matters at about {storage_gb} GB. The trade-off is that I can't join tables, so I must plan each lookup in advance. A sharded relational database would also work, with more to operate."
+    },
+    {
+      "id": "photos",
+      "priority": "should",
+      "name": "Storing photos",
+      "step": "High-level design",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Photos need far more storage and bandwidth than text.",
+      "ask": "Some posts include a photo. Where do you store the photos, and how do they reach users?",
+      "needs": [
+        {
+          "text": "Photos go to object storage or another file store, not into the database rows.",
+          "experienced": false
+        },
+        {
+          "text": "A CDN or a cache serves them close to the user.",
+          "experienced": true
+        },
+        {
+          "text": "The post keeps only a link or an ID for its photo.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Uploading straight from the app to object storage, with a link that works for a short time."
+      ],
+      "not_enough": [
+        "Saving photos on one app server. Other servers can't see them, and they are lost if it fails."
+      ],
+      "hint": "Compare the size of a photo with the size of a short text.",
+      "bigger_hint": "The database needs to find a photo, not to hold it. What could a post store in place of the photo?",
+      "answer": "I store photos in object storage, and the post keeps only the photo's URL. A CDN serves the photos from a location near the user, so most downloads never reach our servers. The trade-off is one more service to pay for, and a deleted photo must also be removed from the CDN."
+    },
+    {
+      "id": "api",
+      "priority": "should",
+      "name": "API",
+      "step": "API calls",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "It is the contract with your clients, and it shows that each requirement has an endpoint.",
+      "ask": "Which endpoints does this service need? Give the method and the response for each.",
+      "needs": [
+        {
+          "text": "A POST that creates a post, and returns it or its ID.",
+          "experienced": false
+        },
+        {
+          "text": "A GET that returns the home feed.",
+          "experienced": false
+        },
+        {
+          "text": "The feed is returned in pages, with a cursor or a limit.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "An idempotency key, so that a retry doesn't create the same post twice.",
+        "Any clear path names.",
+        "Endpoints to follow an account and to delete a post."
+      ],
+      "not_enough": [
+        "A GET that creates a post. Browsers and proxies may repeat it."
+      ],
+      "hint": "Write one endpoint for each action.",
+      "bigger_hint": "Which method creates something, and which one only reads? How much of the feed do you return at once?",
+      "answer": "POST /api/posts takes the text and returns 201 with the new post. It also takes an idempotency key, so a retry doesn't post twice. GET /api/feed returns the newest 20 posts, with a cursor for the next page. PUT /api/following/42 follows account 42, and DELETE unfollows it. DELETE /api/posts/123 deletes a post, and returns 403 if the caller isn't its author."
+    },
+    {
+      "id": "deletes",
+      "priority": "should",
+      "name": "Deleting a post",
+      "step": "Choices",
+      "beginner_step": null,
+      "first": null,
+      "experienced": true,
+      "why": "A deleted post can live on in many prepared feeds and caches.",
+      "ask": "A user deletes a post that many followers have already seen. How do you make sure that nobody sees it again?",
+      "needs": [
+        {
+          "text": "The post is marked as deleted, or removed, in the database.",
+          "experienced": false
+        },
+        {
+          "text": "Other copies, such as in feeds or caches, are not shown any more, for example because each load checks the post first. Or they say that there are no other copies.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Removing it from every feed in the background, if each load also checks it until then."
+      ],
+      "not_enough": [
+        "Only deleting it from the database, when copies of the text are kept elsewhere.",
+        "Relying only on removing it from every feed. That can take minutes for a large account."
+      ],
+      "hint": "Where else could this post be stored?",
+      "bigger_hint": "Think of the database, any cache and any prepared feed. What could you check each time, just before you show a post?",
+      "answer": "I mark the post as deleted in the database, and delete its cached copy. Feeds hold only post IDs, so every load fetches the posts and skips any that are deleted. The IDs can stay in the feeds until newer posts push them out. The trade-off is that every load needs this check."
+    },
+    {
+      "id": "sharding",
+      "priority": "should",
+      "name": "How to shard posts",
+      "step": "Data model",
+      "beginner_step": null,
+      "first": null,
+      "experienced": true,
+      "why": "Storage passes one server, and a poor shard key is hard to change.",
+      "ask": "Posts need more storage than one database server has. Which shard key would you use, why, and what does it make harder?",
+      "needs": [
+        {
+          "text": "They name a shard key, such as the author ID or the post ID.",
+          "experienced": false
+        },
+        {
+          "text": "A reason for that key, such as reading one author's posts from one shard, or spreading posts evenly.",
+          "experienced": false
+        },
+        {
+          "text": "What it makes harder, such as a hot shard for a popular author, or asking many shards for one author's posts.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "A database that shards for you, if they still name the key."
+      ],
+      "not_enough": [
+        "Sharding only by date. All new posts go to one shard, and most reads do too."
+      ],
+      "hint": "Which lookup do you make most often: one author's posts, or a batch of posts by ID?",
+      "bigger_hint": "Shard by author, and one author's posts are together. Shard by post ID, and posts spread evenly. What does each one cost?",
+      "answer": "I would shard by author ID. One author's newest posts are then on one shard, which helps when I build a feed or show a profile. Feeds must store the author ID with each post ID, so that a load knows which shard to ask. The trade-off is that a very popular author can create a hot shard, so I cache their recent posts."
+    },
+    {
+      "id": "lost-feeds",
+      "priority": "extra",
+      "name": "Losing the prepared feeds",
+      "step": "Failures and growth",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Many designs lose no data here, but the rebuild can overload the database.",
+      "ask": "Suppose all of your cached data is lost at once. What do users see, and how do you recover?",
+      "needs": [
+        {
+          "text": "No posts are lost, because the database still has them.",
+          "experienced": false
+        },
+        {
+          "text": "Feeds are built again from the database, so loads are slower or the database may be overloaded.",
+          "experienced": false
+        },
+        {
+          "text": "A way to protect the database, such as limiting how many feeds are rebuilt at once.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "A design with no cache, if they say that nothing changes."
+      ],
+      "not_enough": [
+        "Saying that the posts are lost.",
+        "Restoring the cache from last night's backup, with no plan for newer posts."
+      ],
+      "hint": "Which of your data exists only in a cache, if any?",
+      "bigger_hint": "Without cached data, every feed load needs the database. Suppose each one takes about {queries_per_load} queries. What happens at peak?",
+      "answer": "No posts are lost, because the database holds them. But at peak, building every feed would need about {build_queries} QPS from the database, far more than it can handle. I would rebuild each feed once, when its user returns, limit how many are rebuilt at the same time, and show a shorter feed until then. I also keep a second copy of the cache, so that one failure doesn't cause this."
+    },
+    {
+      "id": "abuse",
+      "priority": "extra",
+      "name": "Misuse",
+      "step": "Security and constraints",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Anyone can post, so someone will misuse it.",
+      "ask": "How could someone misuse this service, and what would you do about it?",
+      "needs": [
+        {
+          "text": "One realistic misuse, such as spam posts, fake accounts or reading private data.",
+          "experienced": false
+        },
+        {
+          "text": "A protection that fits that misuse.",
+          "experienced": false
+        },
+        {
+          "text": "What the protection costs, or what it misses.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Deleting or posting as another user, with a check on who is signed in."
+      ],
+      "not_enough": [
+        "Adding more servers to handle the misuse."
+      ],
+      "hint": "What could one person do with a thousand accounts?",
+      "bigger_hint": "Think of a script that posts thousands of times a minute. How would you slow it down?",
+      "answer": "Someone could post spam from many fake accounts. I would rate-limit posts and follows for each account and IP address, let users report spam, and remove accounts that break the rules. The trade-off is that strict limits also stop some real users."
+    },
+    {
+      "id": "monitoring",
+      "priority": "extra",
+      "name": "Monitoring",
+      "step": "Running it",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Feeds can fall behind without any errors, so users may notice first.",
+      "ask": "Your service is live. How would you find out that new posts are not reaching feeds, or that feeds are failing to load?",
+      "needs": [
+        {
+          "text": "A metric that shows what users experience, such as feed error rate, p95 latency or the time until a post appears.",
+          "experienced": false
+        },
+        {
+          "text": "An alert that tells someone to act.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "A test account that posts every minute and checks a follower's feed.",
+        "The age of the oldest job in a queue."
+      ],
+      "not_enough": [
+        "Waiting for users to complain.",
+        "Only CPU use, or only a monthly average."
+      ],
+      "hint": "What would users notice first?",
+      "bigger_hint": "A feed can load without errors and still be old. Which metric would show that?",
+      "answer": "I would monitor feed error rate and p95 latency, and the age of the oldest job in the queue, which shows how far feeds are behind. I would page an engineer when any of them passes our target."
+    },
+    {
+      "id": "inactive",
+      "priority": "extra",
+      "name": "Inactive users",
+      "step": "Choices",
+      "beginner_step": null,
+      "first": null,
+      "experienced": true,
+      "why": "Preparing feeds for people who never open them wastes work and memory.",
+      "ask": "Many users haven't opened the app for months. Would you handle their feeds differently? Why?",
+      "needs": [
+        {
+          "text": "Don't prepare or keep feeds for inactive users, or say why their design has nothing to change.",
+          "experienced": false
+        },
+        {
+          "text": "What happens when such a user returns, such as building the feed from the database.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Fan-out on read, where feeds are built only when they are opened."
+      ],
+      "not_enough": [
+        "Deleting the accounts or the follows of inactive users."
+      ],
+      "hint": "Who reads the feed that you prepared for them?",
+      "bigger_hint": "If you skip these users, what must happen on the day that one of them comes back?",
+      "answer": "I would not update feeds for users who haven't opened the app for about 30 days. This saves feed updates and cache memory. When one returns, I build the feed from the database once, and then keep it updated again. The trade-off is one slower load."
+    },
+    {
+      "id": "paging",
+      "priority": "extra",
+      "name": "Loading older posts",
+      "step": "API calls",
+      "beginner_step": null,
+      "first": null,
+      "experienced": true,
+      "why": "New posts arrive while a user scrolls, so simple page numbers repeat or skip posts.",
+      "ask": "A user scrolls down while new posts keep arriving. How do you return the next page without repeating or skipping posts?",
+      "needs": [
+        {
+          "text": "A cursor: the next page starts after the last post that the user saw.",
+          "experienced": false
+        },
+        {
+          "text": "Why page numbers or offsets go wrong: new posts move everything down.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Any key that sorts by time, such as a time-ordered post ID."
+      ],
+      "not_enough": [
+        "An offset such as \"skip 20\"."
+      ],
+      "hint": "What changes in the list between the first request and the second?",
+      "bigger_hint": "The list grows at the top. What could the client send back that doesn't move?",
+      "answer": "I return a cursor with each page, which holds the ID of its last post. The next request asks for posts older than that ID, so new posts at the top don't change it. Post IDs sort by time. The trade-off is that a user can't jump straight to page 10, which a feed doesn't need."
+    }
+  ],
+  "flows": [
+    {
+      "action": "Load the home feed",
+      "name": "Feed loads",
+      "why": "Almost all of the traffic. It is what users do most."
+    },
+    {
+      "action": "Create a post",
+      "name": "New posts",
+      "why": "Little traffic, and the user can retry a failed post. A post that was confirmed must still never be lost."
+    }
+  ],
+  "attacks": [
+    {
+      "kill": "cache",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "If feeds are kept in a cache, losing it sends every feed load to the database."
+    },
+    {
+      "kill": "database",
+      "times": null,
+      "ask": "In your {name}, a server that takes writes just failed. What do users see, and why?",
+      "why": "It holds the posts and follows, which can't be rebuilt."
+    },
+    {
+      "kill": "load_balancer",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "Every request passes through it, so a single one is easy to forget."
+    },
+    {
+      "kill": "service",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "The others must take over its share of the traffic at peak."
+    },
+    {
+      "kill": "queue",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "It connects new posts to the feeds."
+    },
+    {
+      "kill": "worker",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "Posts are still saved, but they stop reaching feeds, and nobody sees an error."
+    },
+    {
+      "kill": null,
+      "times": 3,
+      "ask": "Suppose traffic grows from about {today} QPS to {qps} QPS at peak. Which component reaches its limit first, and why?",
+      "why": "It shows the first bottleneck. If the design holds, the last challenge is much larger."
+    }
+  ]
+}

@@ -92,6 +92,7 @@ class Sheet(Strict):
 
 class Steps(Strict):
     id: str
+    focus: list[Literal[GOALS]] | None = None  # the goals beginners are asked about, until the pack's concepts say so
     features: list[Feature]
     features_write: str
     goals: list[GoalQuestion]
@@ -99,6 +100,11 @@ class Steps(Strict):
     numbers: list[Calculation]
     inputs: list[Input]
     sheet: Sheet
+
+
+def _later(pack: Pack) -> list[packs.Assumption]:
+    """Assumptions used from step 4 on. A problem whose later steps aren't written yet has none."""
+    return pack.designs.assumptions if pack.designs else []
 
 
 class Lesson(BaseModel):
@@ -115,7 +121,9 @@ class Lesson(BaseModel):
             wrong.append("An extra feature must be something the pack leaves out.")
         if [g.kind for g in s.goals] != list(GOALS):
             wrong.append("Ask about every goal, in the template's order.")
-        ours = {a.id: a.value for a in [*r.assumptions, *self.pack.designs.assumptions]}
+        ours = {a.id: a.value for a in [*r.assumptions, *_later(self.pack)]}
+        if not s.focus and not self.pack.concepts:
+            wrong.append("Say which goals beginners are asked about.")
         for g in s.goals:
             chosen = [o for o in g.options if o.fit == "ours"]
             if len(chosen) != 1:
@@ -137,12 +145,12 @@ class Lesson(BaseModel):
             raise ValueError(" ".join(wrong))
         values = values_for(self, {})
         for g in s.goals:
-            for o in g.options:
-                fill(o.effect, values)
+            for text in (g.ask, *(o.effect for o in g.options)):
+                fill(text, values)
         for q in s.sheet.readings:
             for text in (q.ask, q.given, q.within, q.near, q.keep_near, q.over, *(x for o in q.options for x in (o.say, o.keep))):
                 fill(text, values)
-            if work_out(q.amount, values) > work_out(q.limit, values):
+            if self.pack.designs and work_out(q.amount, values) > work_out(q.limit, values):
                 raise ValueError(f"{q.id}: our own numbers must be within the limit, as the pack's design is.")
         sheet(self, {})
         return self
@@ -182,8 +190,8 @@ def sheet(lesson: Lesson, assumptions: dict[str, float]) -> dict:
     """The whole estimate on one page. Our code does the arithmetic, and the learner says what it means."""
     values, r, s = values_for(lesson, assumptions), lesson.pack.requirements, lesson.steps
     every = {c.id: c for c in [*r.calculations, *s.numbers]}
-    name = {i.id: _inside(i.name) for i in [*r.assumptions, *lesson.pack.designs.assumptions, *every.values()]}
-    return {"figures": [{"id": g.id, "name": every[g.id].name, "answer": f"{'less than 1' if values[g.id] < 1 else rough(values[g.id])} {every[g.id].unit}", "drives": g.drives,
+    name = {i.id: _inside(i.name) for i in [*r.assumptions, *_later(lesson.pack), *every.values()]}
+    return {"figures": [{"id": g.id, "name": every[g.id].name, "answer": f"{'less than 1' if values[g.id] < 1 else rough(values[g.id])} {every[g.id].unit}", "drives": fill(g.drives, values),
                          "working": [f"{every[x].name}: {working(every[x].formula, values, name)} = {show(values[x])} {every[x].unit}" for x in g.steps]}
                         for g in s.sheet.figures],
             "matter": s.sheet.matter, "skip": [x.model_dump() for x in s.sheet.skip], "readings": [reading(q, values) for q in s.sheet.readings]}
@@ -197,9 +205,9 @@ def view(lesson: Lesson) -> dict:
         "id": s.id, "title": lesson.pack.title, "goal": r.goal, "approved": approved(lesson),
         "clarify": [c.model_dump() for c in r.clarify],
         "features": [f.model_dump() for f in s.features], "features_write": s.features_write,
-        "goals": [{"kind": g.kind, "ask": g.ask, "options": [o.model_dump() | {"effect": fill(o.effect, values)} for o in g.options]}
+        "goals": [{"kind": g.kind, "ask": fill(g.ask, values), "options": [o.model_dump() | {"effect": fill(o.effect, values)} for o in g.options]}
                   for g in s.goals],
-        "focus": [f.goal for f in lesson.pack.concepts.focus],
+        "focus": s.focus or [f.goal for f in lesson.pack.concepts.focus],
         "goals_write": s.goals_write.model_dump(),
         "inputs": [{"id": i.id, "name": known[i.id].name, "unit": known[i.id].unit, "why": known[i.id].why,
                     "value": known[i.id].value, "low": i.low, "high": i.high} for i in s.inputs]}
@@ -216,8 +224,8 @@ def lesson(problem_id: str) -> Lesson:
 
 def fingerprint(built: Lesson) -> str:
     """Covers the pack's own numbers too, because the steps teach them."""
-    part = {"steps": built.steps.model_dump(mode="json"), "requirements": built.pack.requirements.model_dump(mode="json"),
-            "assumptions": [a.model_dump(mode="json") for a in built.pack.designs.assumptions]}
+    part = {"steps": built.steps.model_dump(mode="json", exclude_none=True), "requirements": built.pack.requirements.model_dump(mode="json"),
+            "assumptions": [a.model_dump(mode="json") for a in _later(built.pack)]}
     return hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()
 
 
@@ -245,7 +253,7 @@ def review(built: Lesson) -> str:
              "## 1. Functional requirements", "| Feature | We say | Feedback |", "|---|---|---|",
              *(f"| {f.text} | {kinds[f.kind]} | {f.note} |" for f in s.features), "", "## 2. Non-functional requirements"]
     for g in s.goals:
-        lines += [f"**{g.kind.capitalize()}: {g.ask}**", "", "| Option | We say | Feedback |", "|---|---|---|",
+        lines += [f"**{g.kind.capitalize()}: {fill(g.ask, values)}**", "", "| Option | We say | Feedback |", "|---|---|---|",
                   *(f"| {o.text} | {fits[o.fit]} | {fill(o.effect, values)} |" for o in g.options), ""]
     shown, choice = sheet(built, {}), {"ours": "Right", "fine": "Close", "poor": "Not this one"}
     lines += ["## 3. Numbers", "One estimation sheet. Shown here with our own assumptions. Learners can change them, and every line follows.", "",

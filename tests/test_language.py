@@ -50,6 +50,14 @@ def test_the_steps_use_interview_terms(problem):
     assert not wrong, "\n".join(sorted(wrong))
 
 
+@pytest.mark.parametrize("problem", sorted(p.parent.name for p in packs.CONTENT.glob("*/practice.json") if p.parent.name not in PROBLEMS))
+def test_unfinished_steps_use_interview_terms_too(problem):
+    found = [text for file in (packs.CONTENT / problem).glob("p*.json") for text in texts(json.loads(file.read_text()))]
+    people = {"follower"} if packs.load_pack(problem).shape == "feed" else set()  # in a feed app, a follower is a person
+    wrong = {f"{text!r}: say {better}" for text in found for phrase, better in INSTEAD.items() if phrase not in people and re.search(phrase, text)}
+    assert not wrong, "\n".join(sorted(wrong))
+
+
 def test_the_screens_use_interview_terms():
     for name in ("build.js", "build-design.js", "diagram.js", "terms.js", "interview-terms.js", "opening.js", "followups.js"):
         text = (packs.CONTENT.parent / "static" / name).read_text()

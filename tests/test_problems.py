@@ -35,6 +35,7 @@ def test_problems_do_not_give_away_parts(problem):
 def test_a_sensible_design_survives_normal_traffic_but_not_ten_times_more(problem):
     graph, _ = apply_ops(Graph(), interpreter.offline(
         "clients, load balancer, 2 app servers, redis, database", Graph()).ops)
+    next(n for n in graph.nodes if n.type == "database").shards = 1 if problem.id == "url-shortener" else 5  # feeds built on read need more
     body = {"graph": graph.model_dump(), "problem": problem.id}
     normal = client.post("/api/attack", json=body).json()
     assert normal["success_rate"] == 1

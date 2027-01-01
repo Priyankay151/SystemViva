@@ -7,13 +7,23 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app import interview, packs, practice_run
+from app import interview, packs
 from app.attacks import HOLDS
 from app.main import app
+from app.graph import Edge, Graph, Node
 from app.interview import Interview, points_for, question, values, words
 from app.problems import PROBLEMS
 from app.simulate import simulate
 
+def _feed() -> Graph:
+    parts = {"users": ("client", 1, 1), "lb": ("load_balancer", 2, 1), "app": ("service", 3, 1), "queue": ("queue", 2, 1), "worker": ("worker", 2, 1),
+             "feeds": ("cache", 2, 1), "db": ("database", 2, 5)}
+    arrows = ["users lb", "lb app", "app db", "app feeds", "app queue", "queue worker", "worker feeds", "worker db"]
+    return Graph(nodes=[Node(id=i, type=t, label=i, replicas=r, shards=s) for i, (t, r, s) in parts.items()],
+                 edges=[Edge(source=a, target=b) for a, b in (x.split() for x in arrows)])
+
+
+WITHOUT_STEPS = {"twitter": _feed()}  # our design, for a problem with no guided steps yet
 IDS = sorted(p.parent.name for p in packs.CONTENT.glob("*/interview.json"))
 
 
@@ -73,8 +83,8 @@ def test_what_the_guided_steps_put_first_is_must_cover():
 
 def test_each_attack_can_really_break_a_design(built):
     """Our own design with no spares must fail each attack, or asking about it would be pointless."""
-    pack, actions = practice_run.run_lesson(built.id).design.lesson.pack, PROBLEMS[built.id].actions
-    designs = [pack.designs.reference.graph, *(a.graph for a in pack.designs.alternatives)]
+    pack, actions = packs.load_pack(built.id), PROBLEMS[built.id].actions
+    designs = [pack.designs.reference.graph, *(a.graph for a in pack.designs.alternatives)] if pack.designs else [WITHOUT_STEPS[built.id]]
     for a in built.attacks:
         broken = False
         for graph in designs:
@@ -135,9 +145,26 @@ def test_the_scorecard_lists_each_point_with_its_step(monkeypatch):
     by = {p["id"]: p for p in points}
     assert [p["priority"] for p in points[:5]] == ["must"] * 5 and by["redirect-flow"]["number"] == 6
     assert by["unique-codes"]["step"] == "Data model"  # step 7 teaches it to experienced learners only
+    monkeypatch.delenv("GUIDE_PREVIEW", raising=False)
+    monkeypatch.setattr(interview, "approved", lambda built: built.id != "twitter")
     assert TestClient(app).get("/api/interview/twitter/points").status_code == 404
 
 
 def test_every_skill_links_to_a_real_step():
     from app import scorecard
     assert set(scorecard.PRACTISE) == set(scorecard.SKILLS) and set(scorecard.PRACTISE.values()) <= set(interview.steps())
+
+
+def test_our_design_holds_on_an_ordinary_day_and_survives_any_one_failure():
+    graph, actions = WITHOUT_STEPS["twitter"], PROBLEMS["twitter"].actions
+    for killed in ([], *([n.id] for n in graph.nodes if n.type != "client")):
+        assert simulate(graph, actions, 1, killed).success_rate == 1, killed
+
+
+def test_a_feed_design_listed_by_its_components_can_read_its_feeds():
+    from app import interpreter
+    from app.graph import apply_ops
+    graph, _ = apply_ops(Graph(), interpreter.offline("Clients, 2 load balancers, 3 app servers, 2 queues, 2 workers, 2 redis caches and 5 database shards", Graph()).ops)
+    database = next(n for n in graph.nodes if n.type == "database")
+    assert (database.shards, database.replicas) == (5, 1)
+    assert simulate(graph, PROBLEMS["twitter"].actions).success_rate == 1

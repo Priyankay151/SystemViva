@@ -19,7 +19,7 @@ DESIGN = {"text": "Clients reach an app server. It looks up the short code in th
 @pytest.fixture(autouse=True)
 def owner_approved(monkeypatch):
     """The questions may be waiting for approval while they are being changed."""
-    monkeypatch.setattr(interview, "approved", lambda _: True)
+    monkeypatch.setattr(interview, "approved", lambda built: built.id == "url-shortener")
 
 
 @pytest.fixture

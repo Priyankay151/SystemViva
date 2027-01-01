@@ -52,7 +52,12 @@ Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown wo
 - [ ] 6. New judging, with "not sure"
 - [ ] 7. Changed retry problem, and progress saved in the browser
 - [ ] 8. Test with 3 to 5 people
-- [ ] 9. Twitter feed pack. The simulator needs one post reaching many followers first
+- [ ] 9. Twitter feed pack
+  - [x] Interview mode and guided steps 1 to 5: written, reviewed, tested and approved by the owner
+  - [ ] Steps 6 and 7: a sizing module with a queue and workers, the fan-out choice before the sizes, and what a prepared feed stores (moved here from step 4)
+  - [x] The simulator models one post reaching many feeds: fan-out on write, on read, and large caches
+  - [x] Interview mode: requirements, 18 follow-up points and 7 attacks, approved. Live check on 20 sample answers: 19 agree, and no weak answer was marked as covered
+  - [ ] Guided steps 8 to 10
 - [ ] 10. The agent workflow
 
 ## Next: the owner's review of Dec 29

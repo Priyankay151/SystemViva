@@ -87,7 +87,9 @@ class WriteStep(Write):
 
 
 class DesignSteps(Strict):
+    """Without `parts`, only steps 4 and 5 are written: the data and the API calls."""
     id: str
+    record: str = "URL record"
     fields: list[Item]
     parts: list[Item]
     questions: list[Question]
@@ -138,6 +140,14 @@ class DesignLesson(BaseModel):
         for q in self.steps.questions:
             if [_option(o, ours)["fit"] for o in q.options].count("ours") != 1:
                 wrong.append(f"{q.id}: exactly one option must be ours.")
+        if not self.steps.parts:
+            if self.steps.decisions or self.steps.writes or any(q.section not in ("Data model", "API calls") for q in self.steps.questions):
+                wrong.append("Steps 6 and 7 need the components first.")
+            if wrong:
+                raise ValueError(" ".join(wrong))
+            view(self, ours)
+            view(self, ours | {f"kept_{i}": 1.0 - ours[f"kept_{i}"] for i in range(len(self.lesson.steps.features))})  # the other wording too
+            return self
         compared = {c.question: c for c in d.decisions}
         for q in self.steps.decisions:
             c = compared.get(q.question)
@@ -179,7 +189,8 @@ def known(built: DesignLesson, assumptions: dict[str, float], target: float | No
     values = practice.values_for(built.lesson, assumptions)
     if target is not None:
         values["target"] = target
-    return _derive(values | {f"kept_{i}": float(i in kept) for i in range(len(built.lesson.steps.features))})
+    values |= {f"kept_{i}": float(i in kept) for i in range(len(built.lesson.steps.features))}
+    return _derive(values) if built.steps.parts else values
 
 
 def _shards(amount: float) -> int:
@@ -319,6 +330,8 @@ def scenarios(built: DesignLesson, values: dict[str, float], with_cache: bool) -
 
 def test(built: DesignLesson, values: dict[str, float], counts: Counts) -> Tested:
     """Says what the design does and why. It never fails a learner over a small difference in a guess."""
+    if not built.steps.parts:
+        raise ValueError("This step isn't ready yet.")
     graph, checks = _graph(counts), []
 
     def add(kind: str, say: str) -> None:
@@ -396,8 +409,8 @@ def _asked(only_if: str | None, values: dict[str, float]) -> bool:
 
 
 def view(built: DesignLesson, values: dict[str, float]) -> dict:
-    s, compared = built.steps, {c.question: c for c in built.lesson.pack.designs.decisions}
-    questions = [{"id": q.id, "section": q.section, "ask": q.ask, "experienced": q.experienced, "options": [_option(o, values) for o in q.options]}
+    s, compared = built.steps, {c.question: c for c in built.lesson.pack.designs.decisions} if built.steps.decisions else {}
+    questions = [{"id": q.id, "section": q.section, "ask": fill(q.ask, values), "experienced": q.experienced, "options": [_option(o, values) for o in q.options]}
                  for q in s.questions if _asked(q.only_if, values)]
     for q in s.decisions:
         if not _asked(q.only_if, values):
@@ -419,11 +432,14 @@ def view(built: DesignLesson, values: dict[str, float]) -> dict:
                             "rows": [[need, words(answer)] for need, answer in zip(c.must, o.answers)] + [["Choose it when", o.choose_when]]})
         options.sort(key=lambda o: o["text"])  # so our choice isn't always the first one
         questions.append({"id": q.id, "section": "Choices", "ask": q.question, "experienced": q.experienced, "options": options})
+    first = {"approved": approved(built), "questions": questions, "record": s.record, "ready": 7 if s.parts else 5,
+             "fields": [_item(i, values) for i in s.fields], "parts": [_item(i, values) for i in s.parts], "writes": [w.model_dump() for w in s.writes]}
+    if not s.parts:
+        return first
     sizes = {name: sizing(built, values, flag) for name, flag in (("plain", False), ("cache", True))}
     limits = {"lb": "limit_load_balancer", "app": "limit_service", "cache": "limit_cache"}
-    return {"approved": approved(built), "questions": questions,
-            "fields": [_item(i, values) for i in s.fields], "parts": [_item(i, values) for i in s.parts],
-            "writes": [w.model_dump() for w in s.writes], "sizes": sizes,
+    return first | {
+            "sizes": sizes,
             "limits": {part: f"One handles {show(values[name])} QPS" for part, name in limits.items()} | {
                 "db": "The total for each shard: one primary, and the rest are standbys",
                 "shards": f"Each holds up to {show(values['server_gb'])} GB and handles {show(values['limit_database'])} QPS. 1 means no sharding"},
@@ -445,7 +461,9 @@ def design_lesson(problem_id: str) -> DesignLesson:
 def fingerprint(built: DesignLesson) -> str:
     """Covers the pack's requirements and designs too, because these steps teach them."""
     pack = built.lesson.pack
-    part = {"steps": built.steps.model_dump(mode="json"), "earlier": practice.fingerprint(built.lesson), "designs": packs.fingerprint(pack, "designs")}
+    part = {"steps": built.steps.model_dump(mode="json", exclude_defaults=True), "earlier": practice.fingerprint(built.lesson)}
+    if pack.designs:
+        part["designs"] = packs.fingerprint(pack, "designs")
     return hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()
 
 
@@ -473,11 +491,14 @@ def review(built: DesignLesson) -> str:
                      "creates_busy": "one database can't handle this write QPS"}.get(words, f"{c.amount} is more than {c.limit}")
         return words
 
-    lines = [f"# {built.lesson.pack.title}: steps 4 to 7", "",
+    last = 7 if s.parts else 5
+    lines = [f"# {built.lesson.pack.title}: steps 4 to {last}", "",
              f"**Status: {'approved' if approved(built) else 'waiting for the owner'}.** "
              "Made by `python -m app.practice_design review`. Change `practice-design.json`, not this file.", "",
              "Shown with our own numbers. Lines starting with **If** replace the one above them when the learner decided something different.", ""]
-    for title, items in (("4. Data model: what must you keep for each link?", s.fields), ("6. High-level design: which components does it need?", s.parts)):
+    for title, items in ((f"4. Data model: what must you keep for each {'link' if s.record == 'URL record' else s.record.split()[0]}?", s.fields), ("6. High-level design: which components does it need?", s.parts)):
+        if not items:
+            continue
         lines += [f"## {title}", "| Item | We say | Feedback |", "|---|---|---|"]
         for i in items:
             plain = i.model_copy(update={"change": None})
@@ -485,16 +506,20 @@ def review(built: DesignLesson) -> str:
             if i.change:
                 lines.append(f"| **If** {when(i.change)} | {kinds[i.change.kind]} | {fill(i.change.note, ours)} |")
         lines.append("")
-    lines += ["## 6. High-level design: how many of each?", "With our numbers. Our simulator tests whatever the learner enters.", "",
-              "| Part | Working | Spares | Total |", "|---|---|---|---|",
-              *(f"| {r['name']} | {r['why']} | {r['spares']} | {r['copies']} |" for r in sizing(built, ours, False)), "", "## Questions"]
+    if s.parts:
+        lines += ["## 6. High-level design: how many of each?", "With our numbers. Our simulator tests whatever the learner enters.", "",
+                  "| Part | Working | Spares | Total |", "|---|---|---|---|",
+                  *(f"| {r['name']} | {r['why']} | {r['spares']} | {r['copies']} |" for r in sizing(built, ours, False)), ""]
+    lines += ["## Questions"]
     for q in s.questions:
-        lines += [f"**{q.section}: {q.ask}**" + (" (experienced only)" if q.experienced else ""), "", "| Option | We say | Feedback |", "|---|---|---|"]
+        lines += [f"**{q.section}: {fill(q.ask, ours)}**" + (" (experienced only)" if q.experienced else ""), "", "| Option | We say | Feedback |", "|---|---|---|"]
         for o in q.options:
             lines.append(f"| {o.text} | {fits[o.fit]} | {_option(o.model_copy(update={'change': None}), ours)['effect']} |")
             if o.change:
                 lines.append(f"| **If** {when(o.change)} | {fits[o.change.fit]} | {fill(o.change.effect, ours)} |")
         lines.append("")
+    if not s.parts:
+        return "\n".join(lines)
     lines += ["## 7. Choices", "The comparison itself is the one you approved in REVIEW-DESIGNS.md. Only these lines change with the learner's numbers:", ""]
     for q in s.decisions:
         lines.append(f"- **{q.question}**" + (" (experienced only)" if q.experienced else "") + ("" if q.changes or q.swaps else " Nothing changes."))
@@ -517,8 +542,9 @@ def main(args: list[str]) -> None:
     if args[0] == "approve":
         saved = packs._approvals(args[1]) | {"practice-design": {"fingerprint": fingerprint(built), "date": date.today().isoformat()}}
         (folder / "approval.json").write_text(json.dumps(saved, indent=2) + "\n")
-    (folder / "REVIEW-STEPS-4-7.md").write_text(review(built))
-    print(f"{'Approved' if args[0] == 'approve' else 'Wrote'} steps 4 to 7 of {args[1]}.")
+    last = 7 if built.steps.parts else 5
+    (folder / f"REVIEW-STEPS-4-{last}.md").write_text(review(built))
+    print(f"{'Approved' if args[0] == 'approve' else 'Wrote'} steps 4 to {last} of {args[1]}.")
 
 
 if __name__ == "__main__":

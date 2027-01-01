@@ -1,0 +1,102 @@
+[
+ {
+  "point": "feed-load",
+  "expect": "covered",
+  "text": "The app server reads my feed from redis, it's a list of post ids sorted newest first, then it gets all the posts in one batch and returns twenty."
+ },
+ {
+  "point": "feed-load",
+  "expect": "covered",
+  "text": "When they open it we find who they follow, query the recent posts of those accounts from the shards in one go, merge them newest first, and cache the page for a minute."
+ },
+ {
+  "point": "feed-load",
+  "expect": "missed",
+  "text": "The request goes to the load balancer and then the app server and then the database and comes back."
+ },
+ {
+  "point": "fan-out",
+  "expect": "covered",
+  "text": "When someone posts. Workers push it to each follower's feed, because people read way more than they post. It costs a lot of writes per post."
+ },
+ {
+  "point": "fan-out",
+  "expect": "covered",
+  "text": "When they open the feed. It's simpler and unfollow works straight away, and reads are heavier so I need more database shards and a cache."
+ },
+ {
+  "point": "fan-out",
+  "expect": "missed",
+  "text": "I'd put a cache there so it is fast."
+ },
+ {
+  "point": "large-accounts",
+  "expect": "covered",
+  "text": "That is five million feed updates in one go, which blocks everyone else. So for big accounts I skip it and mix their posts in when someone opens the feed."
+ },
+ {
+  "point": "large-accounts",
+  "expect": "vague",
+  "text": "The queue would get very long and it would take minutes."
+ },
+ {
+  "point": "large-accounts",
+  "expect": "missed",
+  "text": "I would add more servers."
+ },
+ {
+  "point": "durability",
+  "expect": "covered",
+  "text": "I say published only after the primary and the standby have both written it, so if the primary dies the standby has it."
+ },
+ {
+  "point": "durability",
+  "expect": "missed",
+  "text": "Once it's in redis I return success, then save it to the database later."
+ },
+ {
+  "point": "freshness",
+  "expect": "covered",
+  "text": "It should always load. Being a few seconds behind is fine, so I'd aim for 99.9 percent and update feeds in the background."
+ },
+ {
+  "point": "deletes",
+  "expect": "covered",
+  "text": "I set a deleted flag on the row. The feeds only keep ids, so when we load the posts we drop the deleted ones."
+ },
+ {
+  "point": "sharding",
+  "expect": "covered",
+  "text": "By user id of the author, so one person's posts sit together and I can read them from one shard. A celebrity would make that shard hot."
+ },
+ {
+  "point": "paging",
+  "expect": "covered",
+  "text": "Send back the id of the last post they saw and ask for older than that. With page numbers, new posts push everything down so you see repeats."
+ },
+ {
+  "point": "fan-out",
+  "expect": "covered",
+  "text": "On write. The worker fans the post out to all the followers' cached feeds. We have twenty reads per post, so reads must be cheap, even if one post means two hundred writes."
+ },
+ {
+  "point": "fan-out",
+  "expect": "covered",
+  "text": "I'd use a hybrid. Normal accounts get pushed into follower feeds when they post, big accounts are pulled at read time. Reads dominate, but it is two code paths to maintain."
+ },
+ {
+  "point": "fan-out",
+  "expect": "vague",
+  "text": "When the user opens the app, I collect the latest posts of everyone they follow."
+ },
+ {
+  "point": "fan-out",
+  "expect": "vague",
+  "text": "We do it at the time of posting."
+ },
+ {
+  "point": "fan-out",
+  "expect": "missed",
+  "text": "The post is saved in the database and we use a load balancer so it scales."
+ }
+]

@@ -1,0 +1,538 @@
+{
+  "id": "twitter",
+  "focus": [
+    "latency",
+    "availability",
+    "consistency"
+  ],
+  "features": [
+    {
+      "text": "Create a post.",
+      "kind": "core",
+      "note": "Without posts, there is nothing to read."
+    },
+    {
+      "text": "Follow and unfollow an account.",
+      "kind": "core",
+      "note": "Following decides whose posts appear in each feed."
+    },
+    {
+      "text": "Load the home feed.",
+      "kind": "core",
+      "note": "This is most of the traffic, by far."
+    },
+    {
+      "text": "Delete a post.",
+      "kind": "ours",
+      "note": "Easy to forget. A post can be in many feeds, and a deleted one must not be shown again."
+    },
+    {
+      "text": "Ranking the feed.",
+      "kind": "extra",
+      "note": "If you add it, each feed load needs more work, because the best order depends on the reader."
+    },
+    {
+      "text": "Likes, replies and reposts.",
+      "kind": "extra",
+      "note": "If you add them, popular posts get many writes to the same counter."
+    },
+    {
+      "text": "Direct messages.",
+      "kind": "extra",
+      "note": "If you add them, you need a separate design for private delivery."
+    },
+    {
+      "text": "Search and trends.",
+      "kind": "extra",
+      "note": "If you add them, you need a separate search system for all posts."
+    }
+  ],
+  "features_write": "What are the functional requirements, and what would you leave out of scope?",
+  "goals": [
+    {
+      "kind": "scalability",
+      "ask": "How many years of posts should the design hold?",
+      "options": [
+        {
+          "text": "1 year",
+          "keep": "Storage for 1 year",
+          "effect": "Less to store, but you must plan again soon.",
+          "fit": "fine",
+          "sets": {
+            "years_kept": 1
+          }
+        },
+        {
+          "text": "5 years",
+          "keep": "Storage for 5 years",
+          "effect": "Long enough to show what grows, without guessing too far ahead.",
+          "fit": "ours",
+          "sets": {
+            "years_kept": 5
+          }
+        },
+        {
+          "text": "10 years",
+          "keep": "Storage for 10 years",
+          "effect": "Safer, but a forecast that far ahead is likely to be wrong.",
+          "fit": "fine",
+          "sets": {
+            "years_kept": 10
+          }
+        }
+      ]
+    },
+    {
+      "kind": "performance",
+      "ask": "We expect about {posts_per_day} new posts and {loads_per_day} feed loads a day. Is this app read-heavy or write-heavy?",
+      "options": [
+        {
+          "text": "Read-heavy",
+          "keep": "Optimise for feed loads",
+          "effect": "People open their feed far more often than they post, so make each feed load cheap.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "Write-heavy",
+          "keep": "Optimise for new posts",
+          "effect": "People open their feed far more often than they post. But one post must reach many feeds, so keep an eye on the work behind each write.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "Balanced",
+          "keep": "Reads and writes are equal",
+          "effect": "Some systems are. Here, people open their feed far more often than they post.",
+          "fit": "poor",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "latency",
+      "ask": "What server-side p95 latency would you target for the first page of a feed?",
+      "options": [
+        {
+          "text": "Under 3 seconds",
+          "keep": "p95 feed latency under 3 seconds",
+          "effect": "Users open their feed many times a day, and would wait each time.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "Under 1 second",
+          "keep": "p95 feed latency under 1 second",
+          "effect": "Users notice it, but it is easier to reach. It leaves more time to build each feed.",
+          "fit": "fine",
+          "sets": {}
+        },
+        {
+          "text": "Under 300 ms",
+          "keep": "p95 feed latency under 300 ms",
+          "effect": "The feed feels quick. To meet it, a load must need few queries, or run them in parallel.",
+          "fit": "ours",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "availability",
+      "ask": "What availability target would you set for loading the feed?",
+      "options": [
+        {
+          "text": "99%",
+          "keep": "99% availability for the feed",
+          "effect": "That allows about {down_two} minutes of downtime a month, which is over 7 hours.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "99.9%",
+          "keep": "99.9% availability for the feed",
+          "effect": "That allows about {down_three} minutes of downtime a month. Every component needs redundancy.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "99.99%",
+          "keep": "99.99% availability for the feed",
+          "effect": "That allows about {down_four} minutes of downtime a month. One slow failover can use most of it, so it costs much more.",
+          "fit": "fine",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "reliability",
+      "ask": "One server fails at peak. What should users see?",
+      "options": [
+        {
+          "text": "An error, until it is repaired",
+          "keep": "A failure stops the feed",
+          "effect": "One failed server would stop the feed for everyone who depends on it.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "A feed that still loads, even if it is slightly old",
+          "keep": "The feed still loads when a server fails",
+          "effect": "A slightly old feed is better than an error. This needs redundancy, with no single point of failure.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "Nothing, until every post is up to date",
+          "keep": "No feed until it is fully up to date",
+          "effect": "Users would rather see most of the posts now than wait for all of them.",
+          "fit": "poor",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "durability",
+      "ask": "A user sees that their post was published. Can that post be lost?",
+      "options": [
+        {
+          "text": "Yes, they can write it again",
+          "keep": "Losing a post is acceptable",
+          "effect": "Users expect a published post to stay. Many don't keep a copy.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "Only the last few seconds of posts",
+          "keep": "The last few seconds of posts may be lost",
+          "effect": "Followers may already have seen that post. Losing it looks like a serious fault.",
+          "fit": "poor",
+          "sets": {}
+        },
+        {
+          "text": "No",
+          "keep": "No published post is ever lost",
+          "effect": "A feed can be rebuilt from posts, but nothing can rebuild a post. Replicate each post before you confirm it. In interview terms, the RPO for posts is zero.",
+          "fit": "ours",
+          "sets": {}
+        }
+      ]
+    },
+    {
+      "kind": "consistency",
+      "ask": "How soon must followers see a new post?",
+      "options": [
+        {
+          "text": "Immediately",
+          "keep": "Followers see a post immediately",
+          "effect": "Fan-out on read can do this, because it builds each feed from the latest posts. With fan-out on write, updating every feed takes time, and the author shouldn't wait for it.",
+          "fit": "fine",
+          "sets": {}
+        },
+        {
+          "text": "Within about 5 seconds",
+          "keep": "Followers see a post within 5 seconds",
+          "effect": "Followers hardly notice the delay, so this work can happen after the post is saved. This is eventual consistency. Authors must still see their own post at once, which is called read-your-writes consistency.",
+          "fit": "ours",
+          "sets": {}
+        },
+        {
+          "text": "Within an hour",
+          "keep": "Followers see a post within an hour",
+          "effect": "People follow news and conversations as they happen, so an hour is too old.",
+          "fit": "poor",
+          "sets": {}
+        }
+      ]
+    }
+  ],
+  "goals_write": {
+    "ask": "Which non-functional requirement matters most here, and how does it shape the design?",
+    "good_answer": [
+      "I named one requirement, not all of them",
+      "I said what users experience if we miss it",
+      "I said what it changes in the design, such as redundancy or doing work after the post is saved"
+    ]
+  },
+  "numbers": [
+    {
+      "id": "down_two",
+      "name": "Minutes of downtime a month at 99%",
+      "formula": "30 * 24 * 60 * (1 - 0.99)",
+      "unit": "minutes",
+      "decision": "Shown beside the choice."
+    },
+    {
+      "id": "down_three",
+      "name": "Minutes of downtime a month at 99.9%",
+      "formula": "30 * 24 * 60 * (1 - 0.999)",
+      "unit": "minutes",
+      "decision": "Shown beside the choice."
+    },
+    {
+      "id": "down_four",
+      "name": "Minutes of downtime a month at 99.99%",
+      "formula": "30 * 24 * 60 * (1 - 0.9999)",
+      "unit": "minutes",
+      "decision": "Shown beside the choice."
+    },
+    {
+      "id": "peak_total",
+      "name": "Peak QPS (reads + writes)",
+      "formula": "posts_busy + loads_busy",
+      "unit": "QPS",
+      "decision": "Sizes the app servers."
+    },
+    {
+      "id": "loads_per_day",
+      "name": "Feed loads per day",
+      "formula": "posts_per_day * loads_per_post",
+      "unit": "loads",
+      "decision": "Shows whether the app is read-heavy."
+    },
+    {
+      "id": "cache_work",
+      "name": "Cache QPS with fan-out on write",
+      "formula": "feed_updates + 2 * loads_busy",
+      "unit": "QPS",
+      "decision": "Shows how many cache servers fan-out on write needs."
+    },
+    {
+      "id": "largest_seconds",
+      "name": "Time to update every feed for the largest account",
+      "formula": "largest / limit_cache",
+      "unit": "seconds",
+      "decision": "Shows whether large accounts need another plan."
+    },
+    {
+      "id": "server_gb",
+      "name": "Storage we allow on one database server",
+      "formula": "2000",
+      "unit": "GB",
+      "decision": "Keeps backups and restores fast."
+    },
+    {
+      "id": "fresh_updates",
+      "name": "Feed updates one cache server can do in 5 seconds",
+      "formula": "limit_cache * 5",
+      "unit": "updates",
+      "decision": "Shows how many followers one post can reach in time."
+    }
+  ],
+  "inputs": [
+    {
+      "id": "posts_per_day",
+      "low": 1000,
+      "high": 1000000000.0
+    },
+    {
+      "id": "loads_per_post",
+      "low": 1,
+      "high": 1000
+    },
+    {
+      "id": "followers",
+      "low": 1,
+      "high": 10000
+    },
+    {
+      "id": "busy_factor",
+      "low": 1,
+      "high": 20
+    },
+    {
+      "id": "years_kept",
+      "low": 1,
+      "high": 50
+    },
+    {
+      "id": "bytes_per_post",
+      "low": 100,
+      "high": 10000
+    }
+  ],
+  "sheet": {
+    "figures": [
+      {
+        "id": "peak_total",
+        "steps": [
+          "posts_average",
+          "posts_busy",
+          "loads_busy",
+          "peak_total"
+        ],
+        "drives": "How many app servers you need. In our model, one handles about {limit_service} QPS"
+      },
+      {
+        "id": "build_queries",
+        "steps": [
+          "loads_busy",
+          "build_queries"
+        ],
+        "drives": "Whether the database can build each feed when it is opened"
+      },
+      {
+        "id": "cache_work",
+        "steps": [
+          "posts_busy",
+          "loads_busy",
+          "feed_updates",
+          "cache_work"
+        ],
+        "drives": "How many cache servers you need to update feeds and load them"
+      },
+      {
+        "id": "storage_gb",
+        "steps": [
+          "posts_total",
+          "storage_gb"
+        ],
+        "drives": "Whether the posts must be sharded"
+      }
+    ],
+    "matter": "The second and third lines are two ways to fill a feed. Fan-out on read builds a feed when a user opens it. Fan-out on write adds each new post to its followers' feeds. Compare each line with what one server can handle, not with each other, because a cache handles far more QPS than a database.",
+    "skip": [
+      {
+        "name": "Photo storage",
+        "why": "Photos need far more room than text, so they go to object storage whatever the exact number is."
+      },
+      {
+        "name": "Cache memory",
+        "why": "You need it only if you keep feeds in a cache. Then multiply the number of active users by the size of one feed."
+      },
+      {
+        "name": "Totals per month",
+        "why": "They change no decision. Servers are sized for the peak second."
+      }
+    ],
+    "readings": [
+      {
+        "id": "build",
+        "experienced": false,
+        "ask": "With fan-out on read, the database gets about {build_queries} QPS at peak. What does that tell you?",
+        "given": "We assume about {queries_per_load} database queries for each feed, whatever the number of followers. In our model, one database handles about {limit_database} QPS.",
+        "amount": "build_queries",
+        "limit": "limit_database",
+        "within": "One database can handle these queries, so traffic is no reason to avoid fan-out on read. It is the simpler method. Storage is a separate question.",
+        "near": "That is close to one database's limit. It may be enough for now, but plan for more feed loads.",
+        "keep_near": "With fan-out on read, the queries are close to one database's limit",
+        "over": "That is more than one database can handle. You could add shards and a cache, or use fan-out on write. Each has a cost.",
+        "options": [
+          {
+            "means": "never",
+            "text": "We need more storage",
+            "say": "QPS says how busy the database is, not how much it stores. Storage comes from the number of posts and the size of each.",
+            "keep": ""
+          },
+          {
+            "means": "within",
+            "text": "One database can handle the queries",
+            "say": "",
+            "keep": "With fan-out on read, one database can handle the queries"
+          },
+          {
+            "means": "over",
+            "text": "One database can't handle the queries",
+            "say": "",
+            "keep": "With fan-out on read, one database can't handle the queries"
+          }
+        ]
+      },
+      {
+        "id": "updates",
+        "experienced": false,
+        "ask": "With fan-out on write, the cache gets about {cache_work} QPS at peak. What does that tell you?",
+        "given": "That is one update for each follower of each new post, plus two lookups for each feed load. In our model, one cache server handles about {limit_cache} QPS.",
+        "amount": "cache_work",
+        "limit": "limit_cache",
+        "within": "One cache server can handle this. You still need a second one in case it fails.",
+        "near": "That is close to one cache server's limit. One may be enough for now, but plan to split the feeds across more. You also need a spare in case one fails.",
+        "keep_near": "With fan-out on write, the cache is close to one server's limit",
+        "over": "That is more than one cache server can handle, so split the feeds across several.",
+        "options": [
+          {
+            "means": "within",
+            "text": "One cache server can handle it",
+            "say": "",
+            "keep": "With fan-out on write, one cache server can handle the QPS"
+          },
+          {
+            "means": "never",
+            "text": "We need more app servers",
+            "say": "App servers are sized by the requests that users send. This is the work that the cache does behind them.",
+            "keep": ""
+          },
+          {
+            "means": "over",
+            "text": "The feeds need several cache servers",
+            "say": "",
+            "keep": "With fan-out on write, the feeds need several cache servers"
+          }
+        ]
+      },
+      {
+        "id": "storage",
+        "experienced": false,
+        "ask": "After {years_kept} years, the posts need about {storage_gb} GB. What does that tell you?",
+        "given": "We allow {server_gb} GB on one database server, so that backups and restores stay fast. The total is for one copy. Each replica needs the same space again, on another server.",
+        "amount": "storage_gb",
+        "limit": "server_gb",
+        "within": "They fit on one server, so storage is no reason to shard yet.",
+        "near": "That is close to the limit. One server may be enough for now, but plan to shard as posts grow.",
+        "keep_near": "The posts are close to one server's storage limit",
+        "over": "This is more than one server should hold, so the posts must be sharded. The shard key is hard to change later, so choose it with care.",
+        "options": [
+          {
+            "means": "over",
+            "text": "The posts must be sharded",
+            "say": "",
+            "keep": "The posts must be sharded"
+          },
+          {
+            "means": "never",
+            "text": "We need more app servers",
+            "say": "App servers are stateless, so they don't store posts. Storage has no effect on QPS.",
+            "keep": ""
+          },
+          {
+            "means": "within",
+            "text": "The posts fit on one server",
+            "say": "",
+            "keep": "The posts fit on one database server"
+          }
+        ]
+      },
+      {
+        "id": "large",
+        "experienced": true,
+        "ask": "One account has {largest} followers. With fan-out on write, can one cache server update all their feeds within 5 seconds?",
+        "given": "We use our own 5-second target here, whatever you chose earlier. In our model, one cache server can do about {fresh_updates} feed updates in that time.",
+        "amount": "largest",
+        "limit": "fresh_updates",
+        "within": "One cache server can do that in time.",
+        "near": "One cache server can only just do that in time.",
+        "keep_near": "The largest account is close to the limit",
+        "over": "It would need about {largest_seconds} seconds, and other posts would wait behind this one. More servers would help, but only a few accounts need them. So very large accounts usually get a different plan.",
+        "options": [
+          {
+            "means": "within",
+            "text": "Yes, like any other account",
+            "say": "",
+            "keep": "With fan-out on write, large accounts need no special plan"
+          },
+          {
+            "means": "over",
+            "text": "No, very large accounts need another plan",
+            "say": "",
+            "keep": "With fan-out on write, very large accounts need another plan"
+          },
+          {
+            "means": "never",
+            "text": "Yes, if we add app servers",
+            "say": "App servers aren't the limit here. The time goes into updating {largest} feeds.",
+            "keep": ""
+          }
+        ]
+      }
+    ]
+  }
+}

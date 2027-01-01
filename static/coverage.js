@@ -35,7 +35,7 @@ async function showCoverage() {
     const item = element("li", mark ?? "missed"), head = element("p", "skill-head");
     head.append(element("span", "", p.name), element("span", "", `${MARKED[mark] ?? "Not discussed"}${help && `, ${help}`}`));
     item.append(head);
-    if ((mark !== "covered" || talk.helped[p.id] > 2) && problem.guided) item.append(practise(p.number, p.step, p.first));
+    if ((mark !== "covered" || talk.helped[p.id] > 2) && p.number <= problem.steps) item.append(practise(p.number, p.step, p.first));
     return item;
   }));
   $("coverage").hidden = false;

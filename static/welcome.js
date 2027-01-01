@@ -117,6 +117,7 @@ function plan(focus = true) {
     return [heading, el("p", problem.brief, "lead"), el("h3", "Your level"), levels,
       el("p", choices.level === suggested ? `We suggest this one. ${reason}` : `You chose this one. We suggested ${LEVELS[suggested]}.`, "why"),
       ...(problem.guided ? [] : [el("p", "Building it step by step isn't ready yet. Today you can describe your whole design in Interview mode, by voice or text, and defend it.", "note")]),
+      ...(problem.guided && problem.steps < 10 ? [el("p", `The first ${problem.steps} of ten steps are ready. Interview mode covers the design and its failures.`, "note")] : []),
       go, button("Change my answers", () => question(0), "quiet")];
   }, focus);
 }

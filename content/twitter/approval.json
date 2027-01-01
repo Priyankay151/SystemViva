@@ -1,0 +1,18 @@
+{
+  "requirements": {
+    "fingerprint": "71c7a36041c38c0b871b78b8eb2a98733a58bb07fa879d7348aea2787110ecc1",
+    "date": "2027-01-01"
+  },
+  "interview": {
+    "fingerprint": "35096435f11b2a5fce98a21991a5c4c85329c4ea8a6d746510d420a324c021f7",
+    "date": "2027-01-01"
+  },
+  "practice": {
+    "fingerprint": "c09ba530a9cb51ffa638557b96610418705c01389606c4056d52b35d64d145c6",
+    "date": "2027-01-01"
+  },
+  "practice-design": {
+    "fingerprint": "391c88c07151c32fee589c011c5bac8772c9b14ac7a9077606ee33f8e9e4da88",
+    "date": "2027-01-01"
+  }
+}

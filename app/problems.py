@@ -10,6 +10,7 @@ class Problem(BaseModel):
     id: str
     title: str
     brief: str  # shown to the learner and given to the interviewer
+    steps: int = 0  # how many of the ten guided steps are ready
     guided: bool = False  # true once the owner has approved its steps; see practice.py
     followups: bool = False  # true once the owner has approved its interview questions; see interview.py
     needs: list[str]  # never name a component here: it would give away the design
@@ -34,13 +35,15 @@ PROBLEMS = {p.id: p for p in [
     ),
     Problem(
         id="twitter", title="Twitter app",
-        brief="Design an app where people post short messages and read a feed from the people they follow.",
-        needs=["Post a short message, sometimes with a photo",
-               "Open a home feed with the latest posts from people you follow",
-               "Feeds are read far more often than posts are written",
+        brief="Design an app where people publish short posts and read a home feed from the accounts they follow.",
+        needs=["Create a short post, sometimes with a photo",
+               "Follow other accounts",
+               "Load a home feed with the newest posts from the accounts you follow",
+               "Delete your own post",
+               "Feeds are loaded far more often than posts are created",
                "Some accounts have millions of followers"],
-        # 49 feed reads for each post. Also an assumption.
-        actions=[Action(name="Post a message", rps=30, writes=True), Action(name="Read the feed", rps=1470)],
+        # Peak QPS, worked out in content/twitter/pack.json. A test keeps the two in step.
+        actions=[Action(name="Create a post", rps=174, writes=True, reaches=200), Action(name="Load the home feed", rps=3472, builds=20)],
     ),
 ]}
 DEFAULT = "url-shortener"
