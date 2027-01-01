@@ -222,6 +222,15 @@ def test_fan_out_on_read_needs_many_database_queries():
     assert any("built when it is opened" in n for n in result.notes)
 
 
+def test_a_cache_in_front_of_the_database_gets_every_lookup():
+    graph = draw("users > app > db", "app > redis", app=3, db=1)
+    graph.node("db").shards, graph.node("redis").type, graph.node("redis").replicas = 5, "cache", 1
+    one = simulate(graph, TWITTER)
+    assert one.nodes["redis"].load > 3472 * 20 and one.nodes["redis"].status == "overloaded" and one.success_rate < 0.99
+    graph.node("redis").replicas = 3
+    assert simulate(graph, TWITTER).success_rate == simulate(graph, TWITTER, killed=["redis"]).success_rate == 1
+
+
 def test_losing_the_prepared_feeds_overloads_the_database():
     lost = simulate(draw(*WRITE, app=3, feeds_cache=1, db=1), TWITTER, killed=["feeds_cache"])
     assert lost.nodes["db"].load == 174 + 3472 * 20 and lost.success_rate < 0.1

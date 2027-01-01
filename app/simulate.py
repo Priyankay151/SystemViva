@@ -8,7 +8,7 @@ It follows each thing users do, such as "Create a short URL", from the user to w
 - A healthy cache answers CACHE_HIT of the reads. It never helps a write, and it is not a safe place to keep data.
 - In a feed app, workers that fill a cache prepare every follower's feed when someone posts (fan-out on write), so one
   post is many cache writes. Without them, each feed is built from the database when it is opened, which costs many
-  queries (fan-out on read). If those workers are overloaded, feeds fall further and further behind, so that counts.
+  queries (fan-out on read), and a cache in front of it gets one lookup for each of them. If those workers are overloaded, feeds fall further and further behind, so that counts.
 - With several cache servers, each prepared feed is kept on two of them, so losing one loses no feeds. Every feed update
   is then written twice.
 - Photos and other files kept beside a database are shown, but their traffic isn't counted.
@@ -239,7 +239,7 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
 
     def cached(i: str, a: Action) -> bool:
         """Does a cache beside this part answer most of its reads?"""
-        return not a.writes and any(kind[t] == "cache" and up[t] and sum(load[i]) <= limit_of_cache(t)
+        return not a.writes and any(kind[t] == "cache" and up[t] and sum(amount * copies_of(i, t, b) for amount, b in zip(load[i], actions)) <= limit_of_cache(t)
                                     for t in needed(i, a))
 
     def prepared(i: str, a: Action) -> bool:
@@ -253,7 +253,7 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
             return jobs
         if a.writes and a.reaches and kind[i] == "worker" and kind[t] == "cache":
             return a.reaches / jobs
-        return a.builds if not a.writes and kind[t] == "database" and not prepared(i, a) else 1
+        return a.builds if not a.writes and kind[t] in ("database", "cache") and kind[i] != "cache" and not prepared(i, a) else 1
 
     def files(t: str) -> bool:
         """Photos and other files beside the data, or the CDN in front of them."""
@@ -405,7 +405,7 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
             notes += [f"Each feed is kept on two servers of {label[i]}, so losing one loses no feeds. Each update is written twice."
                       for i in order if kind[i] == "cache" and i in design.fed and part[i].replicas > 1]
         elif a.builds > 1 and any(kind[i] == "database" and sum(load[i]) for i in order) and not any(kind[i] == "cache" and i in design.fed for i in order):
-            notes.append(f"Each feed is built when it is opened. We count that as {a.builds} database queries, because it needs recent posts from many accounts.")
+            notes.append(f"Each feed is built when it is opened. We count that as {a.builds} database queries, because it needs recent posts from many accounts." + (" A cache in front of the database gets one lookup for each of them." if any(kind[i] == "cache" and sum(load[i]) for i in order) else ""))
     for i in order:
         both = [label[t] for t in dict.fromkeys(t for a in actions for t in design.uses(i, a)) if kind[t] == "database"]
         if len(both) > 1 and any(sum(kind[t] == "database" for t in design.uses(i, a)) > 1 for a in actions):

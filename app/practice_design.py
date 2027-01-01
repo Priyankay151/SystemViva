@@ -101,6 +101,8 @@ class Counts(BaseModel):
     lb: int = Field(ge=1, le=10_000_000)
     app: int = Field(ge=1, le=10_000_000)
     cache: int = Field(ge=0, le=10_000_000)  # 0 means there is no cache
+    queue: int = Field(default=0, ge=0, le=10_000_000)  # only where work happens after a write; see practice_feed.py
+    worker: int = Field(default=0, ge=0, le=10_000_000)
     db: int = Field(ge=1, le=10)
     shards: int = Field(ge=1, le=10_000_000)
 

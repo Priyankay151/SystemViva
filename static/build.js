@@ -81,7 +81,7 @@ function stepGuide() {
   const step = template[stage].sections.find((x) => x.name === sections[now]), first = screens.findIndex((s) => s.section === now) === state.at;
   const facts = {
     estimates: sheet.figures.map((f) => `${f.name} ${roughly(f)}`).join(", "),
-    design: state.counts ? Object.keys(PARTS).filter((p) => state.counts[p] && !(p === "shards" && state.counts[p] === 1)).map((p) => `${state.counts[p].toLocaleString("en")} ${state.counts[p] === 1 ? partName(p).toLowerCase().replace(/(balancer|server)s/, "$1") : partName(p).toLowerCase()}`).join(", ") : "your components and server counts",
+    design: state.counts ? Object.keys(PARTS).filter((p) => state.counts[p] && !(p === "shards" && state.counts[p] === 1)).map((p) => `${state.counts[p].toLocaleString("en")} ${state.counts[p] === 1 ? partName(p).toLowerCase().replace(/(balancer|server|worker)s/, "$1") : partName(p).toLowerCase()}`).join(", ") : "your components and server counts",
   };
   const uses = step.uses.replace(/\{(\w+)\}/g, (_, key) => facts[key]), box = el("details", "", "guide"), list = el("dl"), how = el("dd"), steps = el("ol");
   steps.append(...step.how.map((text) => el("li", text)));

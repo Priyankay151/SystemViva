@@ -1,0 +1,657 @@
+{
+  "id": "twitter",
+  "parts": [
+    {
+      "text": "Load balancer",
+      "kind": "core",
+      "note": "It spreads requests across the app servers, and stops sending traffic to one that fails."
+    },
+    {
+      "text": "App server",
+      "kind": "core",
+      "note": "It saves posts and returns feeds. Keep it stateless, so any server can handle any request."
+    },
+    {
+      "text": "Database",
+      "kind": "core",
+      "note": "It stores every post and follow durably. Feeds and cached copies can be rebuilt from it."
+    },
+    {
+      "text": "Cache",
+      "kind": "core",
+      "note": "It holds the prepared feeds in memory, and recent posts. Workers write to it, and each feed load reads from it.",
+      "instead": [
+        {
+          "amount": "by_read * cache_needed",
+          "kind": "ours",
+          "note": "It keeps recent posts in memory. Without it, the database gets about {build_queries} QPS at peak, so you would need more shards. Users read the same recent posts again and again, so most lookups are cache hits."
+        },
+        {
+          "amount": "by_read",
+          "kind": "extra",
+          "note": "It would keep recent posts in memory. Your database can already build every feed, so this can wait. Adding it isn't wrong."
+        }
+      ]
+    },
+    {
+      "text": "Message queue",
+      "kind": "core",
+      "note": "It holds each new post until a worker is free, so the author doesn't wait for the feed updates.",
+      "instead": [
+        {
+          "amount": "by_read",
+          "kind": "extra",
+          "note": "You build each feed when it is opened, so there are no feed updates to queue."
+        }
+      ]
+    },
+    {
+      "text": "Worker",
+      "kind": "core",
+      "note": "It takes a post from the queue, looks up the author's followers, and adds the post to their feeds.",
+      "instead": [
+        {
+          "amount": "by_read",
+          "kind": "extra",
+          "note": "You build each feed when it is opened, so there is no work to do after a post is saved."
+        }
+      ]
+    },
+    {
+      "text": "Object storage",
+      "kind": "ours",
+      "note": "It stores the photos. They need about {photos_gb_day} GB each day, far more than the text, and a database is an expensive place for large files."
+    },
+    {
+      "text": "CDN",
+      "kind": "ours",
+      "note": "It serves photos from a location near each user, so most downloads never reach your servers."
+    },
+    {
+      "text": "Search index",
+      "kind": "extra",
+      "note": "You left out search, so you don't need this yet.",
+      "instead": [
+        {
+          "amount": "kept_7",
+          "kind": "ours",
+          "note": "You chose to support search. It finds posts by their words, which your database is slow at. It needs its own sizing, so we leave it out of the counts."
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "fanout",
+      "section": "High-level design",
+      "first": true,
+      "ask": "One new post must appear in about {followers} feeds. When do you do that work?",
+      "given": "At peak, building feeds when they are opened needs about {build_queries} database QPS, and one database server handles about {limit_database}. Updating feeds when someone posts needs about {cache_work} cache QPS, and one cache server handles about {limit_cache}. Your largest account has {largest} followers.",
+      "given_also": [
+        {
+          "amount": "immediate",
+          "say": "You also chose that followers see a new post immediately."
+        }
+      ],
+      "options": [
+        {
+          "text": "When a user opens their feed (fan-out on read)",
+          "keep": "Fan-out on read",
+          "effect": "It is the simplest method, and new posts appear at once. The trade-off is about {queries_per_load} database queries for each feed load, which makes it harder to keep latency low. With your traffic, one database server can't handle them, so you need more shards, or a cache in front of the database.",
+          "fit": "fine",
+          "instead": [
+            {
+              "amount": "read_close",
+              "fit": "ours",
+              "effect": "It is the simplest method, and new posts appear at once. The queries are right around what one database server can handle, so you can start here with no queue and no workers. The trade-off is that you have little room to grow, so plan for a cache or more shards."
+            },
+            {
+              "amount": "read_simple",
+              "fit": "ours",
+              "effect": "It is the simplest method, and new posts appear at once. One database server can handle these queries, so you need no queue and no workers. The trade-off is that each load does more work, so plan to change this if feed loads grow."
+            },
+            {
+              "amount": "immediate",
+              "fit": "ours",
+              "effect": "It builds each feed from the latest posts, so it is the only one of the three that meets your target. The trade-off is about {queries_per_load} database queries for each feed load. With your traffic, one database server can't handle them, so you need more shards, or a cache in front of the database."
+            }
+          ],
+          "also": [
+            {
+              "amount": "kept_4",
+              "say": "You chose a ranked feed. The best order depends on the reader, so you still rank the posts when the feed is opened."
+            }
+          ],
+          "method": "read"
+        },
+        {
+          "text": "When someone posts (fan-out on write)",
+          "keep": "Fan-out on write",
+          "effect": "Each feed is ready before it is opened, so a load needs only about two lookups, which keeps latency low. The trade-off is one update for each follower, and a delay of a few seconds. An account with {largest} followers needs {largest} updates for one post, so you need a plan for such accounts.",
+          "fit": "fine",
+          "instead": [
+            {
+              "amount": "immediate",
+              "fit": "possible",
+              "effect": "Each feed is ready before it is opened, so a load needs only about two lookups."
+            },
+            {
+              "amount": "read_simple",
+              "fit": null,
+              "effect": "Loads are fast. But your traffic is low enough to build each feed when it is opened, so a queue, workers and prepared feeds are extra components to operate."
+            }
+          ],
+          "also": [
+            {
+              "amount": "kept_4",
+              "say": "You chose a ranked feed. The best order depends on the reader, so you still rank the posts when the feed is opened."
+            },
+            {
+              "amount": "immediate",
+              "say": "But you chose that followers see a post immediately, and this method adds a delay of a few seconds. You would have to change that target."
+            }
+          ],
+          "method": "write"
+        },
+        {
+          "text": "Both: when someone posts, except for very large accounts",
+          "keep": "Fan-out on write, except for very large accounts",
+          "effect": "Most feeds are ready before they are opened, so a load needs only a few lookups, which keeps latency low. An account with {largest} followers would need {largest} updates for one post. So you add posts from such accounts when a feed is opened. The trade-off is two code paths, and a delay of a few seconds for most posts.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "immediate",
+              "fit": "possible",
+              "effect": "Most feeds are ready before they are opened, so a load needs only a few lookups."
+            },
+            {
+              "amount": "read_simple",
+              "fit": "fine",
+              "effect": "It works at very large scale. But your traffic is low enough to build each feed when it is opened, so this is more to build and operate than you need."
+            }
+          ],
+          "also": [
+            {
+              "amount": "kept_4",
+              "say": "You chose a ranked feed. The best order depends on the reader, so you still rank the posts when the feed is opened."
+            },
+            {
+              "amount": "immediate",
+              "say": "But you chose that followers see a post immediately, and this method adds a delay of a few seconds. You would have to change that target."
+            }
+          ],
+          "method": "both"
+        }
+      ]
+    },
+    {
+      "id": "confirm",
+      "section": "High-level design",
+      "ask": "When do you tell the author that the post is published?",
+      "given": "Copying a post from the primary database to its standby takes a moment. We assume about 1 second.",
+      "options": [
+        {
+          "text": "After the primary database has it",
+          "keep": "Confirm after the primary has it",
+          "effect": "This is asynchronous replication. Writes are faster, but there is replication lag. With a lag of 1 second, losing one primary could lose about {at_risk} new posts at peak, and nothing can rebuild a post.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "few_posts",
+              "fit": null,
+              "effect": "This is asynchronous replication. Writes are faster, but there is replication lag. If the primary fails, you lose any post from the last second, and nothing can rebuild it."
+            }
+          ]
+        },
+        {
+          "text": "After the primary and a standby have it",
+          "keep": "Confirm after the primary and a standby have it",
+          "effect": "This is synchronous replication. If the primary fails a moment later, the post is still safe. The trade-off is slightly higher write latency. And if the only standby fails, new posts must wait until you replace it, or you accept the risk of losing some.",
+          "fit": "ours",
+          "also": [
+            {
+              "amount": "prepared",
+              "say": "The feeds can be updated after that, because you can rebuild them from the posts."
+            }
+          ]
+        },
+        {
+          "text": "After it is in every follower's feed",
+          "keep": "Confirm after every feed is updated",
+          "effect": "The author would wait for every feed update, and the more followers they have, the longer they wait. Feeds can be rebuilt from the posts, so update them after you confirm.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "by_read",
+              "fit": null,
+              "effect": "You build each feed when it is opened, so the author would wait until every follower opens the app."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "own_post",
+      "section": "High-level design",
+      "experienced": true,
+      "only_if": "prepared",
+      "ask": "An author publishes a post and opens their feed at once. The workers haven't reached it yet. What do you do?",
+      "options": [
+        {
+          "text": "Nothing, it appears within a few seconds",
+          "keep": "Authors wait a few seconds for their own post",
+          "effect": "An author who can't see their own post may think that it was lost, and post it again.",
+          "fit": "poor"
+        },
+        {
+          "text": "Add it to the author's own feed before you confirm",
+          "keep": "New posts go into the author's own feed first",
+          "effect": "This is read-your-writes consistency. It is one extra feed update, and the followers' feeds are still updated later. The trade-off is a little more write latency. If this update fails, still confirm the post, because it is already saved.",
+          "fit": "ours"
+        },
+        {
+          "text": "Let the client show the post that it just sent",
+          "keep": "The client shows the author's new post",
+          "effect": "It looks instant, with no extra work on the server. But if the author opens the app on another device, the post may be missing for a few seconds.",
+          "fit": "fine"
+        }
+      ]
+    },
+    {
+      "id": "photo",
+      "section": "High-level design",
+      "ask": "Suppose the photos are in object storage. How should they reach users?",
+      "options": [
+        {
+          "text": "Through the app servers",
+          "keep": "Photos: through the app servers",
+          "effect": "Every download would use the app servers' bandwidth. They are sized for small requests, not for large files.",
+          "fit": "poor"
+        },
+        {
+          "text": "Through a CDN",
+          "keep": "Photos: through a CDN",
+          "effect": "A CDN keeps copies near users, so photos load faster and most downloads never reach the object storage. The trade-off is one more service to pay for.",
+          "fit": "ours",
+          "also": [
+            {
+              "amount": "kept_3",
+              "say": "When a post is deleted, remove its photo from the CDN too."
+            }
+          ]
+        },
+        {
+          "text": "Directly from object storage",
+          "keep": "Photos: directly from object storage",
+          "effect": "This works, and it keeps large files away from the app servers. But users who are far away get higher latency, and a popular photo is downloaded from there each time.",
+          "fit": "fine"
+        }
+      ]
+    },
+    {
+      "id": "large",
+      "section": "Choices",
+      "only_if": "by_write",
+      "ask": "An account with {largest} followers publishes a post. What would you do about it?",
+      "given": "One cache server handles about {limit_cache} updates a second. It would need about {largest_seconds} seconds for this post alone, while other posts wait.",
+      "options": [
+        {
+          "text": "Add more workers and cache servers",
+          "keep": "Large accounts: more servers",
+          "effect": "More servers finish sooner. But you would pay for them all day, for a few posts from a few accounts.",
+          "fit": "possible"
+        },
+        {
+          "text": "Add their posts when a feed is opened",
+          "keep": "Large accounts: fan-out on read",
+          "effect": "Leave very large accounts out of fan-out on write. Keep their recent posts in a cache, and merge them into a feed when a follower opens it. The trade-off is two code paths, and a little more work on each load.",
+          "fit": "ours"
+        },
+        {
+          "text": "Give large accounts their own queue",
+          "keep": "Large accounts: a separate queue",
+          "effect": "Other posts no longer wait behind this one. But its followers may see the post a minute or two late, and every feed update must still be done.",
+          "fit": "fine"
+        }
+      ]
+    },
+    {
+      "id": "cutoff",
+      "section": "Choices",
+      "experienced": true,
+      "only_if": "by_both",
+      "ask": "Which accounts do you leave out of fan-out on write?",
+      "given": "We use our own target here: a post reaches its followers within 5 seconds. In that time, one cache server can do about {fresh_updates} feed updates.",
+      "options": [
+        {
+          "text": "Every account with more followers than average",
+          "keep": "Fan-out on write skips every account above average",
+          "effect": "Most feeds would then need posts from many such accounts. Each load would do almost as much work as fan-out on read.",
+          "fit": "poor"
+        },
+        {
+          "text": "Accounts with too many followers to update in time",
+          "keep": "Fan-out on write skips accounts too large to update in time",
+          "effect": "Work back from the target. The cache is also busy with other posts, so set the limit well below {fresh_updates} followers for each cache server. Adjust it when you can measure the delay. The trade-off is that someone must keep checking this limit.",
+          "fit": "ours"
+        },
+        {
+          "text": "Only the largest account",
+          "keep": "Fan-out on write skips only the largest account",
+          "effect": "An account with 1 million followers has the same problem. One cache server would need about {million_seconds} seconds for each of its posts.",
+          "fit": "poor"
+        }
+      ]
+    },
+    {
+      "id": "popular",
+      "section": "Choices",
+      "only_if": "by_read",
+      "ask": "An account with {largest} followers publishes a post. What changes in your design?",
+      "given": "At peak, users load about {loads_busy} feeds a second, and many of them may follow this account. One database server handles about {limit_database} QPS.",
+      "options": [
+        {
+          "text": "Nothing, because there are no feeds to update",
+          "keep": "Large accounts: no special plan",
+          "effect": "Publishing the post costs nothing extra. But many followers open the app soon after, and every load reads the same few posts. That can overload the shard that holds them, which is called a hot shard.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "1 - hot",
+              "fit": "ours",
+              "effect": "Publishing the post costs nothing extra. Many loads then read the same few posts, but one shard can handle that with your traffic. The trade-off is that you must watch for a hot shard as feed loads grow."
+            }
+          ]
+        },
+        {
+          "text": "Cache this account's recent posts",
+          "keep": "Large accounts: cache their recent posts",
+          "effect": "Many loads read the same few posts, so a cached copy takes that work away from the database. The trade-off is one more copy to keep up to date.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "1 - hot",
+              "fit": "fine",
+              "effect": "It works. But one shard can already handle these reads with your traffic, so this can wait."
+            }
+          ],
+          "also": [
+            {
+              "amount": "kept_3",
+              "say": "When a post is deleted, remove the cached copy too."
+            }
+          ]
+        },
+        {
+          "text": "Add the post to every follower's feed",
+          "keep": "Large accounts: fan-out on write",
+          "effect": "This is the account where that costs most: {largest} updates for one post. Designs that use both methods do the opposite, and leave such accounts out of fan-out on write.",
+          "fit": "poor"
+        }
+      ]
+    },
+    {
+      "id": "parallel",
+      "section": "Choices",
+      "experienced": true,
+      "only_if": "by_read",
+      "ask": "Each feed load needs the results of about {queries_per_load} queries. How do you keep its latency low?",
+      "given": "Suppose that a typical query takes about 10 ms, and a slow one takes 200 ms. We use our own target here: a server-side p95 under 300 ms for the whole load.",
+      "options": [
+        {
+          "text": "Run the queries one after another",
+          "keep": "Queries: one after another",
+          "effect": "The times add up, so {queries_per_load} typical queries take about {sequence_ms} ms. One slow query then takes you past the target.",
+          "fit": "poor"
+        },
+        {
+          "text": "Run the queries in parallel",
+          "keep": "Queries: in parallel, with a timeout",
+          "effect": "The load takes about as long as its slowest query, and not the sum of them all. The trade-off is that one slow query delays the whole feed. So set a timeout, and return the feed without the posts that are missing.",
+          "fit": "ours"
+        },
+        {
+          "text": "Show the last feed, and refresh it later",
+          "keep": "Queries: show the last feed first",
+          "effect": "The screen fills at once, even if a query is slow. But users first see old posts, and you must store the last feed for each of them.",
+          "fit": "fine",
+          "instead": [
+            {
+              "amount": "immediate",
+              "fit": "possible",
+              "effect": "The screen fills at once, even if a query is slow. But users first see old posts, and you chose that followers see a post immediately."
+            }
+          ],
+          "also": [
+            {
+              "amount": "kept_3",
+              "say": "Also check the stored feed for deleted posts before you show it."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "database",
+      "section": "Choices",
+      "ask": "Which kind of database would you choose for the posts?",
+      "given": "Your posts need about {storage_gb} GB, and we allow {server_gb} GB on one database server. With your traffic, your design needs {shards_needed} shards.",
+      "compare": [
+        "Finds one author's newest posts quickly",
+        "Never loses a confirmed post",
+        "Splits the data across servers for you"
+      ],
+      "options": [
+        {
+          "text": "Relational, such as PostgreSQL or MySQL",
+          "keep": "Database: relational",
+          "effect": "It is well known, and it handles every lookup with indexes. The trade-off is that your posts need {shards_needed} shards, and you would have to plan and operate the sharding.",
+          "fit": "fine",
+          "instead": [
+            {
+              "amount": "2 - shards_needed",
+              "fit": "ours",
+              "effect": "One server is enough, and a relational database handles every lookup with indexes. It also has transactions and joins. The trade-off is that you must plan the sharding yourself if the posts outgrow one server."
+            }
+          ],
+          "answers": [
+            "Yes, with an index on author and time",
+            "Yes, with synchronous replication",
+            "No. You do it yourself, or use an add-on such as Citus or Vitess"
+          ],
+          "choose_when": "The posts fit on one server, or you need joins and transactions."
+        },
+        {
+          "text": "Wide-column, such as Cassandra",
+          "keep": "Database: wide-column",
+          "effect": "It keeps each author's posts together in time order, and it splits them across servers for you. The trade-off is that it has no joins or unique constraints, so you plan a table for each lookup. Cassandra also has no primary and standby. It usually keeps three copies and confirms a write when two have it, so plan for three servers where you had two.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "2 - shards_needed",
+              "fit": "fine",
+              "effect": "It works. But one server is enough, so you don't need what it does best. The trade-off is that it has no joins, so you must plan a table for each lookup."
+            }
+          ],
+          "also": [
+            {
+              "amount": "other_key",
+              "say": "This needs the author ID as the key, and not the shard key that you chose in step 4."
+            }
+          ],
+          "answers": [
+            "Yes, each author's posts are stored together in time order",
+            "Yes, with quorum writes",
+            "Yes"
+          ],
+          "choose_when": "There is a lot of data, and you know the lookups in advance."
+        },
+        {
+          "text": "Key-value, such as DynamoDB",
+          "keep": "Database: key-value",
+          "effect": "With the author as the partition key and the time as the sort key, it finds an author's newest posts, and it splits the data for you. The trade-off is that you can search only by key, so each new lookup needs planning. DynamoDB is also tied to one cloud provider.",
+          "fit": "fine",
+          "also": [
+            {
+              "amount": "other_key",
+              "say": "This needs the author ID as the key, and not the shard key that you chose in step 4."
+            }
+          ],
+          "answers": [
+            "Yes, if the key has both the author and the time",
+            "Yes, it keeps copies in several data centres",
+            "Yes"
+          ],
+          "choose_when": "You want a managed service, and every lookup uses a key."
+        },
+        {
+          "text": "Document database, such as MongoDB",
+          "keep": "Database: document",
+          "effect": "It works. But each post is small and has the same few fields, so flexible documents add little here.",
+          "fit": "possible",
+          "answers": [
+            "Yes, with an index on author and time",
+            "Yes, with quorum writes",
+            "Yes, once you choose a shard key"
+          ],
+          "choose_when": "Records have many different shapes."
+        },
+        {
+          "text": "In-memory only, such as Redis",
+          "keep": "Database: in-memory only",
+          "effect": "It is very fast, but the newest posts can be lost when a server fails. It suits the prepared feeds, because you can rebuild them.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "by_read",
+              "fit": null,
+              "effect": "It is very fast, but the newest posts can be lost when a server fails. It suits cached copies, because the database still has the posts."
+            }
+          ],
+          "answers": [
+            "Yes, but every post must fit in memory",
+            "No, the newest writes can be lost",
+            "Yes, in cluster mode"
+          ],
+          "choose_when": "You can rebuild the data from somewhere else."
+        }
+      ]
+    },
+    {
+      "id": "stored",
+      "section": "Choices",
+      "only_if": "prepared",
+      "ask": "What does a prepared feed store for each post?",
+      "given": "We keep about {feed_length} posts in each feed. We assume about {bytes_per_post} bytes for a whole post, and {bytes_per_entry} bytes for its IDs.",
+      "options": [
+        {
+          "text": "A full copy of the post",
+          "keep": "Feeds store full copies of posts",
+          "effect": "A load needs no second lookup. But it takes about {copy_times} times the memory.",
+          "fit": "possible",
+          "also": [
+            {
+              "amount": "kept_3",
+              "say": "A deleted post would also stay in many feeds."
+            }
+          ]
+        },
+        {
+          "text": "The post ID and the author ID",
+          "keep": "Feeds store post IDs and author IDs",
+          "effect": "Each entry is only about {bytes_per_entry} bytes. A load reads the IDs, then fetches the posts in one batch. The author ID tells you which shard has the post, if you shard by author. The trade-off is the second lookup.",
+          "fit": "ours"
+        },
+        {
+          "text": "Only the author ID",
+          "keep": "Feeds store only author IDs",
+          "effect": "Each load would still have to find the newest posts of every author. That is the work that a prepared feed should avoid.",
+          "fit": "poor"
+        }
+      ]
+    },
+    {
+      "id": "deletes",
+      "section": "Choices",
+      "experienced": true,
+      "only_if": "prepared * kept_3",
+      "ask": "A user deletes a post that is already in many feeds. How do you make sure that nobody sees it again?",
+      "options": [
+        {
+          "text": "Remove it from every feed before you confirm",
+          "keep": "Deletes: remove it from every feed first",
+          "effect": "The user would wait for every feed update, and the more followers they have, the longer they wait.",
+          "fit": "poor"
+        },
+        {
+          "text": "Remove it from every feed in the background",
+          "keep": "Deletes: remove it from feeds later",
+          "effect": "This cleans up the feeds. But until the work is done, some followers still see the post, so a load must also check it.",
+          "fit": "possible"
+        },
+        {
+          "text": "Mark it as deleted, and check on each load",
+          "keep": "Deletes: check on each feed load",
+          "effect": "Mark it in the database, and remove its cached copy. If your feeds store only IDs, each load fetches the posts and skips the deleted ones. The trade-off is that every load needs this check, and some pages are one post shorter.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "full_copies",
+              "fit": null,
+              "effect": "Mark it in the database, and check that mark on each load, because your feeds hold full copies of the post. The trade-off is that this lookup takes away the main benefit of full copies. That is a reason to store only IDs."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inactive",
+      "section": "Choices",
+      "experienced": true,
+      "only_if": "prepared",
+      "ask": "Many users haven't opened the app for months. What do you do with their feeds?",
+      "options": [
+        {
+          "text": "Keep updating them like any other feed",
+          "keep": "Inactive users: update their feeds",
+          "effect": "Their feed is ready if they return. But you pay for updates and memory that most of them never use.",
+          "fit": "possible"
+        },
+        {
+          "text": "Stop updating them, and build a feed when they return",
+          "keep": "Inactive users: build a feed when they return",
+          "effect": "This saves feed updates and cache memory. For example, stop after 30 days. The trade-off is one slower load when a user returns.",
+          "fit": "ours"
+        },
+        {
+          "text": "Delete who they follow",
+          "keep": "Inactive users: delete their follows",
+          "effect": "You couldn't rebuild their feed when they return. Feeds can be rebuilt, but follows can't.",
+          "fit": "poor"
+        }
+      ]
+    }
+  ],
+  "writes": [
+    {
+      "id": "why_parts",
+      "section": "High-level design",
+      "ask": "Follow one new post and one feed load through your design. Why is each component there, and what breaks without it?",
+      "good_answer": [
+        "I gave a reason for every component, not only its name",
+        "I followed one new post and one feed load through the design",
+        "I said what users would notice if a component were missing"
+      ]
+    },
+    {
+      "id": "defend",
+      "section": "Choices",
+      "ask": "Defend how you get a post into feeds, including a post from a very large account.",
+      "good_answer": [
+        "I compared how often people post with how often they open their feed",
+        "I said what my method costs",
+        "I said what happens when a very large account posts"
+      ]
+    }
+  ]
+}

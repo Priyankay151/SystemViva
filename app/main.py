@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import followups, practice, practice_design, practice_run, scorecard
+from . import followups, practice, practice_design, practice_feed, practice_run, scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops, say_back
 from .guide import available, page_view
@@ -140,7 +140,11 @@ def status() -> dict:
 
 
 def steps_ready(problem_id: str) -> int:
-    return 10 if practice_run.ready(problem_id) else (7 if practice_design.design_lesson(problem_id).steps.parts else 5) if practice_design.ready(problem_id) else 3 if practice.ready(problem_id) else 0
+    if practice_run.ready(problem_id):
+        return 10
+    if practice_design.ready(problem_id):
+        return 7 if practice_feed.ready(problem_id) or practice_design.design_lesson(problem_id).steps.parts else 5
+    return 3 if practice.ready(problem_id) else 0
 
 
 @app.get("/api/problems")
@@ -458,11 +462,11 @@ class DesignRequest(NumbersRequest):
     """What the learner decided in the first three steps."""
     target: float | None = None
     kept: list[int] = Field(max_length=20)
+    choices: dict[str, int] = Field(default_factory=dict, max_length=40)  # the earlier choices that these steps follow
 
 
 class TestRequest(DesignRequest):
     counts: practice_design.Counts
-    choices: dict[str, int] = Field(default_factory=dict, max_length=40)  # only the shard key changes the test
 
 
 def design_for(problem_id: str) -> practice_design.DesignLesson:
@@ -471,11 +475,17 @@ def design_for(problem_id: str) -> practice_design.DesignLesson:
     return practice_design.design_lesson(problem_id)
 
 
+def feed_for(problem_id: str, request: DesignRequest) -> tuple[practice_feed.FeedLesson, dict[str, float]]:
+    built = practice_feed.feed_lesson(problem_id)
+    return built, practice_feed.known(built, request.assumptions, request.target, request.kept, request.choices)
+
+
 @app.post("/api/practice/{problem_id}/design")
 def practice_design_steps(problem_id: str, request: DesignRequest) -> dict:
     built = design_for(problem_id)
     try:
-        return practice_design.view(built, practice_design.known(built, request.assumptions, request.target, request.kept))
+        shown = practice_design.view(built, practice_design.known(built, request.assumptions, request.target, request.kept))
+        return shown | practice_feed.view(*feed_for(problem_id, request)) if practice_feed.ready(problem_id) else shown
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -485,6 +495,8 @@ def practice_design_test(problem_id: str, request: TestRequest) -> practice_desi
     """Runs the learner's own design with the learner's own numbers. No model is involved."""
     built = design_for(problem_id)
     try:
+        if practice_feed.ready(problem_id):
+            return practice_feed.test(*feed_for(problem_id, request), request.counts)
         values = practice_design.known(built, request.assumptions, request.target, request.kept)
         return practice_design.test(built, values | practice_design.shard_key(built, request.choices), request.counts)
     except ValueError as error:
@@ -493,7 +505,6 @@ def practice_design_test(problem_id: str, request: TestRequest) -> practice_desi
 
 class RunRequest(DesignRequest):
     counts: practice_design.Counts | None = None
-    choices: dict[str, int] = Field(default_factory=dict, max_length=40)
 
 
 @app.post("/api/practice/{problem_id}/run")

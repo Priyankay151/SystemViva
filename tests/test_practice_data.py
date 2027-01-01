@@ -28,7 +28,8 @@ def test_nothing_is_shown_before_approval(feed, monkeypatch):
         assert client.post(f"{URL}/design", json={"assumptions": {}, "target": None, "kept": []}).status_code == 404
 
 
-def test_only_the_first_two_design_steps_are_offered(preview):
+def test_only_the_first_two_design_steps_are_offered(preview, monkeypatch):
+    monkeypatch.setattr("app.practice_feed.ready", lambda problem_id: False)  # as if steps 6 and 7 weren't approved
     shown = client.post(f"{URL}/design", json={"assumptions": {}, "target": None, "kept": [0, 1, 2, 3]}).json()
     assert shown["ready"] == 5 and shown["parts"] == shown["writes"] == [] and "sizes" not in shown
     assert {q["section"] for q in shown["questions"]} == {"Data model", "API calls"}

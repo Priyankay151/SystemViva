@@ -1,4 +1,5 @@
 """Learners are engineers: the steps use interview terms, and every term used has a definition."""
+import itertools
 import json
 import re
 
@@ -6,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import packs
-from app import practice_design, practice_run
+from app import practice_design, practice_feed, practice_run
 from app.main import GLOSSARY, app
 
 PROBLEMS = sorted(p.parent.name for p in packs.CONTENT.glob("*/practice-run.json"))
@@ -55,6 +56,18 @@ def test_unfinished_steps_use_interview_terms_too(problem):
     found = [text for file in (packs.CONTENT / problem).glob("p*.json") for text in texts(json.loads(file.read_text()))]
     people = {"follower"} if packs.load_pack(problem).shape == "feed" else set()  # in a feed app, a follower is a person
     wrong = {f"{text!r}: say {better}" for text in found for phrase, better in INSTEAD.items() if phrase not in people and re.search(phrase, text)}
+    assert not wrong, "\n".join(sorted(wrong))
+
+
+@pytest.mark.parametrize("problem", sorted(p.parent.name for p in packs.CONTENT.glob("*/practice-feed.json")))
+def test_what_our_code_says_about_feeds_uses_interview_terms(problem):
+    """Here a follower is a person, and posts or jobs a second are not requests."""
+    built, found = practice_feed.feed_lesson(problem), []
+    for fanout, size in itertools.product(range(3), (1, 2, 9)):
+        values = practice_feed.known(built, {}, None, [0, 1, 2, 3], {"fanout": fanout})
+        counts = practice_design.Counts(lb=size, app=size, queue=size, worker=size, cache=size, db=size, shards=size)
+        found += [*texts(practice_feed.view(built, values)), *texts(practice_feed.test(built, values, counts).model_dump())]
+    wrong = {f"{text!r}: say {better}" for text in found for phrase, better in INSTEAD.items() if phrase not in ("follower", r"\d a second|requests a second") and re.search(phrase, text)}
     assert not wrong, "\n".join(sorted(wrong))
 
 
