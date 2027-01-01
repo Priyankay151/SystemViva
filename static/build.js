@@ -48,17 +48,19 @@ function plan() {
     { section: 0, draw: askFirst }, { section: 0, draw: features },
     ...goals.map((goal, i) => ({ section: 1, key: goal.kind, draw: () => chooseGoal(goal, i, goals.length) })),
     ...(level === "beginner" ? [] : [{ section: 1, draw: explainGoal }]),
-    { section: 2, key: "sheet", draw: estimate }, ...(design ? designScreens() : []), { section: ready(), draw: done },
+    { section: 2, key: "sheet", draw: estimate }, ...(design ? designScreens() : []), { section: ready(), draw: done }, ...retryScreens(),
   ];
 }
 
 async function go(to) {
   // Changing an earlier decision can change what the later steps ask and say.
   if (screens[to]?.section >= 2) {
-    try { await loadSheet(); if (screens[to].section >= 3) await loadDesign(); } catch (error) { return $("ask").append(el("p", error.message, "wrong")); }
+    try { await loadSheet(); if (screens[to].section >= 3) await loadDesign(); await loadRetry(); } catch (error) { return $("ask").append(el("p", error.message, "wrong")); }
     screens = plan();
+    to = checkedRetry(to);
   }
   state.at = Math.max(0, Math.min(to, screens.length - 1));
+  if (state.retry && screens[state.at].key?.startsWith("retry")) state.retry.at = screens[state.at].key;
   state.section = screens[state.at].section; // the front page shows this step
   state.reached = Math.max(state.reached ?? 0, state.section); // going back to change something must not lose their place
   save();
@@ -148,12 +150,14 @@ function progress() {
     return item;
   }));
   const kept = el("p", canSave ? "Your progress is saved in this browser. You can close this page and carry on later." : "This browser isn't saving your progress. Keep this page open until you finish.", canSave ? "" : "unsaved");
-  if (now < furthest) kept.prepend(button(`Return to step ${furthest + 1}`, () => forward(furthest), "quiet return"), " ");
+  if (now < ready() && state.retry?.at && state.reached >= ready()) kept.prepend(button("Back to the changed problem", () => { toRetry(state.retry.at); }, "quiet return"), " ");
+  else if (now < furthest) kept.prepend(button(`Return to step ${furthest + 1}`, () => forward(furthest), "quiet return"), " ");
   $("progress").replaceChildren(list, el("p", now < ready() ? `Step ${now + 1} of ${sections.length}: ${sections[now]} (${template.find((s) => s.sections.some((x) => x.name === sections[now])).step} stage)` : ready() === sections.length ? `All ${sections.length} steps are done` : `Steps 1 to ${ready()} of ${sections.length} are done`), kept);
 }
 
 function soFar() {
   const box = $("sofar"), parts = [];
+  $("path-title").textContent = screens[state.at].key?.startsWith("retry") ? "Your original design" : "Your design so far";
   const group = (title, lines) => {
     const list = el("ul");
     list.append(...lines.map(([main, detail]) => { const item = el("li", main); if (detail) item.append(" ", el("span", detail)); return item; }));
@@ -355,9 +359,10 @@ function estimate() {
 function done() {
   const link = el("a", "Try the whole design in Interview mode", "go"), row = el("div", "", "actions");
   link.href = `/interview?problem=${encodeURIComponent(id)}`;
+  if (lesson.retry) { link.className = "quiet"; row.append(button("Try a changed requirement", () => go(state.at + 1), "go")); }
   row.append(link, button("Back", () => go(state.at - 1), "quiet"));
   return [el("h2", run ? "You finished all ten steps" : ready() === 5 ? "You have a data model and an API" : design ? "You have a working design" : "You have clear requirements"), el("p", ready() === 5 ? "You know what the system must do, what it stores and how clients use it. The design comes next, and it must serve all three." : design ? "You went from a one-line problem to a complete design, and saw what changes when traffic grows or a server fails." : "You defined the functional and non-functional requirements, and estimated the scale. Every later decision depends on them.", "lead"),
-    el("p", run ? "Next, try Interview mode. You describe a design in your own words, and it gets attacked. It uses our numbers instead of yours." : `The next steps, from ${ready() === 5 ? "the high-level design" : design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
+    el("p", lesson.retry ? "Next, one requirement changes, and you decide what it affects. After that, try Interview mode, which uses our numbers instead of yours." : run ? "Next, try Interview mode. You describe a design in your own words, and it gets attacked. It uses our numbers instead of yours." : `The next steps, from ${ready() === 5 ? "the high-level design" : design ? "failures" : "data"} to security, aren't ready yet. Interview mode covers the design and its failures today, using our numbers instead of yours.`, "note"), row,
     ...(run ? [button("See the complete diagram", () => showDiagram(run.diagram, "Your complete design", level), "solid")] : []),
     startAgain()];
 }
@@ -433,6 +438,7 @@ async function loadSheet() {
 async function refresh() {
   await loadSheet();
   await loadDesign();
+  await loadRetry();
   screens = plan();
 }
 function restore() {

@@ -1,0 +1,42 @@
+{
+  "id": "url-shortener",
+  "changes": [
+    {
+      "id": "reads",
+      "name": "Reads grow 10 times",
+      "said": "Our short URLs are getting popular. Across all of them, people open each one 10 times more often. How does your design change?",
+      "stays": "People create the same number of URLs, so write QPS and storage stay the same.",
+      "grows": {"opens_busy": 10},
+      "parts": {
+        "lb": {"step": 6, "why": "Every redirect passes through a load balancer. It only forwards requests, so one handles far more traffic than an app server.", "instead": [], "act": "", "act_instead": []},
+        "app": {"step": 6, "why": "Every redirect needs an app server, so the load on them grows with the reads.", "instead": [], "act": "App servers are stateless, so you can add more.", "act_instead": []},
+        "cache": {"step": 6, "why": "Every redirect checks the cache first, so its traffic grows with the reads.", "instead": [], "act": "", "act_instead": []},
+        "db": {"step": 6, "why": "Without a cache, every read reaches the database.", "instead": [
+          {"amount": "cache_full", "effect": "Your cache is overloaded, so the reads go to the database instead."},
+          {"amount": "cache_used", "effect": "The cache absorbs about {hit_percent}% of the reads, but the reads it misses still grow."}
+        ], "act": "Adding a cache would absorb about {hit_percent}% of them. If that isn't enough, shards split the rest.", "act_instead": [
+          {"amount": "only_space", "effect": "More reads don't add data, but your storage is already full. Add shards."},
+          {"amount": "cache_full", "effect": "Add cache servers first, because a cache that can keep up absorbs about {hit_percent}% of the reads."},
+          {"amount": "cache_used * other_key", "effect": "Your shard key isn't the short code, so more shards don't reduce the reads on each one. Change the shard key."},
+          {"amount": "other_key", "effect": "Your shard key isn't the short code, so more shards don't reduce the reads on each one. Add a cache, and change the shard key."},
+          {"amount": "cache_used", "effect": "Shards split them."}
+        ]}
+      }
+    },
+    {
+      "id": "writes",
+      "name": "Writes grow 10 times",
+      "said": "Companies now create short URLs in bulk through our API, so we create 10 times more. Most are rarely opened, so total reads stay the same. How does your design change?",
+      "stays": "The total number of redirects stays the same, so read QPS doesn't change.",
+      "grows": {"creates_busy": 10, "storage_gb": 10, "links_total": 10},
+      "parts": {
+        "lb": {"step": 6, "why": "Creates pass through a load balancer too. They add about {added_percent}% to its total load.", "instead": [], "act": "", "act_instead": []},
+        "app": {"step": 6, "why": "Creates need an app server too. They add about {added_percent}% to the total load.", "instead": [], "act": "App servers are stateless, so you can add more.", "act_instead": []},
+        "cache": {"step": 6, "why": "A cache absorbs only reads, and the reads stay the same. Our simulator also sends each create to the cache, which adds about {added_percent}% to its load.", "instead": [], "act": "", "act_instead": []},
+        "db": {"step": 3, "why": "Every new URL is another record to store and another write to the primary. A cache reduces neither.", "instead": [], "act": "Shards split both.", "act_instead": [
+          {"amount": "time_key", "effect": "More shards add storage. But your shard key is a date, so all new writes still go to the same shard. To split the writes too, change the shard key."}
+        ]}
+      }
+    }
+  ]
+}

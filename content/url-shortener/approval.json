@@ -26,5 +26,9 @@
   "interview": {
     "fingerprint": "bddc0a22ec40f1ea8f41cc9f9266d2c78c669cbe942af79389f817f3c77f69fa",
     "date": "2026-12-29"
+  },
+  "practice-retry": {
+    "fingerprint": "9a7db8176edd124aa50b5594f10e1e89e93f50dcfe6d00c53b17be436e777a3d",
+    "date": "2027-01-02"
   }
 }

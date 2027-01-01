@@ -134,7 +134,7 @@ def limits(values: dict[str, float], counts: Counts) -> dict[str, float]:
     """How many times the busiest traffic each part can take before it is full."""
     found = {"lb": counts.lb * values["limit_load_balancer"] / values["total_busy"], "app": counts.app * values["limit_service"] / values["total_busy"]}
     if counts.cache:
-        found["cache"] = counts.cache * values["limit_cache"] / values["opens_busy"]
+        found["cache"] = counts.cache * values["limit_cache"] / values["total_busy"]
     return found | {"db": values["limit_database"] / practice_design.shard_load(values, counts.shards, bool(counts.cache))}
 
 

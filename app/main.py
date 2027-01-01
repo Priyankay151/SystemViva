@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import followups, practice, practice_design, practice_feed, practice_feed_run, practice_run, scorecard
+from . import followups, practice, practice_design, practice_feed, practice_feed_run, practice_retry, practice_run, scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops, say_back
 from .guide import available, page_view
@@ -442,7 +442,8 @@ def steps_for(problem_id: str) -> practice.Lesson:
 @app.get("/api/practice/{problem_id}")
 def practice_steps(problem_id: str) -> dict:
     return practice.view(steps_for(problem_id)) | {
-        "design": practice_design.ready(problem_id), "run": practice_run.ready(problem_id) or practice_feed_run.ready(problem_id)}
+        "design": practice_design.ready(problem_id), "run": practice_run.ready(problem_id) or practice_feed_run.ready(problem_id),
+        "retry": practice_retry.ready(problem_id)}
 
 
 @app.post("/api/practice/{problem_id}/numbers")
@@ -519,6 +520,28 @@ def practice_run_steps(problem_id: str, request: RunRequest) -> dict:
         built = practice_run.run_lesson(problem_id)
         values = practice_design.known(built.design, request.assumptions, request.target, request.kept)
         return practice_run.view(built, practice_run.known(built, values, request.counts, request.choices))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+class RetryRequest(TestRequest):
+    """`counts` is the design they finished with. The rest is what they did after the change."""
+    change: str = Field(default="", max_length=40)
+    later: practice_design.Counts | None = None
+    guesses: dict[practice_retry.Part, Literal["more", "same"]] = Field(default_factory=dict)
+
+
+@app.post("/api/practice/{problem_id}/retry")
+def practice_retry_steps(problem_id: str, request: RetryRequest) -> dict:
+    """One requirement changes. Without `later`, this is what they see before they predict."""
+    if not practice_retry.ready(problem_id):
+        raise HTTPException(404, "There is no changed version of this problem yet.")
+    built = practice_retry.retry_lesson(problem_id)
+    try:
+        values = practice_retry.known(built, request.assumptions, request.target, request.kept, request.choices)
+        if request.later is None:
+            return practice_retry.view(built, values, request.counts)
+        return practice_retry.test(built, request.change, values, request.counts, request.later, request.guesses)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

@@ -40,6 +40,7 @@ Work from the requirements and assumptions **before** you read our answers. Writ
    - each option of every earlier question, such as another kind of database, replication or read option, one at a time. Later steps must follow it, and advice about what to add first must follow the learner's own counts
 
    In each, look for text about something the design doesn't have, two sentences or steps that disagree, and an explanation that its own results deny. Say which cases you ran.
+   If the problem has a changed retry (`practice-retry.json`, read through `app/practice_retry.py`), do the same for it: each change, with each of these designs. What is called "needs more" or "stays the same" must follow from their own counts, and the facts needed to predict it must be on the screen before they answer.
 9. **Interview points** (`interview.json`, read through `app/interview.py`), if the problem has them:
    - Before reading our order, rank what is critical for this problem yourself. Then compare, and report only differences you can defend from the requirements.
    - Each question is true for any reasonable design, and doesn't give its answer away.

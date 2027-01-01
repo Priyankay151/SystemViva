@@ -234,7 +234,7 @@ def needs(values: dict[str, float], with_cache: bool) -> dict[str, int]:
     """How many must be running at the busiest time. A database shard needs one main copy."""
     found = {"lb": math.ceil(values["total_busy"] / values["limit_load_balancer"]), "app": math.ceil(values["total_busy"] / values["limit_service"])}
     if with_cache:
-        found["cache"] = math.ceil(values["opens_busy"] / values["limit_cache"])
+        found["cache"] = math.ceil(values["total_busy"] / values["limit_cache"])  # creates reach it too, as in the simulator
     return found | {"db": 1}
 
 
@@ -246,7 +246,7 @@ def sizing(built: DesignLesson, values: dict[str, float], with_cache: bool) -> l
     by_traffic = values["missed_busy" if with_cache else "total_busy"]
     space = values["storage_gb"] * values["index_factor"]
     amount = {"lb": (values["total_busy"], "limit_load_balancer"), "app": (values["total_busy"], "limit_service"),
-              "cache": (values["opens_busy"], "limit_cache")}
+              "cache": (values["total_busy"], "limit_cache")}
     rows = []
     for part, n in need.items():
         if part == "db":
@@ -348,7 +348,7 @@ def test(built: DesignLesson, values: dict[str, float], counts: Counts) -> Teste
     full = {part: node.load / node.capacity for part, node in normal.nodes.items() if part in have and node.capacity}
     all_shards = bool(values.get("other_key")) and counts.shards > 1
     if all_shards:
-        each = shard_load(values, counts.shards, bool(counts.cache))
+        each = shard_load(values, counts.shards, 0 < values["total_busy"] <= counts.cache * values["limit_cache"])  # an overloaded cache absorbs nothing
         full["db"] = each / values["limit_database"]
     for part, share in full.items():
         if part == "db" and all_shards and share > ROUGH:

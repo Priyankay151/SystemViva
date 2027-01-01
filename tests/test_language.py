@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import packs
-from app import practice_design, practice_feed, practice_feed_run, practice_run
+from app import practice_design, practice_feed, practice_feed_run, practice_retry, practice_run
 from app.main import GLOSSARY, app
 
 PROBLEMS = sorted(p.parent.name for p in packs.CONTENT.glob("*/practice-run.json"))
@@ -32,7 +32,7 @@ def texts(value):
 
 def shown(problem):
     """Everything in the pack and the steps, and what our code says about small, large and unusual designs."""
-    for name in ("pack", "practice", "practice-design", "practice-run", "interview"):
+    for name in ("pack", "practice", "practice-design", "practice-run", "practice-retry", "interview"):
         if (file := packs.CONTENT / problem / f"{name}.json").exists():
             yield from texts(json.loads(file.read_text()))
     built = practice_run.run_lesson(problem)
@@ -43,6 +43,13 @@ def shown(problem):
             yield from texts(practice_run.view(built, practice_run.known(built, values, counts, {"saved": 1})))
             if counts:
                 yield from texts(practice_design.test(built.design, values, counts).model_dump())
+                if practice_retry._has_retry(problem):
+                    again = practice_retry.retry_lesson(problem)
+                    for choices in ({}, {"split": 0}, {"split": 2}):
+                        known = practice_retry.known(again, assumptions, None, [0, 1, 2], choices)
+                        yield from texts(practice_retry.view(again, known, counts))
+                        for change in again.steps.changes:
+                            yield from texts(practice_retry.test(again, change.id, known, counts, counts, {}))
 
 
 @pytest.mark.parametrize("problem", PROBLEMS)
