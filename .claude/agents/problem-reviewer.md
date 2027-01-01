@@ -37,7 +37,7 @@ Work from the requirements and assumptions **before** you read our answers. Writ
 8. **Text holds for the learner's own design, not only ours.** Run the lesson code and read the output for at least these:
    - the smallest, default and largest inputs, read-heavy and write-heavy, and just over each limit
    - designs with no spare, no standby, one cache, no cache, and several shards
-   - each choice that differs from ours, such as another replication or read option
+   - each option of every earlier question, such as another kind of database, replication or read option, one at a time. Later steps must follow it, and advice about what to add first must follow the learner's own counts
 
    In each, look for text about something the design doesn't have, two sentences or steps that disagree, and an explanation that its own results deny. Say which cases you ran.
 9. **Interview points** (`interview.json`, read through `app/interview.py`), if the problem has them:

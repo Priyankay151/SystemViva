@@ -36,7 +36,7 @@ def test_nothing_is_shown_before_approval(monkeypatch):
 
 
 def test_only_problems_with_steps_are_offered(preview):
-    assert {p["id"]: (p["guided"], p["steps"]) for p in client.get("/api/problems").json()} == {"url-shortener": (True, 10), "twitter": (True, 7)}
+    assert {p["id"]: (p["guided"], p["steps"]) for p in client.get("/api/problems").json()} == {"url-shortener": (True, 10), "twitter": (True, 10)}
     assert client.get("/api/practice/twitter").status_code == 200 and client.get("/api/practice/nothing").status_code == client.get("/api/practice/..%2Fguide").status_code == 404
 
 

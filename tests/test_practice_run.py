@@ -4,7 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app import packs, practice, practice_design
+from app import packs, practice, practice_design, practice_feed_run
 from app import practice_run as steps
 from app.main import app
 from app.practice_design import Counts, sizing
@@ -136,7 +136,10 @@ def test_the_complete_diagram_is_hidden_until_approved(monkeypatch):
     monkeypatch.delenv("GUIDE_PREVIEW", raising=False)
     for earlier in (practice, practice_design):
         monkeypatch.setattr(earlier, "approved", lambda built: True)
+    monkeypatch.setattr(practice_feed_run, "approved", lambda built: False)
     assert client.get("/api/practice/twitter/diagram").status_code == 404
+    monkeypatch.setattr(practice_feed_run, "approved", lambda built: True)
+    assert client.get("/api/practice/twitter/diagram").json()["parts"]
     monkeypatch.setattr(steps, "approved", lambda built: False)
     assert client.get("/api/practice/url-shortener/diagram").status_code == 404
     monkeypatch.setattr(steps, "approved", lambda built: True)

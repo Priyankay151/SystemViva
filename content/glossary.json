@@ -106,5 +106,9 @@
   {"term": "join", "also": ["joins"], "means": "A query that combines records from two tables, such as posts and their authors."},
   {"term": "transaction", "also": ["transactions"], "means": "A group of changes that are saved together, or not at all."},
   {"term": "prepared feed", "also": ["prepared feeds"], "means": "A feed that is kept ready before the user opens the app."},
-  {"term": "search index", "also": [], "means": "Extra data that finds records by the words in them."}
+  {"term": "search index", "also": [], "means": "Extra data that finds records by the words in them."},
+  {"term": "pre-signed URL", "also": ["pre-signed URLs"], "means": "A link that lets its holder upload or download one file for a short time."},
+  {"term": "cache stampede", "also": [], "means": "Many requests miss the same expired key at once, and all of them go to the database."},
+  {"term": "request coalescing", "also": [], "means": "Many requests for the same data wait for one lookup, and share its answer."},
+  {"term": "outbox pattern", "also": [], "means": "Saving a message together with the data, so that a separate job can send it even after a crash."}
 ]

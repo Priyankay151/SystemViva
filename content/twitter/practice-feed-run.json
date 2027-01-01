@@ -1,0 +1,1561 @@
+{
+  "id": "twitter",
+  "sources": [
+    {
+      "title": "Amazon RDS: failover times",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html"
+    },
+    {
+      "title": "OWASP: redirects",
+      "url": "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"
+    }
+  ],
+  "walks": [
+    {
+      "id": "post",
+      "name": "a new post",
+      "start": "A user writes a post and sends it.",
+      "hops": [
+        {
+          "at": "lb",
+          "ask": "Where does the request go first?",
+          "says": "It picks a healthy app server. App servers are stateless, so any of them can handle this request.",
+          "instead": [
+            {
+              "amount": "one_app",
+              "fit": null,
+              "effect": "It passes the request to your only app server. With a second one, it could avoid a server that fails."
+            }
+          ],
+          "load": "posts_busy"
+        },
+        {
+          "at": "app",
+          "ask": "Where does the load balancer send the request?",
+          "says": "It checks who the user is, and that the text isn't empty or too long. If there is a photo, the client has already uploaded it, and sends only its URL.",
+          "load": "posts_busy"
+        },
+        {
+          "at": "db",
+          "ask": "The post is valid. Where must the app server save it first?",
+          "says": "The database stores the post durably. Nothing else can rebuild it, so it is saved before anything else happens.",
+          "load": "posts_busy",
+          "also": [
+            {
+              "amount": "standby * waits * (1 - leaderless)",
+              "say": "With synchronous replication, the write is confirmed only when a standby has it too."
+            },
+            {
+              "amount": "standby * confirm_async * (1 - leaderless)",
+              "say": "You confirm before a standby has it. This is asynchronous replication, so a failure now could lose the post."
+            },
+            {
+              "amount": "standby * leaderless * waits",
+              "say": "You chose Cassandra, so there is no primary. The write is confirmed when most of the copies have it."
+            },
+            {
+              "amount": "standby * leaderless * confirm_async",
+              "say": "You chose Cassandra, and you confirm when one copy has it. A failure now could lose the post."
+            },
+            {
+              "amount": "no_standby",
+              "say": "This is the only live copy, because your database has no second server."
+            },
+            {
+              "amount": "one_date_shard",
+              "say": "Your shard key is the created date, so every new post goes to the same shard."
+            }
+          ],
+          "not_yet": {
+            "cache": "A cache can lose its data, so it can't be the only place that has the post.",
+            "queue": "Save the post first. Some designs do confirm after a durable queue has the post on several servers. But then the author can't read it back yet, so here we save it first."
+          }
+        },
+        {
+          "at": "queue",
+          "ask": "The post is saved. Where does the app server send the work of updating the followers' feeds?",
+          "says": "The app server adds a message with the post ID, and then tells the author that the post is published. The feed updates happen later.",
+          "load": "posts_busy",
+          "unit": "posts a second",
+          "only_if": "prepared",
+          "instead": [
+            {
+              "amount": "confirm_feeds",
+              "fit": null,
+              "effect": "The app server adds a message with the post ID. You chose to confirm only after every feed is updated, so the author is still waiting."
+            }
+          ],
+          "also": [
+            {
+              "amount": "own_first * (1 - confirm_feeds)",
+              "say": "It adds the post to the author's own feed before it confirms, so the author sees it at once."
+            }
+          ],
+          "not_yet": {
+            "cache": "The app server can add the post to the author's own feed there. But updating every follower's feed is too slow for one request, so that work goes somewhere else."
+          }
+        },
+        {
+          "at": "worker",
+          "ask": "Who does the work in the queue?",
+          "says": "A worker takes the message, and looks up the author's followers in the database. Large lists are split into jobs of 100 followers.",
+          "load": "jobs",
+          "unit": "jobs a second",
+          "only_if": "prepared",
+          "also": [
+            {
+              "amount": "merged",
+              "say": "For a very large account, the worker stops here. That account's recent posts stay in a cached list of their own, and are added when a follower opens their feed."
+            }
+          ],
+          "not_yet": {
+            "cache": "The message is still in the queue. Something must take it out and do the work."
+          }
+        },
+        {
+          "at": "cache",
+          "ask": "The worker knows the followers. Where does it add the post?",
+          "says": "The worker adds the post to each follower's prepared feed, with the newest posts first.",
+          "load": "feed_updates",
+          "unit": "feed updates a second",
+          "only_if": "prepared",
+          "also": [
+            {
+              "amount": "full_copies",
+              "say": "You chose to store a full copy of the post in every feed, so each update is larger."
+            }
+          ]
+        },
+        {
+          "at": "cache",
+          "ask": "The post is saved. Which component may now hold an old list of this author's posts?",
+          "says": "The app server deletes the cached list of this author's recent posts, so the next load gets a new one. Without this, followers may miss the post until the TTL expires.",
+          "load": "posts_busy",
+          "only_if": "by_read * cache_used"
+        }
+      ],
+      "end": "The post appears in most followers' feeds a few seconds later.",
+      "end_instead": [
+        {
+          "amount": "prepared * confirm_feeds",
+          "fit": null,
+          "effect": "The post is in the feeds, and only now does the author see that it is published."
+        },
+        {
+          "amount": "by_read",
+          "fit": null,
+          "effect": "The author sees that the post is published. Followers see it the next time they open their feed."
+        }
+      ],
+      "end_also": [],
+      "lesson": "One small write causes many updates. Saving the post is quick, and the queue keeps the slow part away from the author.",
+      "lesson_instead": [
+        {
+          "amount": "prepared * confirm_feeds",
+          "fit": null,
+          "effect": "One small write causes many updates. You chose to make the author wait for all of them, so publishing is slow, and it fails if the workers fail."
+        },
+        {
+          "amount": "by_read",
+          "fit": null,
+          "effect": "A new post is cheap here, because there are no feeds to update. The work comes later, when a feed is opened."
+        }
+      ]
+    },
+    {
+      "id": "load",
+      "name": "a feed load",
+      "start": "A user opens the app to read their home feed.",
+      "hops": [
+        {
+          "at": "lb",
+          "ask": "Where does the request go first?",
+          "says": "It picks a healthy app server. App servers are stateless, so any of them can handle this request.",
+          "instead": [
+            {
+              "amount": "one_app",
+              "fit": null,
+              "effect": "It passes the request to your only app server. With a second one, it could avoid a server that fails."
+            }
+          ],
+          "load": "loads_busy"
+        },
+        {
+          "at": "app",
+          "ask": "Where does the load balancer send the request?",
+          "says": "It checks who the user is. Now it needs their feed.",
+          "load": "loads_busy",
+          "instead": [
+            {
+              "amount": "by_read",
+              "fit": null,
+              "effect": "It checks who the user is. Now it needs the newest posts of every account that they follow."
+            }
+          ]
+        },
+        {
+          "at": "cache",
+          "ask": "Where does the app server find the prepared feed?",
+          "says": "The app server reads the list of post IDs for this user. Then it gets those posts, all in one batch.",
+          "load": "2 * loads_busy",
+          "only_if": "prepared",
+          "instead": [
+            {
+              "amount": "full_copies",
+              "fit": null,
+              "effect": "The app server reads the prepared feed, which already holds full copies of the posts."
+            }
+          ],
+          "also": [
+            {
+              "amount": "merged",
+              "say": "It also gets recent posts from the very large accounts that this user follows, and merges them in."
+            }
+          ],
+          "not_yet": {
+            "db": "The database has the posts, but building the feed there would take many queries. The feed is already prepared somewhere faster.",
+            "queue": "The queue is only for work after a new post. A user can't wait for an answer from it."
+          }
+        },
+        {
+          "at": "cache",
+          "ask": "Where does the app server look first for those posts?",
+          "says": "The app server looks for each account's recent posts here first. Many users follow the same accounts, so those posts are often in memory. We assume that about {hit_percent}% of these lookups are hits.",
+          "load": "build_queries",
+          "only_if": "by_read * cache_used",
+          "not_yet": {
+            "db": "That works, but it is slower and adds load to the database. There is a faster place to look first."
+          }
+        },
+        {
+          "at": "db",
+          "ask": "Some posts are not in the cache. Where does the app server get them?",
+          "says": "Some posts are not in the cache. The app server finds them in the database by their IDs, and puts copies in the cache with a TTL. This pattern is called cache-aside.",
+          "load": "missed",
+          "only_if": "prepared * (1 - full_copies)",
+          "also": [
+            {
+              "amount": "one_date_shard",
+              "say": "Your shard key is the created date, so most of these reads go to the same shard."
+            }
+          ],
+          "not_yet": {
+            "cache": "The cache doesn't have them. The app server must get them from somewhere else.",
+            "queue": "The queue is only for work after a new post. It doesn't store posts for reading."
+          }
+        },
+        {
+          "at": "db",
+          "ask": "Your feeds hold full copies. Where does the app server check whether a post was deleted since then?",
+          "says": "A full copy in a feed doesn't change when the post is deleted. So the app server looks up the status of each post. Statuses can be cached too, and only the misses reach the database.",
+          "load": "missed",
+          "only_if": "prepared * full_copies * kept_3",
+          "not_yet": {
+            "cache": "The feed there holds an old copy of the text. Something else knows the newest status.",
+            "queue": "The queue is only for work after a new post. It doesn't know which posts were deleted."
+          }
+        },
+        {
+          "at": "db",
+          "ask": "This user has been away, and has no prepared feed. Where does the app server find posts to build one?",
+          "says": "It reads the newest posts of each account that the user follows, and saves the new feed in the cache. This is slower, but it happens only once for each return.",
+          "only_if": "prepared * full_copies * (1 - kept_3)",
+          "not_yet": {
+            "cache": "This user's feed isn't there any more. The app server must build it from somewhere else.",
+            "queue": "The queue is only for work after a new post. It doesn't store posts for reading."
+          }
+        },
+        {
+          "at": "db",
+          "ask": "Some of them are not in the cache. Where does the app server look now?",
+          "says": "Some posts are not in the cache. The app server finds them in the database by author, and puts copies in the cache with a TTL. This pattern is called cache-aside.",
+          "load": "missed",
+          "only_if": "by_read * cache_used",
+          "also": [
+            {
+              "amount": "asks_all",
+              "say": "Your shard key is the post ID, so it must ask every shard."
+            },
+            {
+              "amount": "one_date_shard",
+              "say": "Your shard key is the created date, so most of these reads go to the same shard."
+            }
+          ],
+          "not_yet": {
+            "cache": "The cache doesn't have them. The app server must get them from somewhere else."
+          }
+        },
+        {
+          "at": "db",
+          "ask": "Where does the app server find those posts?",
+          "says": "The app server runs about {queries_per_load} queries for this one load, in parallel. An index on author and time keeps each one fast.",
+          "load": "build_queries",
+          "only_if": "by_read * (1 - cache_used)",
+          "also": [
+            {
+              "amount": "asks_all",
+              "say": "Your shard key is the post ID, so each query must ask every shard."
+            },
+            {
+              "amount": "one_date_shard",
+              "say": "Your shard key is the created date, so most of these reads go to the same shard."
+            }
+          ]
+        }
+      ],
+      "end": "The app server returns the first 20 posts, newest first, and a cursor for the next page.",
+      "end_instead": [
+        {
+          "amount": "kept_4",
+          "fit": null,
+          "effect": "The app server ranks the posts, and returns the first 20 with a cursor for the next page."
+        }
+      ],
+      "end_also": [
+        {
+          "amount": "kept_3",
+          "say": "It skips any post that was deleted."
+        }
+      ],
+      "lesson": "The feed was prepared earlier, so this load needed only a few lookups. That is what the work after each post pays for.",
+      "lesson_instead": [
+        {
+          "amount": "by_read * cache_used",
+          "fit": null,
+          "effect": "Every load builds the feed again, so feed loads create most of the work. The cache takes most of it away from the database."
+        },
+        {
+          "amount": "by_read",
+          "fit": null,
+          "effect": "Every load builds the feed again, so feed loads create most of the work, and all of it reaches the database."
+        }
+      ]
+    },
+    {
+      "id": "delete",
+      "name": "a request to delete a post",
+      "start": "A user deletes one of their own posts.",
+      "experienced": true,
+      "only_if": "kept_3",
+      "hops": [
+        {
+          "at": "lb",
+          "ask": "Where does the request go first?",
+          "says": "It picks a healthy app server. App servers are stateless, so any of them can handle this request.",
+          "instead": [
+            {
+              "amount": "one_app",
+              "fit": null,
+              "effect": "It passes the request to your only app server. With a second one, it could avoid a server that fails."
+            }
+          ]
+        },
+        {
+          "at": "app",
+          "ask": "Where does the load balancer send the request?",
+          "says": "It reads the post's author, and checks that this user wrote the post. If not, it returns 403."
+        },
+        {
+          "at": "db",
+          "ask": "The request is authorized. Where must the app server save the change first?",
+          "says": "The app server marks the post as deleted.",
+          "also": [
+            {
+              "amount": "standby * waits * (1 - leaderless)",
+              "say": "This write also waits for a standby."
+            },
+            {
+              "amount": "standby * waits * leaderless",
+              "say": "This write also waits for most of the copies."
+            }
+          ],
+          "not_yet": {
+            "cache": "Save the change in the database first. If you delete only the cached copy, the next load can put the old one back.",
+            "queue": "Deleting it from feeds can wait, but the change must be saved first."
+          }
+        },
+        {
+          "at": "queue",
+          "ask": "The change is saved. You chose to remove the post from every feed. Where does the app server send that work?",
+          "says": "The app server adds a message with the post ID, and removes the cached copy of the post itself.",
+          "only_if": "removes_ids",
+          "also": [
+            {
+              "amount": "deletes_first",
+              "say": "You chose to remove it from every feed before you confirm, so this user is still waiting."
+            },
+            {
+              "amount": "deletes_later",
+              "say": "Then it confirms the delete. The feeds are cleaned up later."
+            }
+          ],
+          "not_yet": {
+            "cache": "The app server can remove one cached post there itself. But the post is in many feeds, and that work is too slow for one request."
+          }
+        },
+        {
+          "at": "worker",
+          "ask": "Who does the work in the queue?",
+          "says": "A worker takes the message, and looks up the author's followers again.",
+          "only_if": "removes_ids",
+          "not_yet": {
+            "cache": "The message is still in the queue. Something must take it out and do the work."
+          }
+        },
+        {
+          "at": "cache",
+          "ask": "The worker knows the followers. Where does it remove the post?",
+          "says": "The worker removes the post from each follower's prepared feed.",
+          "only_if": "removes_ids"
+        },
+        {
+          "at": "cache",
+          "ask": "The change is saved. Where must the app server now remove a copy?",
+          "says": "The app server removes the cached copy of the post, so the next load gets the deleted status from the database.",
+          "only_if": "cache_used * (1 - removes_ids)",
+          "instead": [
+            {
+              "amount": "full_copies",
+              "fit": null,
+              "effect": "The app server removes the cached copy of the post. But you chose full copies, so the text is also in many feeds, and each load must check the status of every post."
+            },
+            {
+              "amount": "by_read",
+              "fit": null,
+              "effect": "The app server removes the post from the cached list of this author's recent posts, so the next load doesn't show it."
+            }
+          ],
+          "not_yet": {
+            "queue": "You could remove the post from every feed later, through the queue. But until that is done, something else still serves a copy."
+          }
+        }
+      ],
+      "end": "The app server confirms that the post is deleted.",
+      "end_instead": [
+        {
+          "amount": "deletes_first",
+          "fit": null,
+          "effect": "Only now does the app server confirm that the post is deleted. The more followers the author has, the longer this takes."
+        },
+        {
+          "amount": "deletes_later",
+          "fit": null,
+          "effect": "The user saw the confirmation earlier. Until the worker finishes, each load must still skip this post."
+        }
+      ],
+      "end_also": [
+        {
+          "amount": "prepared * (1 - full_copies) * (1 - removes_ids)",
+          "say": "Its ID may stay in many feeds for a while, but each load skips it."
+        },
+        {
+          "amount": "has_files * has_cdn",
+          "say": "If the post has a photo, delete it from object storage and remove it from the CDN too."
+        },
+        {
+          "amount": "has_files * (1 - has_cdn)",
+          "say": "If the post has a photo, delete it from object storage too."
+        }
+      ],
+      "lesson": "Each copy of the data is one more place where a deleted post can live on. That is why feeds should store IDs, and why each load checks them.",
+      "lesson_instead": [
+        {
+          "amount": "by_read * cache_used",
+          "fit": null,
+          "effect": "Each copy of the data is one more place where a deleted post can live on. You have no prepared feeds, so there are fewer places to clean up. Backups still hold the post until they expire."
+        },
+        {
+          "amount": "by_read",
+          "fit": null,
+          "effect": "You have no prepared feeds and no cache, so there are fewer places to clean up. Backups still hold the post until they expire."
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "db_fails",
+      "section": "Failures and growth",
+      "ask": "A primary database fails at peak. What do users see?",
+      "fact": true,
+      "experienced": false,
+      "only_if": "1 - leaderless",
+      "options": [
+        {
+          "text": "Nothing, because the standby already serves reads",
+          "keep": null,
+          "effect": "The standby only waits. It serves no traffic until failover.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "no_standby",
+              "fit": null,
+              "effect": "Your design has no standby, so nothing can take over."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "Some requests fail for a minute or two",
+          "keep": null,
+          "effect": "Requests that need this server fail until failover to the standby finishes. Amazon RDS says this typically takes 1 to 2 minutes. Your target allows about {down} minutes of downtime a month.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "no_standby",
+              "fit": "poor",
+              "effect": "Your design has no standby to fail over to. Requests that need this server fail until you restore a backup."
+            }
+          ],
+          "also": [
+            {
+              "amount": "prepared",
+              "say": "Prepared feeds still load from the cache, but posts that aren't cached may be missing."
+            },
+            {
+              "amount": "by_read * cache_used",
+              "say": "Posts that are in the cache can still be shown."
+            },
+            {
+              "amount": "1 - many_shards",
+              "say": "Until then, nobody can publish a post."
+            },
+            {
+              "amount": "many_shards * (1 - one_date_shard)",
+              "say": "New posts that go to the other shards still work."
+            },
+            {
+              "amount": "many_shards * by_read * (1 - one_date_shard)",
+              "say": "Most loads read from several shards, so many feeds miss some posts."
+            },
+            {
+              "amount": "one_date_shard",
+              "say": "Your shard key is the created date, so if this shard has the newest posts, every new post fails."
+            },
+            {
+              "amount": "standby * confirm_async",
+              "say": "You confirm a post before the standby has it, so the newest posts may be lost."
+            }
+          ]
+        },
+        {
+          "text": "They wait until you restore a backup",
+          "keep": null,
+          "effect": "The standby has a copy of the posts, so you don't need the backup for this.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "no_standby",
+              "fit": "ours",
+              "effect": "Your design has no standby. Restoring a backup takes {restore} by our estimate, and posts that weren't copied yet are lost. Add a standby to avoid this. We assume 0.1 GB a second, and the data after {years_kept} years."
+            }
+          ],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "server_fails",
+      "section": "Failures and growth",
+      "ask": "One database server fails at peak. What do users see?",
+      "fact": true,
+      "experienced": false,
+      "only_if": "leaderless",
+      "options": [
+        {
+          "text": "Almost nothing",
+          "keep": null,
+          "effect": "You chose Cassandra, which has no primary, so nothing has to fail over. Each post is on {copies} servers, and most of them still work. A few requests may fail and be tried again. Replace the server soon.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "no_standby",
+              "fit": "poor",
+              "effect": "You drew one server for each shard, so there is only one copy of each post. Nothing else can answer for it."
+            }
+          ],
+          "also": [
+            {
+              "amount": "standby * confirm_async",
+              "say": "But you confirm when one copy has the post, so the newest posts may be lost."
+            }
+          ]
+        },
+        {
+          "text": "Some requests fail for a minute or two, until a standby takes over",
+          "keep": null,
+          "effect": "That is how a database with a primary and a standby behaves. In Cassandra, every copy can serve reads and writes.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Its posts wait until you restore a backup",
+          "keep": null,
+          "effect": "Other servers have copies of the same posts, so you don't need the backup for this.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "no_standby",
+              "fit": "ours",
+              "effect": "There is only one copy of each post. Restoring a backup takes {restore} by our estimate, and posts that weren't copied yet are lost. Keep three copies to avoid this. We assume 0.1 GB a second, and the data after {years_kept} years."
+            }
+          ],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "cache_fails",
+      "section": "Failures and growth",
+      "ask": "One cache server fails at peak. What happens to feed loads?",
+      "fact": true,
+      "experienced": false,
+      "only_if": "cache_used",
+      "options": [
+        {
+          "text": "They keep working",
+          "keep": null,
+          "effect": "The cache servers that are left can't carry all the work, and the database can't replace them.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "prepared * cache_survives",
+              "fit": "ours",
+              "effect": "Each feed is kept on two servers, and the ones that are left can handle the work. Replace the failed server soon, because those feeds now have only one copy."
+            },
+            {
+              "amount": "by_read * cache_survives",
+              "fit": "ours",
+              "effect": "The other cache servers can handle the lookups. For a short time, more of them are misses, so the database gets extra queries and latency goes up."
+            },
+            {
+              "amount": "prepared * db_alone",
+              "fit": "ours",
+              "effect": "Your design has no other cache server that can carry the load. But your database can build the feeds, so they still load, with higher latency."
+            },
+            {
+              "amount": "db_alone",
+              "fit": "ours",
+              "effect": "Your database can handle all the feed queries without this server, so feeds still load, with higher latency."
+            },
+            {
+              "amount": "one_cache",
+              "fit": null,
+              "effect": "It was your only cache server, and the database can't replace it."
+            }
+          ],
+          "also": [
+            {
+              "amount": "by_read * cache_survives * cold * (1 - db_alone)",
+              "say": "Until those posts are cached again, the database can get more queries than it can handle, so a few loads may fail."
+            }
+          ]
+        },
+        {
+          "text": "Feed loads start to fail",
+          "keep": null,
+          "effect": "The cache servers that are left can't carry all the work at peak, so some requests to the cache fail. Add a cache server.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "by_read * one_cache * (1 - db_alone)",
+              "fit": "ours",
+              "effect": "It was your only cache server. Every query now goes to your database, which can't handle that many. Add a second cache server."
+            },
+            {
+              "amount": "by_read * (1 - cache_survives) * (1 - db_alone)",
+              "fit": "ours",
+              "effect": "The cache servers that are left can't carry all the lookups. The rest go to the database, which is then overloaded. Add a cache server."
+            },
+            {
+              "amount": "prepared * one_cache * (1 - db_alone)",
+              "fit": "ours",
+              "effect": "It was your only cache server, so the prepared feeds are gone. Building them needs about {build_queries} database QPS, which overloads your database. Add a second cache server."
+            },
+            {
+              "amount": "by_read * cache_survives * cold",
+              "fit": "fine",
+              "effect": "For a short time, some can fail, because the lost server's lookups go to the database until they are cached again. But the cache servers that are left can handle the work, so it recovers."
+            },
+            {
+              "amount": "cache_survives",
+              "fit": "poor",
+              "effect": "The cache servers that are left can handle the work at peak."
+            },
+            {
+              "amount": "db_alone",
+              "fit": "poor",
+              "effect": "Your database can build the feeds at your peak traffic, so loads get slower but don't fail."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "The posts on that server are lost",
+          "keep": null,
+          "effect": "The cache holds only copies. Every post is still in the database, so you can rebuild what was lost.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "workers_stop",
+      "section": "Failures and growth",
+      "ask": "All your workers stop for ten minutes. What do users see?",
+      "fact": true,
+      "experienced": false,
+      "only_if": "prepared",
+      "options": [
+        {
+          "text": "Publishing a post fails",
+          "keep": null,
+          "effect": "The app server saves each post and adds it to the queue, and neither step needs a worker.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "confirm_feeds",
+              "fit": "ours",
+              "effect": "You chose to confirm a post only after every feed is updated, so authors wait and see an error. That is the cost of that choice."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "New posts appear in feeds late",
+          "keep": null,
+          "effect": "Posts are saved, and they wait in the queue. Feeds still load, so nobody sees an error, only older posts. About {backlog} posts wait after ten minutes at peak. When the workers return, they must catch up, so add more workers for a while.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "confirm_feeds",
+              "fit": "fine",
+              "effect": "Posts do reach feeds late. But because of your choice in step 6, authors also see an error."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "The posts from those ten minutes are lost",
+          "keep": null,
+          "effect": "The posts are in the database, and the queue keeps their messages until a worker finishes them. Use a queue that saves messages to disk.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "twice",
+      "section": "Failures and growth",
+      "ask": "A worker updates half of the feeds for a post, and then crashes. What should happen to its job?",
+      "fact": false,
+      "experienced": true,
+      "only_if": "prepared",
+      "options": [
+        {
+          "text": "Nothing, because the job was already taken from the queue",
+          "keep": "Crashed job: dropped",
+          "effect": "Half of the followers would never see the post, and nobody would know.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Another worker repeats the job, and skips feeds that have the post",
+          "keep": "Crashed job: repeated safely",
+          "effect": "Keep the message in the queue until the job is finished, so that another worker can take it. Some feeds are then updated twice, so make the update idempotent: add a post ID only if it isn't there. The trade-off is one extra check for each update.",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Another worker repeats the job, and adds the post again",
+          "keep": "Crashed job: repeated, with duplicates",
+          "effect": "Every follower gets the post, but some of them see it twice.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "lost_message",
+      "section": "Failures and growth",
+      "ask": "The app server saves a post, and then crashes before it adds the message to the queue. How do you make sure that the post still reaches feeds?",
+      "fact": false,
+      "experienced": true,
+      "only_if": "prepared",
+      "options": [
+        {
+          "text": "Do nothing, because the post is saved",
+          "keep": "Lost message: do nothing",
+          "effect": "No worker ever hears about this post. Its followers never see it, and no error tells you.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Mark the post as not sent yet, and let a small job send every marked post",
+          "keep": "Lost message: a job sends every marked post",
+          "effect": "Save the mark together with the post, so that one can't exist without the other. This is called the outbox pattern. The job may send the same post twice, so the feed update must be idempotent. The trade-off is one more job to run and monitor.",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Add the message to the queue first, and then save the post",
+          "keep": "Lost message: queue first",
+          "effect": "Then a crash leaves a message for a post that doesn't exist. Each worker would have to check for that, and decide how long to wait.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "rebuild",
+      "section": "Failures and growth",
+      "ask": "All your prepared feeds are lost at once. How do you recover?",
+      "fact": false,
+      "experienced": true,
+      "only_if": "prepared",
+      "options": [
+        {
+          "text": "Rebuild every feed immediately",
+          "keep": "Lost feeds: rebuild all at once",
+          "effect": "Building every feed at once would overload the database just when users need it. Many users aren't even online, so much of that work would be wasted.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Rebuild each feed when its user returns, with a limit",
+          "keep": "Lost feeds: rebuild on return, with a limit",
+          "effect": "Only feeds that someone opens are rebuilt. A limit on how many are rebuilt at the same time protects the database. The trade-off is that some users wait, or see a shorter feed at first.",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Restore last night's copy of the cache",
+          "keep": "Lost feeds: restore a copy",
+          "effect": "It brings back old feeds quickly. But it misses every post since then, so you still need a way to add those.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "stampede",
+      "section": "Failures and growth",
+      "ask": "The cached posts of a popular account expire. Then thousands of feed loads ask the database for them at once. This is called a cache stampede. What helps?",
+      "fact": false,
+      "experienced": true,
+      "only_if": "by_read * cache_used",
+      "options": [
+        {
+          "text": "Cache them for a longer time",
+          "keep": "Expired posts: longer TTL",
+          "effect": "It happens less often, but it still happens. Each time, the database gets the same burst of queries.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Let one request refill the cache while the others wait",
+          "keep": "Expired posts: one request refills the cache",
+          "effect": "The database gets one query, and not thousands. This is sometimes called request coalescing. The trade-off is that the other loads wait a moment, or show slightly older posts.",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Add more app servers",
+          "keep": "Expired posts: more app servers",
+          "effect": "More app servers can send even more of the same queries to the database.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "hot_posts",
+      "section": "Failures and growth",
+      "ask": "A very large account publishes a post, and a large share of all feed loads now read that account's cached posts. What helps?",
+      "fact": false,
+      "experienced": true,
+      "only_if": "merged",
+      "options": [
+        {
+          "text": "Add more cache servers",
+          "keep": "Hot key: more cache servers",
+          "effect": "This is a hot key. The list is on one or two cache servers, so new servers take other keys, but not this one.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Keep a copy in each app server for a few seconds",
+          "keep": "Hot key: a short-lived copy in each app server",
+          "effect": "Most loads then find the posts in the app server's own memory, and never reach the cache. The trade-off is that a new post can take a few seconds to show.",
+          "fit": "ours",
+          "instead": [],
+          "also": [
+            {
+              "amount": "kept_3",
+              "say": "A deleted post must not show, so each load still checks the status of every post."
+            }
+          ]
+        },
+        {
+          "text": "Copy the list to several cache servers",
+          "keep": "Hot key: copies on several cache servers",
+          "effect": "The reads are split across the copies. The trade-off is that every change must reach all of them.",
+          "fit": "fine",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "mass_delete",
+      "section": "Failures and growth",
+      "ask": "An engineer deletes many posts by mistake. How do you recover them?",
+      "fact": true,
+      "experienced": true,
+      "only_if": null,
+      "options": [
+        {
+          "text": "Use another copy of the database",
+          "keep": null,
+          "effect": "Replication copies the delete too, almost at once.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "no_standby",
+              "fit": null,
+              "effect": "Your design has only one copy. Even with more, replication would copy the delete too."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "Restore from a backup",
+          "keep": null,
+          "effect": "Restore a backup from before the mistake to a separate server, and replay the saved change log up to just before the delete. This is called point-in-time recovery. Then copy the deleted posts back.",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Read them from the cache",
+          "keep": null,
+          "effect": "The cache holds only some recent posts, and it can drop them at any time. It is not a backup.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "1 - cache_used",
+              "fit": null,
+              "effect": "Your design has no cache. Even with one, it would hold only some recent posts."
+            }
+          ],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "grow_feeds",
+      "section": "Failures and growth",
+      "ask": "Only new posts grow, until followers see them minutes late. What do you add first in your design?",
+      "fact": false,
+      "experienced": false,
+      "only_if": "prepared",
+      "options": [
+        {
+          "text": "More workers",
+          "keep": "Late feeds: more workers",
+          "effect": "Your worker group {worker_full}, but something else is full before that. More workers would only give that component more work.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "late_worker",
+              "fit": "ours",
+              "effect": "Your worker group {worker_full}, before the cache and the database. So jobs wait in the queue. After you add workers, check the cache, because each update also goes there. The trade-off is paying for capacity that you need only at peak."
+            },
+            {
+              "amount": "near_worker",
+              "fit": "fine",
+              "effect": "Your worker group {worker_full}. That is close to the first limit, and with rough numbers either could be first."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "More cache servers",
+          "keep": "Late feeds: more cache servers",
+          "effect": "Your cache {cache_full}, but something else is full before that.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "late_cache",
+              "fit": "ours",
+              "effect": "Your cache {cache_full}, before the workers and the database. Each new post causes many feed updates there, so the workers must wait for it. Add cache servers, and split the feeds across them. The trade-off is paying for memory that you may not need."
+            },
+            {
+              "amount": "near_cache",
+              "fit": "fine",
+              "effect": "Your cache {cache_full}. That is close to the first limit, and with rough numbers either could be first."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "More database shards",
+          "keep": "Late feeds: more shards",
+          "effect": "The busiest shard {db_full}, but something else is full before that. More posts do need more storage in time.",
+          "fit": "poor",
+          "instead": [
+            {
+              "amount": "late_db * time_key",
+              "fit": "ours",
+              "effect": "The busiest shard {db_full}, before the workers and the cache. But your shard key is the created date, so all new posts would still go to one shard. Change the key to the author ID first. The trade-off is moving the data."
+            },
+            {
+              "amount": "late_db",
+              "fit": "ours",
+              "effect": "The busiest shard {db_full}, before the workers and the cache. Workers look up followers there, so they must wait for it. The trade-off is moving data to the new shards."
+            },
+            {
+              "amount": "near_db",
+              "fit": "fine",
+              "effect": "The busiest shard {db_full}. That is close to the first limit, and with rough numbers either could be first."
+            }
+          ],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "grow_reads",
+      "section": "Failures and growth",
+      "ask": "Feed loads grow until the database is the bottleneck. What do you do first?",
+      "fact": false,
+      "experienced": false,
+      "only_if": "by_read",
+      "options": [
+        {
+          "text": "Add a cache",
+          "keep": "Growth: a cache first",
+          "effect": "Most loads read the same recent posts, and a cache can answer most of these queries. It is far less work than the other two. The trade-off is one more component to operate, and copies that can be out of date.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "cache_used",
+              "fit": "possible",
+              "effect": "You already have one, and it already has the hit rate that we assume."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "Split the reads better across shards",
+          "keep": "Growth: better sharding",
+          "effect": "More shards work, but moving data to them is a lot of work.",
+          "fit": "fine",
+          "instead": [
+            {
+              "amount": "bad_key * cache_used",
+              "fit": "ours",
+              "effect": "You already have a cache. With your shard key, more shards don't help much, so change the key to the author ID first. The trade-off is moving the data once."
+            },
+            {
+              "amount": "cache_used * immediate",
+              "fit": "ours",
+              "effect": "You already have a cache, and fan-out on write can't meet your target that followers see a post immediately. So split the reads across more shards. The trade-off is moving data to the new shards."
+            },
+            {
+              "amount": "bad_key",
+              "fit": null,
+              "effect": "With your shard key, more shards don't help much. Change the key to the author ID first, which is a lot of work."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "Change to fan-out on write",
+          "keep": "Growth: change to fan-out on write",
+          "effect": "Each load becomes cheap, but you must add a queue, workers and prepared feeds. Try a cache first.",
+          "fit": "fine",
+          "instead": [
+            {
+              "amount": "cache_used * immediate",
+              "fit": "possible",
+              "effect": "Each load becomes cheap. But followers would see a post a few seconds later, and you chose that they see it immediately."
+            },
+            {
+              "amount": "bad_key * cache_used",
+              "fit": null,
+              "effect": "This makes each load cheap, and it is a good step later. But your shard key puts too much work on each shard, and changing it is less work than a queue, workers and prepared feeds."
+            },
+            {
+              "amount": "cache_used",
+              "fit": "ours",
+              "effect": "You already have a cache, so the next step is to do the work once for each post, and not on every load. The trade-off is a queue, workers and a delay of a few seconds. Leave very large accounts out of it."
+            }
+          ],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "alert",
+      "section": "Running it",
+      "ask": "Which alert should page an engineer at night?",
+      "fact": false,
+      "experienced": false,
+      "only_if": null,
+      "options": [
+        {
+          "text": "One server has failed, but no requests are failing",
+          "keep": "Page for: one failed server",
+          "effect": "Users notice nothing, so a ticket for the morning is usually enough. If you page people for problems that can wait, they learn to ignore pages.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Too many feed loads are failing",
+          "keep": "Page for: failing feed loads",
+          "effect": "Users are affected right now. Your target allows about 1 failure in {one_in} loads.",
+          "fit": "ours",
+          "instead": [],
+          "also": [
+            {
+              "amount": "prepared",
+              "say": "Also page when new posts reach feeds very late, because that causes no errors."
+            }
+          ]
+        },
+        {
+          "text": "The database disk is half full",
+          "keep": "Page for: a half-full disk",
+          "effect": "That takes a long time to become a problem. Plan more capacity during the day.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "deploy",
+      "section": "Running it",
+      "ask": "How do you deploy a new version to your app servers?",
+      "fact": false,
+      "experienced": false,
+      "only_if": null,
+      "options": [
+        {
+          "text": "All servers at once",
+          "keep": "Deploy: all servers at once",
+          "effect": "If the new version is broken, everything breaks together.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "In a one-hour maintenance window at night",
+          "keep": "Deploy: maintenance window",
+          "effect": "People read their feed at night too. Your target allows only about {down} minutes of downtime a month.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "In a rolling deployment",
+          "keep": "Deploy: rolling deployment",
+          "effect": "Update the servers in small groups, while the others keep serving. Never take out more servers than you have spare. In your design, that is {app_spares}. If the error rate rises, roll back. The trade-off is that two versions run side by side for a while.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "one_app",
+              "fit": null,
+              "effect": "You have only one app server, so the system stops while you update it. Add a second one first. Then update one at a time, and roll back if the error rate rises."
+            },
+            {
+              "amount": "1 - app_spares",
+              "fit": null,
+              "effect": "Update one server at a time. You have no spare app server, so add one first, or deploy when traffic is low. If the error rate rises, roll back."
+            }
+          ],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "backup",
+      "section": "Running it",
+      "ask": "When can you trust a backup?",
+      "fact": false,
+      "experienced": true,
+      "only_if": null,
+      "options": [
+        {
+          "text": "When the backup job succeeds",
+          "keep": "Backups: trust the job",
+          "effect": "It may still be missing data, or nobody may know how to restore it.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "After a successful restore test",
+          "keep": "Backups: test a restore",
+          "effect": "Practise restoring, and time it. By our estimate, restoring one of your database servers takes {restore}. We assume 0.1 GB a second, and the data after {years_kept} years. Check that this meets your recovery time objective (RTO).",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "When it is as big as the last one",
+          "keep": "Backups: compare the size",
+          "effect": "The size doesn't show that the data inside can be read.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "cost",
+      "section": "Running it",
+      "ask": "You must cut the running cost. What do you do first?",
+      "fact": false,
+      "experienced": true,
+      "only_if": null,
+      "options": [
+        {
+          "text": "Run only one server of each type",
+          "keep": "Cost: no redundancy",
+          "effect": "Then the next failure is an outage, and you would miss your availability target.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Find the largest cost, such as photos, and start there",
+          "keep": "Cost: start with the largest",
+          "effect": "Photos grow by {photos} a year by our estimate, far more than the text. Old photos are rarely opened, so move them to a cheaper storage class. The trade-off is that opening an old photo can be slower or cost more. Check real prices with a provider.",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Migrate to a cheaper database",
+          "keep": "Cost: migrate the database",
+          "effect": "It may pay off later, but a migration takes engineering time and adds risk. Measure first.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "spam",
+      "section": "Security and constraints",
+      "ask": "One client creates thousands of posts a minute. What do you do?",
+      "fact": false,
+      "experienced": false,
+      "only_if": null,
+      "options": [
+        {
+          "text": "Add more servers",
+          "keep": "Spam: more servers",
+          "effect": "You would pay to help someone misuse your service.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Add rate limiting for each account",
+          "keep": "Spam: rate limiting",
+          "effect": "Return 429 Too Many Requests above a limit. One person can have many accounts, so also limit new accounts and each IP address. The trade-off is that many real users can share one IP address, so keep that limit higher.",
+          "fit": "ours",
+          "instead": [],
+          "also": [
+            {
+              "amount": "prepared",
+              "say": "Each post that you stop also saves many feed updates."
+            }
+          ]
+        },
+        {
+          "text": "Block their IP address permanently",
+          "keep": "Spam: block the IP address",
+          "effect": "It stops them for now, but many real users can share one IP address, and an attacker can move to another.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "harmful",
+      "section": "Security and constraints",
+      "ask": "Someone publishes a harmful post, and it spreads quickly. What should the design already have?",
+      "fact": false,
+      "experienced": false,
+      "only_if": null,
+      "options": [
+        {
+          "text": "Nothing, because users are responsible for their posts",
+          "keep": "Harmful posts: nothing",
+          "effect": "People get hurt, and nobody can stop the post from spreading.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "An automatic scan of each new post",
+          "keep": "Harmful posts: scan only",
+          "effect": "A good start, but a scan misses some posts and blocks some good ones.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "A scan, a way to report posts, and people who review them",
+          "keep": "Harmful posts: scan, report and review",
+          "effect": "Each one catches what the others miss. A reviewer can then remove the post for everyone. The trade-off is the cost of the review team.",
+          "fit": "ours",
+          "instead": [],
+          "also": [
+            {
+              "amount": "1 - kept_3",
+              "say": "You left out deleting posts in step 1. This is one more reason to include it."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "upload",
+      "section": "Security and constraints",
+      "ask": "Clients upload photos directly to object storage. How do you keep that safe?",
+      "fact": false,
+      "experienced": true,
+      "only_if": "has_files",
+      "options": [
+        {
+          "text": "Let anyone upload to the storage",
+          "keep": "Uploads: open to anyone",
+          "effect": "Strangers could fill it with any files, and you would pay for them.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Give out a pre-signed URL for one file",
+          "keep": "Uploads: a pre-signed URL for one file",
+          "effect": "The app server checks who the user is, and returns a URL that allows one upload and expires after a few minutes. Limit the size and the file type, and check the file before you show it. The trade-off is one more request for each photo.",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Send every photo through the app servers",
+          "keep": "Uploads: through the app servers",
+          "effect": "You can check each photo before you store it. But large files then use the bandwidth of servers that are sized for small requests.",
+          "fit": "fine",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "script",
+      "section": "Security and constraints",
+      "ask": "Someone publishes a post that contains JavaScript code. What do you do?",
+      "fact": false,
+      "experienced": true,
+      "only_if": null,
+      "options": [
+        {
+          "text": "Show it as plain text",
+          "keep": "Scripts: show as plain text",
+          "effect": "Escape the text when you display it, so that a browser never runs it. Running it in other users' browsers is an attack called cross-site scripting (XSS). The trade-off is that every screen that shows a post must do this.",
+          "fit": "ours",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Reject posts that contain code",
+          "keep": "Scripts: reject the post",
+          "effect": "Developers do share code in posts, and a filter can miss some attacks. You would still have to escape the text.",
+          "fit": "possible",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Nothing, because browsers are safe",
+          "keep": "Scripts: nothing",
+          "effect": "The code would run as if it came from your site. It could then act as the user who is reading the post.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        }
+      ]
+    },
+    {
+      "id": "region",
+      "section": "Security and constraints",
+      "ask": "The whole region goes down. What is your plan?",
+      "fact": false,
+      "experienced": true,
+      "only_if": null,
+      "options": [
+        {
+          "text": "Use another copy of the database",
+          "keep": "Region failure: use another copy",
+          "effect": "All the servers in this design are in one region, so every copy goes down together.",
+          "fit": "poor",
+          "instead": [],
+          "also": []
+        },
+        {
+          "text": "Accept the risk, and say so",
+          "keep": "Region failure: accept the risk",
+          "effect": "Feeds stop until the region is back. We accept that, because a small team would have to operate the second region, and your target allows about {down} minutes of downtime a month.",
+          "fit": "ours",
+          "instead": [
+            {
+              "amount": "strict",
+              "fit": "possible",
+              "effect": "One region is simpler to operate, but your target allows only about {down} minutes of downtime a month. One region failure could use far more."
+            }
+          ],
+          "also": []
+        },
+        {
+          "text": "Run in a second region too",
+          "keep": "Region failure: a second region",
+          "effect": "It protects you, but it is much more to operate. We left it out for a small team.",
+          "fit": "fine",
+          "instead": [
+            {
+              "amount": "strict",
+              "fit": "ours",
+              "effect": "Your target allows only about {down} minutes of downtime a month, so a single region is a real risk. Multi-region is much more to operate, so check that you truly need that target."
+            }
+          ],
+          "also": []
+        }
+      ]
+    }
+  ],
+  "watch": [
+    {
+      "text": "p95 feed latency",
+      "kind": "core",
+      "note": "Watch p95, not the average. Act when it passes your target."
+    },
+    {
+      "text": "Feed error rate",
+      "kind": "core",
+      "note": "Your target allows about 1 failure in {one_in} loads."
+    },
+    {
+      "text": "Time until a new post appears in a feed",
+      "kind": "ours",
+      "note": "A feed can load without errors and still be old. This is the only metric here that shows it from the user's side."
+    },
+    {
+      "text": "Age of the oldest job in the queue",
+      "kind": "core",
+      "note": "It shows how far the feed updates are behind. If it keeps growing, add workers.",
+      "instead": [
+        {
+          "amount": "by_read",
+          "kind": "extra",
+          "note": "You have no queue, because you build each feed when it is opened."
+        }
+      ]
+    },
+    {
+      "text": "QPS and utilisation of each component",
+      "kind": "core",
+      "note": "{act}"
+    },
+    {
+      "text": "Health of every server, including the spares",
+      "kind": "ours",
+      "note": "Users don't notice when a spare fails. The next failure is the one that hurts.",
+      "instead": [
+        {
+          "amount": "no_standby",
+          "kind": "ours",
+          "note": "Users don't notice when a spare fails. Your database has no second copy yet, so add one first."
+        }
+      ]
+    },
+    {
+      "text": "Average latency over a month",
+      "kind": "poor",
+      "note": "A monthly average hides a bad hour."
+    },
+    {
+      "text": "Which posts each user reads",
+      "kind": "poor",
+      "note": "It doesn't show whether the system works, and it is private data."
+    }
+  ],
+  "protect": [
+    {
+      "text": "TLS in transit, and encryption for disks and backups",
+      "kind": "core",
+      "note": "It stops others from reading or changing data. Someone must manage the certificates and keys."
+    },
+    {
+      "text": "Check on the server who may change each post",
+      "kind": "core",
+      "note": "Hiding a button doesn't stop anyone from calling the API directly."
+    },
+    {
+      "text": "Remove the location from uploaded photos",
+      "kind": "ours",
+      "note": "Many phones save the place where a photo was taken. Users may not know that they are sharing it."
+    },
+    {
+      "text": "Use secret post IDs to protect the posts",
+      "kind": "poor",
+      "note": "All posts are public here, so a secret ID protects nothing. It isn't access control either."
+    }
+  ],
+  "writes": [
+    {
+      "id": "fix_limits",
+      "section": "Failures and growth",
+      "ask": "Pick one failure. What does your fix not solve?",
+      "good_answer": [
+        "I said what users see when it happens",
+        "I said how the fix helps",
+        "I named something that can still go wrong"
+      ]
+    },
+    {
+      "id": "sum_up",
+      "section": "Security and constraints",
+      "ask": "Summarise your design, as if to an interviewer.",
+      "good_answer": [
+        "I said how a post gets into feeds, and which requirement decided it",
+        "I said what the trade-offs are",
+        "I named the bottleneck, with a number",
+        "I said what I would change first as traffic grows"
+      ]
+    }
+  ]
+}

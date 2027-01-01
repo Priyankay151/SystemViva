@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import packs
-from app import practice_design, practice_feed, practice_run
+from app import practice_design, practice_feed, practice_feed_run, practice_run
 from app.main import GLOSSARY, app
 
 PROBLEMS = sorted(p.parent.name for p in packs.CONTENT.glob("*/practice-run.json"))
@@ -94,3 +94,14 @@ def test_the_terms_in_interview_mode_have_definitions():
     names = {n.lower() for g in GLOSSARY for n in (g["term"], *g["also"])}
     assert {"custom alias", "standby", "single point of failure", "primary", "qps", "302 redirect", "worker", "metric"} <= names
     assert not {"miss", "misses"} & names  # "what it misses" once showed the definition of a cache miss
+
+
+@pytest.mark.parametrize("problem", sorted(p.parent.name for p in packs.CONTENT.glob("*/practice-feed-run.json")))
+def test_steps_eight_to_ten_of_a_feed_use_interview_terms(problem):
+    built, found = practice_feed_run.run_lesson(problem), texts(json.loads((packs.CONTENT / problem / "practice-feed-run.json").read_text()))
+    found = [*found]
+    for fanout, size in itertools.product(range(3), (1, 2, 9)):
+        counts = practice_design.Counts(lb=size, app=size, queue=size, worker=size, cache=size, db=size, shards=size)
+        found += texts(practice_feed_run.view(built, practice_feed_run.known(built, practice_feed.known(built.design, {}, None, [0, 1, 2, 3], {"fanout": fanout}), counts, {})))
+    wrong = {f"{text!r}: say {better}" for text in found for phrase, better in INSTEAD.items() if phrase not in ("follower", r"\d a second|requests a second") and re.search(phrase, text)}
+    assert not wrong, "\n".join(sorted(wrong))

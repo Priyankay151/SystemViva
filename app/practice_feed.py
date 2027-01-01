@@ -131,14 +131,21 @@ def known(built: FeedLesson, assumptions: dict[str, float], target: float | None
     def picked(options: list, key: str):
         n = choices.get(key, -1)
         return options[n] if 0 <= n < len(options) else None
+
+    def shown(q: Question) -> list[Option]:
+        return sorted(q.options, key=lambda o: o.text) if q.compare else q.options  # the order on the screen
     goal = next(g for g in lesson.steps.goals if g.kind == "availability").options
     allowed = picked(goal, "availability") or next(o for o in goal if o.fit == "ours")
     key = picked(next(q for q in built.design.steps.questions if q.id == "split").options, "split")
     posts = next(a.value for a in lesson.pack.requirements.assumptions if a.id == "posts_per_day")
     fresh = picked(next(g for g in lesson.steps.goals if g.kind == "consistency").options, "consistency")
-    mine = {q.id: picked(q.options, q.id) for q in built.steps.questions}
+    mine = {q.id: picked(shown(q), q.id) for q in built.steps.questions}
     values |= {"target": float(allowed.text.rstrip("%")) / 100, "no_cache": float(choices.get("cached") == 0), "immediate": float(bool(fresh) and fresh.text == "Immediately"),
                "full_copies": float(bool(mine.get("stored")) and mine["stored"].text.startswith("A full copy")),
+               "leaderless": float(bool(mine.get("database")) and "Cassandra" in mine["database"].text),
+               "confirm_async": float(bool(mine.get("confirm")) and "primary database" in mine["confirm"].text), "confirm_feeds": float(bool(mine.get("confirm")) and "every follower" in mine["confirm"].text),
+               "own_first": float(bool(mine.get("own_post")) and mine["own_post"].fit == "ours"), "large_merged": float(bool(mine.get("large")) and mine["large"].fit == "ours"),
+               "removes_ids": float(bool(mine.get("deletes")) and mine["deletes"].fit != "ours"), "deletes_first": float(bool(mine.get("deletes")) and mine["deletes"].fit == "poor"),
                "large_planned": float(bool(mine.get("large")) and mine["large"].fit in ("ours", "fine")),
                "time_key": float(bool(key) and "timestamp" in key.text), "post_key": float(bool(key) and key.text == "Post ID"),
                # More posts a day mean more people using the app, so there are more feeds to keep ready.
@@ -189,6 +196,14 @@ def shard_load(v: dict[str, float], shards: int, with_cache: bool) -> float:
 def _short(amount: float, fair: bool) -> str:
     """Two figures, or three if the division beside it would then look wrong."""
     return "less than 1" if amount < 1 else rough(amount) if fair else show(float(f"{amount:.3g}"))
+
+
+def load_on(v: dict[str, float], part: str, copies: int) -> tuple[float, float]:
+    """What reaches a component at peak, and what that many copies can handle. The database has shard_load instead."""
+    if part == "cache":
+        return _cache_load(v, copies)[0], copies * v["limit_cache"]
+    load, limit = {"lb": ("peak_total", "limit_load_balancer"), "app": ("peak_total", "limit_service"), "queue": ("posts_busy", "limit_queue"), "worker": ("jobs", "limit_worker")}[part]
+    return v[load], copies * v[limit]
 
 
 def sizing(v: dict[str, float], with_cache: bool) -> list[dict]:
@@ -302,11 +317,7 @@ def test(built: FeedLesson, v: dict[str, float], counts: Counts) -> Tested:
         checks.append(Check(kind=kind, say=say))
 
     def use(part: str, copies: int) -> tuple[float, float]:
-        """What arrives, and what that many copies can handle."""
-        if part == "cache":
-            return _cache_load(v, copies)[0], copies * v["limit_cache"]
-        load, limit = {"lb": ("peak_total", "limit_load_balancer"), "app": ("peak_total", "limit_service"), "queue": ("posts_busy", "limit_queue"), "worker": ("jobs", "limit_worker")}[part]
-        return v[load], copies * v[limit]
+        return load_on(v, part, copies)
     unit = {"queue": "posts a second", "worker": "jobs a second"}
     more = {"lb": "Add load balancers.", "app": "App servers are stateless, so you can add more of them.", "queue": "Add queue servers.",
             "worker": "New posts would reach feeds later and later, so add workers.", "cache": "Add cache servers."}
@@ -365,7 +376,7 @@ def test(built: FeedLesson, v: dict[str, float], counts: Counts) -> Tested:
             lost = 1 - room / load
             if lost <= 0.02:
                 continue
-            if part == "cache" and read and alone:
+            if part == "cache" and alone:  # the database can build the feeds without it
                 continue
             result = ("the database gets more queries than it can handle, so many loads fail" if part == "cache" and read else
                       "new posts reach feeds later and later until the peak ends" if part == "worker" else "some new posts don't reach feeds in time" if part == "queue" else

@@ -31,7 +31,7 @@ Most people prepare for system design interviews by reading. Then someone asks w
 | 5. **Attacks** | "In your Database, a server that takes writes just failed. What do users see, and why?" You answer **before** you see the result. Then you fix the design and face the same attack again. |
 | 6. **Scorecard** | Five skills from 0 to 4, quotes from your own answers, and links to the exact steps to practise. |
 
-The **URL shortener** has both modes in full. The **Twitter app** has the full Interview mode and the first seven of the ten guided steps.
+The **URL shortener** and the **Twitter app** both have the full Interview mode and all ten guided steps.
 
 ## Learn in your language, interview in English
 
@@ -152,6 +152,6 @@ Run the tests, which use no credits: `pytest`
 - [ ] Native speakers checking each language
 - [ ] Tests with more learners
 - [ ] New problems, added every day
-- [ ] Guided steps 8 to 10 for the Twitter app
+- [x] Guided steps 8 to 10 for the Twitter app
 
 More: [project brief](docs/PROJECT.md), [pitch](docs/PITCH.md), [architecture](docs/ARCHITECTURE.md), [build plan](docs/PLAN.md)

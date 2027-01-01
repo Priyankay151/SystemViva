@@ -57,7 +57,7 @@ Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown wo
   - [x] Steps 6 and 7: built, reviewed, tested and approved by the owner. `app/practice_feed.py` sizes a queue, workers, cache and shards, the fan-out choice comes before the sizes, and a test checks that both modes judge the same design alike. Tracing a request through the design comes with steps 8 to 10
   - [x] The simulator models one post reaching many feeds: fan-out on write, on read, and large caches
   - [x] Interview mode: requirements, 18 follow-up points and 7 attacks, approved. Live check on 20 sample answers: 19 agree, and no weak answer was marked as covered
-  - [ ] Guided steps 8 to 10
+  - [x] Guided steps 8 to 10, with tracing a request: built, reviewed, tested and approved by the owner, in `app/practice_feed_run.py`
 - [ ] 10. The agent workflow
 
 ## Next: the owner's review of Dec 29

@@ -16,9 +16,12 @@ const FACT = { ours: "Right.", fine: "Close.", poor: "Not this one." };
 const decided = () => ({ assumptions: inputs(), target: fromGoals().target ?? null, kept: state.features, choices: Object.fromEntries(
   [...["fanout", "split", "stored", "large"].map((key) => [key, state.choices[key]]), ["availability", state.goals.availability], ["consistency", state.goals.consistency], ["cached", state.counts ? Number(state.counts.cache > 0) : undefined]].filter(([, n]) => Number.isInteger(n))) });
 
+// The complete diagram shows these two only if the learner included them.
+const extras = () => (design && state.ticked.parts ? Object.fromEntries([["cdn", "CDN"], ["files", "Object storage"]].map(([key, name]) => [key, Number(state.parts.some((i) => design.parts[i]?.text === name))])) : {});
+
 async function loadDesign() {
   if (!lesson.design) return;
-  const now = JSON.stringify(decided()), later = { ...decided(), counts: state.counts, choices: Object.fromEntries(["split", "off_call", "saved", "reads"].filter((key) => key in state.choices).map((key) => [key, state.choices[key]])) };
+  const now = JSON.stringify(decided()), later = { ...decided(), counts: state.counts, choices: { ...decided().choices, ...Object.fromEntries(["split", "off_call", "saved", "reads", "confirm", "own_post", "deletes", "database", "photo"].filter((key) => key in state.choices).map((key) => [key, state.choices[key]])), ...extras() } };
   const [first, second] = await Promise.all([
     now === designFor ? design : post(`/api/practice/${encodeURIComponent(id)}/design`, decided()),
     !lesson.run ? null : JSON.stringify(later) === runFor ? run : post(`/api/practice/${encodeURIComponent(id)}/run`, later)]);
@@ -173,7 +176,7 @@ function drawing(counts, pick) {
   const box = el("div", "", "drawing"), part = (name, count, more = "") => {
     const at = { "Load balancer": "lb", "App server": "app", Queue: "queue", Worker: "worker", Cache: "cache", Database: "db" }[name], node = pick && at ? button("", () => pick(at)) : el("div");
     if (at) node.dataset.at = at;
-    node.className = `part ${{ "Cache": "fast", "Database": "data", "App server": "compute", Worker: "compute" }[name] ?? "traffic"}`;
+    node.className = `part ${{ "Cache": "fast", Queue: "fast", "Database": "data", "Object storage": "data", "App server": "compute", Worker: "compute" }[name] ?? "traffic"}`;
     node.append(el("strong", name));
     if (count) node.append(el("span", `× ${count.toLocaleString("en")}${more}`));
     return node;
@@ -186,7 +189,7 @@ function drawing(counts, pick) {
   const all = el("div"), line = (title, ...nodes) => { const row = el("div", "", "drawing"); row.append(...nodes.flatMap((n, i) => (i ? [arrow(), n] : [n]))); all.append(el("p", title, "count"), row); };
   const uses = (name) => state.parts.some((i) => design.parts[i].text === name), files = ["CDN", "Object storage"].filter(uses);
   all.append(box);
-  if (counts.queue) line("After a post is saved", part("App server"), part("Queue", counts.queue), part("Worker", counts.worker), part("Cache"));
+  if (counts.queue) line("After a post is saved. The worker also reads the followers from the database.", part("App server"), part("Queue", counts.queue), part("Worker", counts.worker), part("Cache"));
   if (files.length) line("Photos", part("Users"), ...files.map((name) => part(name)));
   return all.children.length > 1 ? all : box;
 }
@@ -278,7 +281,7 @@ function howMany() {
 function follow() {
   let walk = 0, at = 0;
   const walks = run.walks.filter((w) => level !== "beginner" || !w.experienced), past = el("div");
-  const NAME = { lb: "Load balancer", app: "App server", cache: "Cache", db: "Database" }, next = actions(Boolean(state.followed));
+  const NAME = { lb: "Load balancer", app: "App server", queue: "Queue", worker: "Worker", cache: "Cache", db: "Database" }, next = actions(Boolean(state.followed));
   const title = el("h3"), start = el("p"), ask = el("p", "", "asks"), says = el("div"), path = el("ol", "", "path"), row = el("div", "", "row");
   says.setAttribute("role", "status");
   const picture = drawing(state.counts, (part) => {
@@ -303,7 +306,7 @@ function follow() {
     show();
     if (at < now.hops.length) return terms();
     const done = el("li");
-    done.append(el("strong", "Back to the user"), el("p", now.end));
+    done.append(el("strong", now.hops.some((h) => h.at === "worker") ? "In the end" : "Back to the user"), el("p", now.end));
     path.append(done, el("li", now.lesson, "lesson"));
     says.replaceChildren(el("p", `${hop.says} ${now.end} ${now.lesson}`, "heard"));
     if (walk + 1 < walks.length) {

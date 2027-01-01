@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import followups, practice, practice_design, practice_feed, practice_run, scorecard
+from . import followups, practice, practice_design, practice_feed, practice_feed_run, practice_run, scorecard
 from .attacks import HOLDS, Attack, next_attack
 from .graph import Graph, apply_ops, say_back
 from .guide import available, page_view
@@ -140,7 +140,7 @@ def status() -> dict:
 
 
 def steps_ready(problem_id: str) -> int:
-    if practice_run.ready(problem_id):
+    if practice_run.ready(problem_id) or practice_feed_run.ready(problem_id):
         return 10
     if practice_design.ready(problem_id):
         return 7 if practice_feed.ready(problem_id) or practice_design.design_lesson(problem_id).steps.parts else 5
@@ -442,7 +442,7 @@ def steps_for(problem_id: str) -> practice.Lesson:
 @app.get("/api/practice/{problem_id}")
 def practice_steps(problem_id: str) -> dict:
     return practice.view(steps_for(problem_id)) | {
-        "design": practice_design.ready(problem_id), "run": practice_run.ready(problem_id)}
+        "design": practice_design.ready(problem_id), "run": practice_run.ready(problem_id) or practice_feed_run.ready(problem_id)}
 
 
 @app.post("/api/practice/{problem_id}/numbers")
@@ -509,10 +509,14 @@ class RunRequest(DesignRequest):
 
 @app.post("/api/practice/{problem_id}/run")
 def practice_run_steps(problem_id: str, request: RunRequest) -> dict:
-    if not practice_run.ready(problem_id):
+    feed = practice_feed_run.ready(problem_id)
+    if not feed and not practice_run.ready(problem_id):
         raise HTTPException(404, "This part isn't ready yet.")
-    built = practice_run.run_lesson(problem_id)
     try:
+        if feed:
+            built = practice_feed_run.run_lesson(problem_id)
+            return practice_feed_run.view(built, practice_feed_run.known(built, feed_for(problem_id, request)[1], request.counts, request.choices))
+        built = practice_run.run_lesson(problem_id)
         values = practice_design.known(built.design, request.assumptions, request.target, request.kept)
         return practice_run.view(built, practice_run.known(built, values, request.counts, request.choices))
     except ValueError as error:
@@ -522,6 +526,8 @@ def practice_run_steps(problem_id: str, request: RunRequest) -> dict:
 @app.get("/api/practice/{problem_id}/diagram")
 def complete_diagram(problem_id: str) -> dict:
     """Our own complete design, for comparing with at the end."""
+    if practice_feed_run.ready(problem_id):
+        return practice_feed_run.diagram(practice_feed_run.ours(practice_feed_run.run_lesson(problem_id)))
     if not practice_run.ready(problem_id):
         raise HTTPException(404, "There is no complete design for this problem yet.")
     return practice_run.diagram(practice_run.ours(practice_run.run_lesson(problem_id)))

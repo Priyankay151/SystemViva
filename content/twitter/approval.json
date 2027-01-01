@@ -18,5 +18,9 @@
   "practice-feed": {
     "fingerprint": "6245c3978ba15bb576be9b2e1dd35a96ef227e3e7c9a97323a60605470eab2ed",
     "date": "2027-01-01"
+  },
+  "practice-feed-run": {
+    "fingerprint": "e02f6b99ba7358d2134ecff773166860b3060749b6f749caf8ddddfedf867852",
+    "date": "2027-01-01"
   }
 }
