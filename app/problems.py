@@ -46,6 +46,21 @@ PROBLEMS = {p.id: p for p in [
         actions=[Action(name="Create a post", rps=174, writes=True, reaches=200), Action(name="Load the home feed", rps=3472, builds=20)],
     ),
 ]}
+# Being written. Learners can't choose these until the owner approves them and they move to PROBLEMS.
+DRAFTS = {p.id: p for p in [
+    Problem(
+        id="notification-service", title="Notification service",
+        brief="Design a service that other teams use to send push notifications, SMS and email to users, through outside providers.",
+        needs=["Send an urgent notification, such as a login code, to one user",
+               "Send a campaign to millions of users",
+               "Let users choose which notifications they get",
+               "Show the status of a notification",
+               "Outside providers are slow, and sometimes fail"],
+        # Peak rates, worked out in content/notification-service/pack.json. A test keeps the two in step.
+        actions=[Action(name="Send an urgent notification", rps=1042, writes=True, channels={"push": 0.75, "sms": 0.05, "email": 0.2}),
+                 Action(name="Send a campaign", rps=8333, writes=True, bulk=True, channels={"push": 1})],
+    ),
+]}
 DEFAULT = "url-shortener"
 LINES = {line for p in PROBLEMS.values() for line in (p.brief, *p.needs)}  # may be translated without a signature
 

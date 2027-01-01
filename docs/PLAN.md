@@ -65,6 +65,9 @@ Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown wo
 - [ ] 10. The agent workflow
 - [ ] 11. Notification service
   - [x] Requirements and numbers: written, reviewed and approved by the owner
+  - [x] Simulator, in `app/delivery.py`: urgent before campaigns, slow and failed providers, and a path to a provider for each channel. The problem is in `DRAFTS`, so learners can't see it yet
+  - [ ] Interview mode
+  - [ ] Guided steps
 - [ ] 12. Ticket booking
   - [x] Requirements and numbers: written, reviewed and approved by the owner
 

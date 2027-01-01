@@ -24,7 +24,7 @@ from functools import cache
 
 from pydantic import BaseModel, Field
 
-from .graph import Graph
+from .graph import Graph, Node
 
 CACHE_HIT = 0.8
 JOB = 100  # feeds that a worker updates in one job
@@ -49,6 +49,8 @@ class Action(BaseModel):
     shared: bool = False  # everyone gets the same answer, so a CDN can keep it
     reaches: int = Field(default=0, ge=0)  # feeds that one post must appear in
     builds: int = Field(default=1, ge=1)  # database queries that one read costs if nothing was prepared ahead
+    channels: dict[str, float] = Field(default_factory=dict)  # sent through outside providers: the share on each channel. See delivery.py
+    bulk: bool = False  # one request that becomes many notifications, such as a campaign
 
 
 class ActionResult(BaseModel):
@@ -70,6 +72,7 @@ class SimResult(BaseModel):
     notes: list[str] = Field(default_factory=list)  # what was assumed about this design
     extras: list[str] = Field(default_factory=list)  # parts users can do without
     unsaved: bool = False  # an action has no path to the data
+    cause: str = ""  # from delivery.py: why notifications fail, if it isn't an ordinary overload or a missing copy
 
     def outcome(self) -> str:
         return " ".join(f"{a.name}: {a.rate:.0%} succeed." for a in self.actions)
@@ -78,6 +81,25 @@ class SimResult(BaseModel):
 def rough(amount: float) -> str:
     """Two figures are enough: these limits are for teaching."""
     return f"{float(f'{amount:.2g}'):,.0f}"
+
+
+def database_share(node: Node, left: int, reads: float, writes: float) -> tuple[float, float]:
+    """The share of its queries that a database can handle with `left` copies in one shard, and its limit in QPS."""
+    each, total = CAPACITY["database"], reads + writes
+    writes, reads = writes / node.shards, total / node.shards - writes / node.shards
+
+    def work(copies: int) -> float:
+        """What each copy has to do. A standby only waits to take over, so it answers no reads."""
+        return writes + reads / (1 if node.standby else copies)
+
+    def share(copies: int) -> float:
+        return 0 if copies == 0 else min(1, each / work(copies)) if work(copies) else 1
+
+    served = (share(node.replicas) * (node.shards - 1) + share(left)) / node.shards
+    if left <= 0 and node.shards == 1:
+        return served, 0
+    busiest = work(max(left, 1))
+    return served, each * total / busiest if busiest else each * left * node.shards
 
 
 def topological(graph: Graph) -> list[str]:
@@ -188,6 +210,9 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
     if any(e.source not in {n.id for n in graph.nodes} or e.target not in {n.id for n in graph.nodes}
            for e in graph.edges):
         raise ValueError("The diagram has a connection to a missing part.")
+    if any(a.channels for a in actions):
+        from .delivery import simulate_delivery  # it builds on this module
+        return simulate_delivery(graph, actions, traffic, killed)
     order = topological(graph)
     design = _Design(graph)
     part, kind = design.part, design.kind
@@ -208,22 +233,8 @@ def simulate(graph: Graph, actions: list[Action], traffic: float = 1, killed: li
                 limit[i] *= total / (total + writes)  # the second copy of each update takes room too
             served[i] = 1.0 if total <= limit[i] else limit[i] / total
             return
-        writes = sum(amount for amount, a in zip(load[i], actions) if a.writes) / shards[i]
-        reads = total / shards[i] - writes
-
-        def share(copies: int) -> float:
-            if copies == 0:
-                return 0
-            # What each copy has to do. A standby only waits to take over, so it answers no reads.
-            work = writes + reads / (1 if part[i].standby else copies)
-            return min(1, each / work) if work else 1
-
-        full, hurt = share(part[i].replicas), share(left[i])
-        served[i] = (full * (shards[i] - 1) + hurt) / shards[i]
-        busiest = writes + reads / (1 if part[i].standby else max(left[i], 1))
-        limit[i] = each * total / busiest if busiest else each * left[i] * shards[i]
-        if not up[i]:
-            limit[i] = 0
+        writes = sum(amount for amount, a in zip(load[i], actions) if a.writes)
+        served[i], limit[i] = database_share(part[i], left[i], total - writes, writes)
 
     def running(ids: list[str]) -> list[str]:
         return [t for t in ids if up[t]]

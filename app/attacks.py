@@ -5,6 +5,7 @@ that hurts the design most.
 """
 from pydantic import BaseModel, Field
 
+from .delivery import providers
 from .graph import Graph
 from .simulate import Action, rough, simulate
 
@@ -70,8 +71,10 @@ def next_attack(graph: Graph, actions: list[Action], used: list[str], ranked: li
             return None
         return _last(normal_rps, used, held=True)  # 50 times the traffic is for a design that held
 
-    options = [Attack(id=f"kill:{n.id}", killed=[n.id],
-                      question=f"One copy of your {n.label} just failed. What do users see, and why?")
+    outside = providers(graph) if any(a.channels for a in actions) else set()
+    options = [Attack(id=f"kill:{n.id}", killed=[n.id], question=(
+                   f"The {n.label} just stopped answering, and we can't fix it. What happens to the notifications, and why?"
+                   if n.id in outside else f"One copy of your {n.label} just failed. What do users see, and why?"))
                for n in graph.nodes if n.type != "client"]
     options += [_surge(10, normal_rps), _surge(3, normal_rps)]
     scored = [(success(a), a) for a in options if a.id not in used]

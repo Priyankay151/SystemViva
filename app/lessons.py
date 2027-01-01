@@ -24,7 +24,15 @@ BOTH_LIMITS = ("The app servers and the database are both past their limit. If y
 BACKLOG = ("The queue keeps requests safe, but the work is done later. Check how much work is waiting in "
            "the queue.")
 OTHER_LIMIT = "Every component has a limit. The first one to reach it is the bottleneck. Add more copies of it, or send it less work."
-LESSONS = [NOT_SAVED, NO_SPARE, WORK_STOPPED, SPARE_TOO_SMALL, CACHE_LOST, APP_LIMIT, DATABASE_LIMIT, BOTH_LIMITS, BACKLOG,
+WRONG_ORDER = ("A queue hands out work in order. A campaign puts millions of notifications in it at once, so an urgent one has to wait "
+               "behind them. Give urgent notifications their own queue.")
+PROVIDER_LOST = ("An outside provider can fail at any time. If nothing keeps the notification, it is lost. Save it, put it in a queue, and "
+                 "retry with backoff.")
+PROVIDER_SLOW = ("Calls to a failed provider wait until they time out, and use up the capacity that the other channels need. Give each channel its own "
+                 "queue and workers.")
+NO_PROVIDER = "Push, SMS and email each reach users through an outside provider. Every channel needs a path to one."
+CAUSES = {"order": WRONG_ORDER, "lost": PROVIDER_LOST, "slow": PROVIDER_SLOW, "no provider": NO_PROVIDER}
+LESSONS = [*CAUSES.values(), NOT_SAVED, NO_SPARE, WORK_STOPPED, SPARE_TOO_SMALL, CACHE_LOST, APP_LIMIT, DATABASE_LIMIT, BOTH_LIMITS, BACKLOG,
            OTHER_LIMIT]
 
 
@@ -41,6 +49,8 @@ def lesson_for(graph: Graph, result: SimResult, killed: list[str]) -> str:
     if result.unsaved:
         return NOT_SAVED
     if result.success_rate < HOLDS:
+        if result.cause:
+            return CAUSES[result.cause]
         if down and all(kind[i] == "worker" for i in down):
             return WORK_STOPPED
         if any(kind[i] != "cache" for i in down):
