@@ -260,7 +260,7 @@ function draw(result) {
   const root = $("diagram");
   root.setAttribute("viewBox", `0 0 ${width} ${height}`);
   root.style.width = `${width}px`; // it shrinks to fit the board, but never so far that the text can't be read
-  root.style.minWidth = `${Math.round(width * 0.75)}px`;
+  root.style.minWidth = `${Math.round(width * 0.68)}px`;
   $("empty").hidden = graph.nodes.length > 0;
   const marker = svg("marker", { id: "arrow", viewBox: "0 0 8 8", refX: 8, refY: 4, markerWidth: 8, markerHeight: 8, orient: "auto" });
   marker.append(svg("path", { d: "M0 0L8 4L0 8z", fill: "gray" }));
@@ -277,11 +277,11 @@ function draw(result) {
     const state = result.nodes[n.id], { x, y } = at[n.id];
     const canKill = n.type !== "client" && !pending && !opening && !following;
     const group = svg("g", { class: `node ${KIND[n.type]} ${opening ? "" : state.status}`, ...(canKill && {
-      tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. Fail one copy` }) });
+      tabindex: 0, role: "button", "aria-pressed": killed.has(n.id), "aria-label": `${n.label}, ${state.status}. ${state.outside ? "Make it fail" : "Fail one copy"}` }) });
     group.append(svg("rect", { x: x - 75, y: y - 34, width: 150, height: 68, rx: 10 }));
     const name = n.label.length > 18 ? n.label.slice(0, 17) + "…" : n.label;
     group.append(svg("text", { x, y: y - 8 }, name));
-    group.append(svg("text", { x, y: y + 9, class: "small" }, n.type === "client" ? "traffic source" : n.shards > 1 ? `${n.shards} shards, ${n.replicas} ${n.replicas > 1 ? "copies" : "copy"} each`
+    group.append(svg("text", { x, y: y + 9, class: "small" }, n.type === "client" ? "traffic source" : state.outside ? "another company" : n.shards > 1 ? `${n.shards} shards, ${n.replicas} ${n.replicas > 1 ? "copies" : "copy"} each`
       : n.standby && !killed.has(n.id) ? `1 primary, ${n.replicas - 1} standby`
       : `${n.replicas - killed.has(n.id)} of ${n.replicas} running`));
     group.append(svg("text", { x, y: y + 25, class: "small" }, opening ? "" : `${{ ok: "", hot: "near limit · ", idle: "not used · " }[state.status] ?? `${state.status} · `}${rough(state.load)} QPS`));

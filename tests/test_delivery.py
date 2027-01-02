@@ -5,7 +5,7 @@ import pytest
 
 from app.attacks import next_attack
 from app.delivery import LOOKUPS, WRITES
-from app.lessons import CAUSES, lesson_for
+from app.lessons import APP_LIMIT, BOTH_LIMITS, CAUSES, PROVIDER_LIMIT, lesson_for
 from app.graph import Edge, Graph, Node
 from app.problems import DRAFTS, PROBLEMS
 from app.simulate import simulate
@@ -41,6 +41,10 @@ def test_the_traffic_matches_the_approved_numbers():
     assert "notification-service" not in PROBLEMS  # not public until the owner approves it
 
 
+def test_the_diagram_knows_which_parts_belong_to_other_companies():
+    assert {i for i, n in simulate(SPLIT, ACTIONS).nodes.items() if n.outside} == {"push_provider", "sms_provider", "email_provider"}
+
+
 def test_good_designs_hold_at_peak():
     for graph in (BY_PRIORITY, SPLIT):
         result = simulate(graph, ACTIONS)
@@ -67,7 +71,7 @@ def test_a_queue_for_each_channel_still_leaves_urgent_push_behind_the_campaign()
 
 def test_a_failed_provider_loses_nothing_if_a_queue_keeps_the_work():
     result = simulate(SPLIT, ACTIONS, killed=["sms_provider"])
-    assert result.success_rate == 1 and any("wait in a queue" in e for e in result.events)
+    assert result.success_rate == 1 and any("Nothing is lost" in e for e in result.events)
     lost = simulate(DIRECT, ACTIONS, killed=["sms_provider"])
     assert lost.actions[0].rate == pytest.approx(0.95) and any("lost" in e for e in lost.events)
 
@@ -142,6 +146,123 @@ def test_one_slow_database_counts_once_and_a_preferences_service_is_used():
     assert result.actions[0].rate == pytest.approx(5000 / 18750, abs=1e-3)
 
 
+@pytest.mark.parametrize("urgent, bulk", [("fast", "slow"), ("p0", "p1"), ("p1", "p2"), ("express", "sale"), ("real_time", "promo"), ("otp", "regular"),
+                                          ("high_priority", "low_priority"), ("first", "second")])
+def test_separate_queues_work_whatever_they_are_called(urgent, bulk):
+    """Two queues were drawn, so the learner did separate them."""
+    graph = draw("users > app > db", f"app > {urgent}_queue > one_worker > db", f"app > {bulk}_queue > two_worker > db", "two_worker > push_provider",
+                 *(f"one_worker > {c}_provider" for c in ("push", "sms", "email")), **SIZES | dict(one_worker=5, two_worker=20))
+    result = simulate(graph, ACTIONS)
+    assert result.success_rate == 1
+    assert any("don't say which queue" in n for n in result.notes) == ((urgent, bulk) == ("first", "second"))
+
+
+def test_a_worker_that_splits_a_campaign_handles_batches():
+    graph = draw("users > app > db", "app > urgent_queue > urgent_worker > db", "app > campaign_job_queue > splitter_worker > campaign_queue > campaign_worker > db",
+                 *(f"urgent_worker > {c}_provider" for c in ("push", "sms", "email")), "campaign_worker > push_provider", **SIZES | dict(splitter_worker=2))
+    result = simulate(graph, ACTIONS)
+    assert result.success_rate == 1 and result.nodes["splitter_worker"].load < 10
+
+
+def test_a_campaign_that_is_sent_slowly_can_share_a_queue():
+    for name in ("campaign_scheduler", "scheduler", "rate_limiter"):
+        graph = draw("users > app > queue > worker > db", "app > db", f"app > {name} > queue", *OUT, **SIZES)
+        result = simulate(graph, ACTIONS)
+        assert result.success_rate == 1 and any("sends the campaign slowly" in n for n in result.notes)
+    api = draw(*SAVED, "users > rate_limiter > app > queue > worker", *OUT, **SIZES)
+    assert rates(api, ACTIONS)[URGENT] == 0  # it limits requests, and a campaign is one request
+
+
+OUTS = [f"{{}} > {c}_provider" for c in ("push", "sms", "email")]
+
+
+def to_all(worker):
+    return [o.format(worker) for o in OUTS]
+
+
+@pytest.mark.parametrize("names", [("queue_a", "queue_b"), ("queue_1", "queue_2"), ("first_queue", "second_queue")])
+def test_unnamed_queues_are_told_apart_by_what_they_reach(names):
+    a, b = names
+    graph = draw("users > app > db", f"app > {a} > one_worker > db", f"app > {b} > two_worker > db", "two_worker > push_provider", *to_all("one_worker"),
+                 **SIZES | dict(one_worker=20, two_worker=20))
+    assert simulate(graph, ACTIONS).success_rate == 1
+    both = draw("users > app > db", f"app > {a} > one_worker > db", f"app > {b} > two_worker > db", *to_all("one_worker"), *to_all("two_worker"),
+                **SIZES | dict(one_worker=20, two_worker=20))
+    assert simulate(both, ACTIONS).success_rate == 1
+
+
+@pytest.mark.parametrize("name", ["high_throughput_queue", "fast_queue", "real_time_queue", "urgent_queue", "high_volume_queue"])
+def test_a_name_does_not_make_one_shared_queue_work(name):
+    graph = draw(*SAVED, f"app > {name} > worker", *OUT, **SIZES)
+    assert rates(graph, ACTIONS)[URGENT] == 0
+
+
+def test_a_campaign_on_its_own_path_to_a_shared_queue():
+    shared = ("users > app > db", "app > queue > worker > db")
+    for path in ("app > scheduler > splitter_worker > queue", "app > splitter_worker > rate_limiter > queue", "app > campaign_queue > splitter_worker > throttle_service > queue"):
+        result = simulate(draw(*shared, path, *OUT, **SIZES | dict(splitter_worker=2)), ACTIONS)
+        assert result.success_rate == 1, (path, result.events)
+        assert not any("isn't used" in n for n in result.notes)
+    fast = simulate(draw(*shared, "app > splitter_worker > queue", *OUT, **SIZES), ACTIONS)
+    assert fast.actions[0].rate == 0  # split, but not slowed down
+    service = draw("users > app > db", "app > urgent_queue > worker > db", "app > campaign_queue > campaign_service > send_queue > campaign_worker > push_provider",
+                   "campaign_worker > db", *OUT, **SIZES | dict(campaign_service=2))
+    assert simulate(service, ACTIONS).success_rate == 1
+
+
+def test_the_database_can_do_the_job_of_a_queue():
+    polled = draw("users > app > db", "worker > db", *OUT, **SIZES)
+    result = simulate(polled, ACTIONS)
+    assert result.success_rate == 1 and result.nodes["worker"].load == pytest.approx(9375) and result.nodes["db"].load == pytest.approx(9375 * 3)
+    assert simulate(polled, ACTIONS, killed=["sms_provider"]).success_rate == 1
+    pushed = draw("users > app > db > worker", *OUT, **SIZES)  # the arrow drawn the other way
+    assert simulate(pushed, ACTIONS).success_rate == 1
+    assert rates(resized(polled, worker=1), ACTIONS, killed=["worker"]) == {URGENT: 0, CAMPAIGN: 0}
+
+
+def test_a_direct_call_that_is_saved_and_retried_is_not_lost():
+    graph = draw("users > lb > app > db", *to_all("app"), "retry_worker > db", *to_all("retry_worker"), **SIZES | dict(app=50, retry_worker=2))
+    for channel in ("push", "sms", "email"):
+        result = simulate(graph, ACTIONS, killed=[f"{channel}_provider"])
+        assert result.success_rate == 1 and any("Nothing is lost" in e for e in result.events), (channel, result.events)
+    assert any("looks in the database" in n for n in result.notes)
+
+
+def test_notes_say_what_was_assumed():
+    down = simulate(BY_PRIORITY, ACTIONS, killed=["push_provider"])
+    assert any(n.startswith("Push Provider") and "10,000" in n for n in down.notes) and any("take urgent notifications first" in n for n in down.notes)
+    assert any("waits about 2 seconds" in n for n in down.notes)
+
+
+def test_a_service_behind_the_workers_is_not_taught_as_an_app_server():
+    graph = draw(*SAVED, "app > urgent_queue > worker", "app > campaign_queue > worker", "worker > push_service > fcm", "worker > sms_service > twilio",
+                 "worker > email_service > sendgrid", **SIZES | dict(push_service=5))
+    assert simulate(graph, ACTIONS).success_rate == 1
+    assert lesson_for(graph, simulate(graph, ACTIONS, 2), []) not in (APP_LIMIT, BOTH_LIMITS)
+
+
+def test_a_rate_limiter_is_as_fast_as_a_cache():
+    asked = draw(*SAVED, "app > urgent_queue > worker", "app > campaign_queue > worker", "worker > rate_limit_service", *OUT, **SIZES)
+    between = draw(*SAVED, "app > urgent_queue > worker", "app > campaign_queue > worker > rate_limiter", *(f"rate_limiter > {c}_provider" for c in ("push", "sms", "email")), **SIZES)
+    assert simulate(asked, ACTIONS).success_rate == simulate(between, ACTIONS).success_rate == 1
+
+
+def test_a_provider_at_its_limit_is_not_taught_as_an_app_server():
+    roomy = SPLIT.model_copy(deep=True)
+    for n in roomy.nodes:
+        n.replicas *= 1 if "provider" in n.id else 3
+        n.shards *= 3 if n.type == "database" else 1
+    result = simulate(roomy, ACTIONS, 2)
+    assert [i for i, n in result.nodes.items() if n.status == "overloaded"] == ["push_provider"]
+    assert lesson_for(roomy, result, []) == PROVIDER_LIMIT
+    assert lesson_for(SPLIT, simulate(SPLIT, ACTIONS, 2), []) not in (APP_LIMIT, BOTH_LIMITS)
+
+
+def test_only_push_has_a_limit_that_we_can_name():
+    nodes = simulate(SPLIT, ACTIONS).nodes
+    assert nodes["push_provider"].capacity == 10_000 and nodes["sms_provider"].capacity is None
+
+
 def test_analytics_is_an_extra_but_a_notification_log_is_not():
     graph = draw("users > app > notification_log_db", "app > analytics", "app > urgent_queue > worker", "app > campaign_queue > worker",
                  *OUT, notification_log_db=(2, 5), **SIZES)
@@ -163,3 +284,10 @@ def test_results_always_make_sense():
                 result = simulate(graph, ACTIONS, traffic, killed)
                 for before, after in zip(healthy.actions, result.actions):
                     assert 0 <= after.rate <= before.rate + 1e-4, (edges, traffic, killed)  # a failure never helps
+
+
+def test_topics_inside_kafka_are_separate_queues():
+    topics = draw(*SAVED, "app > kafka_queue > high_priority_queue > worker", "kafka_queue > low_priority_queue > worker", *OUT, **SIZES)
+    assert simulate(topics, ACTIONS).success_rate == 1
+    one = draw(*SAVED, "app > kafka_queue > send_queue > worker", *OUT, **SIZES)
+    assert rates(one, ACTIONS)[URGENT] == 0

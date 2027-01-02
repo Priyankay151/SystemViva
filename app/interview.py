@@ -16,10 +16,11 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from . import packs, practice_run
-from .attacks import Attack
+from .attacks import Attack, unit
+from .delivery import providers
 from .graph import Graph
 from .packs import Strict, fill, work_out
-from .problems import PROBLEMS
+from .problems import ALL
 from .simulate import CACHE_HIT, CAPACITY, JOB, READS
 
 PRIORITIES = {"must": "Must cover", "should": "Should cover", "extra": "If time allows"}
@@ -76,7 +77,7 @@ class Flow(Strict):
 
 
 class RankedAttack(Strict):
-    kill: Literal["database", "load_balancer", "service", "cache", "queue", "worker", "cdn", "storage"] | None
+    kill: Literal["database", "load_balancer", "service", "cache", "queue", "worker", "cdn", "storage", "provider"] | None  # a provider is another company's service
     times: int | None = Field(ge=2, le=100)
     ask: str
     why: str
@@ -117,7 +118,7 @@ class Interview(Strict):
         if unknown := {s for p in self.points for s in (p.step, p.beginner_step) if s} - set(steps()):
             wrong.append(f"Not a step: {', '.join(sorted(unknown))}.")
         wrong += [f"{p.id}: beginners need something to cover." for p in self.points if not p.experienced and all(n.experienced for n in p.needs)]
-        if sorted(f.action for f in self.flows) != sorted(a.name for a in PROBLEMS[self.id].actions):
+        if sorted(f.action for f in self.flows) != sorted(a.name for a in ALL[self.id].actions):
             wrong.append("Rank each action in problems.py once.")
         if len({(a.kill, a.times) for a in self.attacks}) != len(self.attacks):
             wrong.append("The same attack is listed twice.")
@@ -182,24 +183,26 @@ def points_for(built: Interview, level: Literal["beginner", "experienced"]) -> l
 
 
 def question(attack: RankedAttack, problem_id: str, name: str = "") -> str:
-    peak = sum(a.rps for a in PROBLEMS[problem_id].actions)
+    peak = sum(a.rps for a in ALL[problem_id].actions)
     return attack.ask.replace("{name}", name).replace("{today}", packs.rough(peak)).replace("{qps}", packs.rough(peak * (attack.times or 1)))
 
 
 def attacks_for(built: Interview, graph: Graph) -> list[Attack]:
     """The approved attacks that fit this design, in order. Components that aren't on the list come last."""
-    found = []
+    found, later, outside = [], [], providers(graph) if any(a.channels for a in ALL[built.id].actions) else set()
+    kind = {n.id: "provider" if n.id in outside else n.type for n in graph.nodes}
     for a in built.attacks:
         if a.kill is None:
             found.append(Attack(id=f"traffic:{a.times}", traffic=a.times, question=question(a, built.id)))
             continue
-        for n in (n for n in graph.nodes if n.type == a.kill):
+        for place, n in enumerate(sorted((n for n in graph.nodes if kind[n.id] == a.kill), key=lambda n: a.kill == "provider" and "push" not in f"{n.label} {n.id}".lower())):
             text = question(a, built.id, n.label)
             if n.type == "database" and any(READS.fullmatch(w) for w in re.findall(r"[a-z]+", f"{n.label} {n.id}".lower().replace("_", " "))):
                 text = plain(n.label)  # a separate read database takes no writes
-            found.append(Attack(id=f"traffic:{a.times}+kill:{n.id}" if a.times else f"kill:{n.id}", traffic=a.times or 1, killed=[n.id], question=text))
+            # One failed provider teaches the lesson, so the others wait until the end.
+            (later if place and a.kill == "provider" else found).append(Attack(id=f"traffic:{a.times}+kill:{n.id}" if a.times else f"kill:{n.id}", traffic=a.times or 1, killed=[n.id], question=text))
     listed = {a.kill for a in built.attacks} | {"client"}
-    return found + [Attack(id=f"kill:{n.id}", killed=[n.id], question=plain(n.label)) for n in graph.nodes if n.type not in listed]
+    return found + later + [Attack(id=f"kill:{n.id}", killed=[n.id], question=plain(n.label)) for n in graph.nodes if kind[n.id] not in listed]
 
 
 def plain(label: str) -> str:
@@ -228,7 +231,7 @@ def approved(built: Interview) -> bool:
 
 def review(built: Interview) -> str:
     known, counts = values(built), {level: len(points_for(built, level)) for level in ("beginner", "experienced")}
-    title = PROBLEMS[built.id].title
+    title = ALL[built.id].title
     lines = [f"# {title}: what the interviewer asks", "",
              f"**Status: {'approved' if approved(built) else 'waiting for the owner'}.** "
              "Made by `python -m app.interview review`. Change `interview.json`, not this file.", "",

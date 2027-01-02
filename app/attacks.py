@@ -19,15 +19,19 @@ class Attack(BaseModel):
     killed: list[str] = Field(default_factory=list)
 
 
-def _surge(times: int, normal_rps: int, opening: str = "") -> Attack:
+def unit(actions: list[Action]) -> str:
+    return "notifications a second" if any(a.channels for a in actions) else "QPS"
+
+
+def _surge(times: int, normal_rps: int, opening: str = "", unit: str = "QPS") -> Attack:
     return Attack(id=f"traffic:{times}", traffic=times, question=(
-        f"{opening}Suppose traffic grows to {times} times the normal peak, about {rough(normal_rps * times)} QPS. "
+        f"{opening}Suppose traffic grows to {times} times the normal peak, about {rough(normal_rps * times)} {unit}. "
         "Which component reaches its limit first, and why?"))
 
 
-def _last(normal_rps: int, used: list[str], held: bool) -> Attack | None:
+def _last(normal_rps: int, used: list[str], held: bool, unit: str) -> Attack | None:
     praise = "Nice work: nothing I have left would hurt this design. " if held else ""
-    last = _surge(50, normal_rps, f"{praise}Let's go further. ")
+    last = _surge(50, normal_rps, f"{praise}Let's go further. ", unit)
     return None if last.id in used else last
 
 
@@ -44,11 +48,14 @@ def next_attack(graph: Graph, actions: list[Action], used: list[str], ranked: li
 
     # A design that fails on an ordinary day has to face that before anything else.
     ordinary = Attack(id="traffic:1", question=(
-        f"Nothing has gone wrong yet. It's the peak of a normal day, about {rough(normal_rps)} QPS. "
+        f"Nothing has gone wrong yet. It's the peak of a normal day{', and a campaign is running' if any(a.bulk for a in actions) else ''}: about {rough(normal_rps)} {unit(actions)}. "
         "Does your design cope, and why?"))
     if ordinary_day.unsaved:
         ordinary.question = ("Nothing has gone wrong yet. Someone saved something yesterday and wants it "
                              "today. How does your design find it?")
+        if any(a.channels for a in actions):
+            ordinary.question = ("Nothing has gone wrong yet. A team asks what happened to a notification that they sent yesterday. "
+                                 "How does your design find the answer?")
     if ordinary.id not in used and ordinary_day.success_rate < HOLDS:
         return ordinary
 
@@ -69,16 +76,16 @@ def next_attack(graph: Graph, actions: list[Action], used: list[str], ranked: li
             return min(left, key=lambda b: b[:2])[2]
         if breaking or ordinary_day.success_rate < HOLDS:
             return None
-        return _last(normal_rps, used, held=True)  # 50 times the traffic is for a design that held
+        return _last(normal_rps, used, held=True, unit=unit(actions))  # 50 times the traffic is for a design that held
 
     outside = providers(graph) if any(a.channels for a in actions) else set()
     options = [Attack(id=f"kill:{n.id}", killed=[n.id], question=(
                    f"The {n.label} just stopped answering, and we can't fix it. What happens to the notifications, and why?"
                    if n.id in outside else f"One copy of your {n.label} just failed. What do users see, and why?"))
                for n in graph.nodes if n.type != "client"]
-    options += [_surge(10, normal_rps), _surge(3, normal_rps)]
+    options += [_surge(10, normal_rps, unit=unit(actions)), _surge(3, normal_rps, unit=unit(actions))]
     scored = [(success(a), a) for a in options if a.id not in used]
     rate, worst = min(scored, key=lambda pair: pair[0], default=(1, None))
     if worst and rate < HOLDS:
         return worst
-    return _last(normal_rps, used, held=all(rate >= HOLDS for rate in (success(a) for a in options)))
+    return _last(normal_rps, used, held=all(rate >= HOLDS for rate in (success(a) for a in options)), unit=unit(actions))

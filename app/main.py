@@ -21,7 +21,7 @@ from .judge import JudgeError, Verdict, judge
 from .lessons import lesson_for
 from .limits import PER_CHECK, PER_DESIGN, PER_LISTEN, PER_PHOTO, PER_SCORECARD, LimitReached, limits
 from .notes import MAX_PHOTO_BYTES, NotesError, check_photo, read_notes
-from .problems import DEFAULT, LINES, PROBLEMS, Problem, ProblemId
+from .problems import ALL, DEFAULT, LINES, Problem, ProblemId, listed
 from .simulate import SimResult, simulate
 from .speech import (MAX_AUDIO_BYTES, MAX_SECONDS, MAX_SPOKEN, SpeechError, check_line, check_recording,
                      is_free, language_of, shorten, sign, speak, transcribe)
@@ -149,7 +149,7 @@ def steps_ready(problem_id: str) -> int:
 
 @app.get("/api/problems")
 def problems() -> list[Problem]:
-    return [p.model_copy(update={"guided": practice.ready(p.id), "steps": steps_ready(p.id), "followups": followups.ready(p.id)}) for p in PROBLEMS.values()]
+    return [p.model_copy(update={"guided": practice.ready(p.id), "steps": steps_ready(p.id), "followups": followups.ready(p.id)}) for p in listed().values()]
 
 
 def in_language(reply: str, language: Language, session: str) -> str:
@@ -170,7 +170,7 @@ def say(request: SayRequest, http: Request) -> SayResponse:
     try:
         if mode() == "sarvam":
             limits.spend(http.state.session, turns=1, credits=PER_DESIGN)
-        result = interpret(request.text, request.graph, PROBLEMS[request.problem].brief,
+        result = interpret(request.text, request.graph, f"{ALL[request.problem].brief} {ALL[request.problem].drawing}".strip(),
                            NAMES[request.language][0])
     except LimitReached as error:
         result = offline(request.text, request.graph)
@@ -246,7 +246,7 @@ def translate_line(request: TranslateRequest, http: Request) -> TranslateRespons
 
 def run(request: AttackRequest) -> SimResult:
     try:
-        return simulate(request.graph, PROBLEMS[request.problem].actions, request.traffic, request.killed)
+        return simulate(request.graph, ALL[request.problem].actions, request.traffic, request.killed)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -270,7 +270,7 @@ def score_session(request: ScoreRequest, http: Request) -> ScoreResponse:
     if mode() == "sarvam":
         limits.spend(http.state.session, scorecards=1, credits=PER_SCORECARD)
     try:
-        card = scorecard.score(PROBLEMS[request.problem], request.graph, request.said, request.rounds)
+        card = scorecard.score(ALL[request.problem], request.graph, request.said, request.rounds)
     except JudgeError as error:
         raise HTTPException(error.status, str(error)) from error
     except ValueError as error:
@@ -296,7 +296,7 @@ def choose_attack(request: NextAttackRequest) -> NextAttackResponse:
         if followups.ready(request.problem):
             built = questions.interview(request.problem)
             ranked, flows = questions.attacks_for(built, request.graph), [f.action for f in built.flows]
-        attack = next_attack(request.graph, PROBLEMS[request.problem].actions, request.used, ranked, flows)
+        attack = next_attack(request.graph, ALL[request.problem].actions, request.used, ranked, flows)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     return NextAttackResponse(attack=attack, signature=sign(attack.question) if attack else "")

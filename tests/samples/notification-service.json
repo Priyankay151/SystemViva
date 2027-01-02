@@ -1,0 +1,102 @@
+[
+ {
+  "point": "send-flow",
+  "expect": "covered",
+  "text": "The app server gets the user id, looks up the phone number in our db, drops it on a queue and says accepted. Then a worker calls Twilio to send the sms."
+ },
+ {
+  "point": "send-flow",
+  "expect": "vague",
+  "text": "Request comes to the load balancer, goes to an app server, and that calls the SMS provider to send it."
+ },
+ {
+  "point": "send-flow",
+  "expect": "missed",
+  "text": "The client hits the load balancer, then the app server, then the database, and the response goes back."
+ },
+ {
+  "point": "priority",
+  "expect": "covered",
+  "text": "Separate queues. Login codes go on a high priority queue with their own workers so the campaign never blocks them. I pay for a few extra workers."
+ },
+ {
+  "point": "priority",
+  "expect": "covered",
+  "text": "I send the campaign slowly in small batches and always leave room, so urgent ones are picked first. The campaign just takes a few minutes more."
+ },
+ {
+  "point": "priority",
+  "expect": "missed",
+  "text": "I would autoscale the workers so there are a lot more of them when the campaign starts."
+ },
+ {
+  "point": "provider-failure",
+  "expect": "covered",
+  "text": "SMS stay in the sms queue and we retry with exponential backoff. Push and email have their own queues and workers so nothing happens to them."
+ },
+ {
+  "point": "provider-failure",
+  "expect": "vague",
+  "text": "We keep the messages in the queue and retry them until the provider is back."
+ },
+ {
+  "point": "provider-failure",
+  "expect": "missed",
+  "text": "The user sees an error and can press the button again."
+ },
+ {
+  "point": "durability",
+  "expect": "covered",
+  "text": "Only after it's written to the database and the standby has it too. If the app server dies, a sweeper job picks up anything that was saved but not sent."
+ },
+ {
+  "point": "durability",
+  "expect": "vague",
+  "text": "After I save it in the database. Then I return OK."
+ },
+ {
+  "point": "durability",
+  "expect": "missed",
+  "text": "As soon as the server receives it, I reply OK and then process it in memory."
+ },
+ {
+  "point": "duplicates",
+  "expect": "covered",
+  "text": "The caller sends an idempotency key. I store it with a unique constraint, and if it's already there I return the old result. If a worker dies right after calling the provider it could still go twice, that's rare and I accept it."
+ },
+ {
+  "point": "duplicates",
+  "expect": "vague",
+  "text": "Use an idempotency key in the request."
+ },
+ {
+  "point": "duplicates",
+  "expect": "missed",
+  "text": "I check if the same text was sent to the same user in the last minute and drop it."
+ },
+ {
+  "point": "availability",
+  "expect": "covered",
+  "text": "Everyone who logs in with a code is stuck, so the login team notices in a minute. I'd go for 99.9 percent for accepting requests, and accepting just saves to our queue so it works even if Twilio is down."
+ },
+ {
+  "point": "availability",
+  "expect": "vague",
+  "text": "Target would be three nines, 99.9%."
+ },
+ {
+  "point": "availability",
+  "expect": "missed",
+  "text": "It should always be available, we can add more servers."
+ },
+ {
+  "point": "campaign-flow",
+  "expect": "covered",
+  "text": "Save the campaign, return right away, then a worker splits the user list into chunks of a thousand and queues them. We store the last finished chunk so a crash resumes from there."
+ },
+ {
+  "point": "rate-limits",
+  "expect": "covered",
+  "text": "Put a rate limiter in front of the provider so the campaign stays below ten thousand, leave some room for urgent push, and if we get a 429 put it back and retry later."
+ }
+]

@@ -1,4 +1,5 @@
 """The design problems a learner can choose. To add one, add an entry to PROBLEMS: the page picks it up."""
+import os
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field, computed_field
@@ -10,6 +11,7 @@ class Problem(BaseModel):
     id: str
     title: str
     brief: str  # shown to the learner and given to the interviewer
+    drawing: str = Field(default="", exclude=True)  # for the model only: how to draw parts that other problems don't have
     steps: int = 0  # how many of the ten guided steps are ready
     guided: bool = False  # true once the owner has approved its steps; see practice.py
     followups: bool = False  # true once the owner has approved its interview questions; see interview.py
@@ -46,11 +48,13 @@ PROBLEMS = {p.id: p for p in [
         actions=[Action(name="Create a post", rps=174, writes=True, reaches=200), Action(name="Load the home feed", rps=3472, builds=20)],
     ),
 ]}
-# Being written. Learners can't choose these until the owner approves them and they move to PROBLEMS.
+# Being written. Only the private preview (GUIDE_PREVIEW=1) shows these, until the owner approves them and they move to PROBLEMS.
 DRAFTS = {p.id: p for p in [
     Problem(
         id="notification-service", title="Notification service",
         brief="Design a service that other teams use to send push notifications, SMS and email to users, through outside providers.",
+        drawing="Each outside provider that the candidate mentions, such as an SMS provider, an email provider, a push provider or Twilio, is a separate part of type service. "
+                "Add every one they mention, and connect whatever calls it to it.",
         needs=["Send an urgent notification, such as a login code, to one user",
                "Send a campaign to millions of users",
                "Let users choose which notifications they get",
@@ -61,12 +65,17 @@ DRAFTS = {p.id: p for p in [
                  Action(name="Send a campaign", rps=8333, writes=True, bulk=True, channels={"push": 1})],
     ),
 ]}
+ALL = PROBLEMS | DRAFTS
 DEFAULT = "url-shortener"
-LINES = {line for p in PROBLEMS.values() for line in (p.brief, *p.needs)}  # may be translated without a signature
+LINES = {line for p in ALL.values() for line in (p.brief, *p.needs)}  # may be translated without a signature
+
+
+def listed() -> dict[str, Problem]:
+    return ALL if os.environ.get("GUIDE_PREVIEW") == "1" else PROBLEMS
 
 
 def _known(problem_id: str) -> str:
-    if problem_id not in PROBLEMS:
+    if problem_id not in listed():
         raise ValueError("Unknown problem.")
     return problem_id
 

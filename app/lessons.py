@@ -25,20 +25,25 @@ BACKLOG = ("The queue keeps requests safe, but the work is done later. Check how
            "the queue.")
 OTHER_LIMIT = "Every component has a limit. The first one to reach it is the bottleneck. Add more copies of it, or send it less work."
 WRONG_ORDER = ("A queue hands out work in order. A campaign puts millions of notifications in it at once, so an urgent one has to wait "
-               "behind them. Give urgent notifications their own queue.")
-PROVIDER_LOST = ("An outside provider can fail at any time. If nothing keeps the notification, it is lost. Save it, put it in a queue, and "
+               "behind them. Give urgent notifications their own queue, or send the campaign slowly.")
+PROVIDER_LOST = ("An outside provider can fail at any time. If nothing keeps the notification, it is lost. Save it first, and "
                  "retry with backoff.")
 PROVIDER_SLOW = ("Calls to a failed provider wait until they time out, and use up the capacity that the other channels need. Give each channel its own "
                  "queue and workers.")
+PROVIDER_LIMIT = ("A provider accepts only so many notifications a second, so more servers of your own don't help. Send the campaign more "
+                  "slowly, agree on a higher limit, or add a second provider.")
 NO_PROVIDER = "Push, SMS and email each reach users through an outside provider. Every channel needs a path to one."
 CAUSES = {"order": WRONG_ORDER, "lost": PROVIDER_LOST, "slow": PROVIDER_SLOW, "no provider": NO_PROVIDER}
-LESSONS = [*CAUSES.values(), NOT_SAVED, NO_SPARE, WORK_STOPPED, SPARE_TOO_SMALL, CACHE_LOST, APP_LIMIT, DATABASE_LIMIT, BOTH_LIMITS, BACKLOG,
+LESSONS = [*CAUSES.values(), PROVIDER_LIMIT, NOT_SAVED, NO_SPARE, WORK_STOPPED, SPARE_TOO_SMALL, CACHE_LOST, APP_LIMIT, DATABASE_LIMIT, BOTH_LIMITS, BACKLOG,
            OTHER_LIMIT]
 
 
 def lesson_for(graph: Graph, result: SimResult, killed: list[str]) -> str:
     """The idea behind the main failure, or "" if there is nothing to teach."""
-    kind = {n.id: n.type for n in graph.nodes}
+    kind = {n.id: "provider" if result.nodes[n.id].outside else n.type for n in graph.nodes}
+    if "provider" in kind.values():  # a service behind the workers isn't an app server
+        called = {i: {kind[e.source] for e in graph.edges if e.target == i} for i in kind}
+        kind |= {i: "sender" for i, by in called.items() if kind[i] == "service" and by and by <= {"worker", "queue"}}
     down = [i for i, node in result.nodes.items() if node.status == "down" and i not in result.extras]
     overloaded = [i for i, node in result.nodes.items() if node.status == "overloaded" and i not in result.extras]
     # Parts fed only by queues fall behind without failing anyone.
@@ -63,5 +68,5 @@ def lesson_for(graph: Graph, result: SimResult, killed: list[str]) -> str:
             return BOTH_LIMITS
         if failing:
             worst = max(failing, key=lambda i: result.nodes[i].load / result.nodes[i].capacity)
-            return {"service": APP_LIMIT, "database": DATABASE_LIMIT}.get(kind[worst], OTHER_LIMIT)
+            return {"service": APP_LIMIT, "database": DATABASE_LIMIT, "provider": PROVIDER_LIMIT}.get(kind[worst], OTHER_LIMIT)
     return BACKLOG if behind_queue else ""

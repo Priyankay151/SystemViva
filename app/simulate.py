@@ -62,6 +62,7 @@ class NodeResult(BaseModel):
     load: float
     capacity: float | None  # None means unlimited
     status: str  # ok, hot, overloaded, down, idle
+    outside: bool = False  # another company runs it, such as an SMS provider
 
 
 class SimResult(BaseModel):

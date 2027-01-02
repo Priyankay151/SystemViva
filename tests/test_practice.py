@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app import packs, practice
 from app.main import app
 from app.practice import Lesson, Steps, lesson, review, sheet, values_for
+from app.problems import DRAFTS
 
 client = TestClient(app)
 URL = "/api/practice/url-shortener"
@@ -36,7 +37,7 @@ def test_nothing_is_shown_before_approval(monkeypatch):
 
 
 def test_only_problems_with_steps_are_offered(preview):
-    assert {p["id"]: (p["guided"], p["steps"]) for p in client.get("/api/problems").json()} == {"url-shortener": (True, 10), "twitter": (True, 10)}
+    assert {p["id"]: (p["guided"], p["steps"]) for p in client.get("/api/problems").json() if p["id"] not in DRAFTS} == {"url-shortener": (True, 10), "twitter": (True, 10)}
     assert client.get("/api/practice/twitter").status_code == 200 and client.get("/api/practice/nothing").status_code == client.get("/api/practice/..%2Fguide").status_code == 404
 
 

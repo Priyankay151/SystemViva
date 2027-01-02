@@ -12,7 +12,7 @@ from app.attacks import HOLDS
 from app.main import app
 from app.graph import Edge, Graph, Node
 from app.interview import Interview, points_for, question, values, words
-from app.problems import PROBLEMS
+from app.problems import ALL, PROBLEMS
 from app.simulate import simulate
 
 def _feed() -> Graph:
@@ -23,7 +23,23 @@ def _feed() -> Graph:
                  edges=[Edge(source=a, target=b) for a, b in (x.split() for x in arrows)])
 
 
-WITHOUT_STEPS = {"twitter": _feed()}  # our design, for a problem with no guided steps yet
+def _notify() -> Graph:
+    """An urgent queue and workers for each channel, and one more for campaigns."""
+    parts = {"users": ("client", 1, 1), "lb": ("load_balancer", 2, 1), "app": ("service", 2, 1), "db": ("database", 2, 6)}
+    arrows = ["users lb", "lb app", "app db"]
+    for name, workers in (("urgent push", 3), ("urgent sms", 2), ("urgent email", 2), ("campaign push", 18)):
+        queue, worker, provider = f"{name} queue", f"{name} worker", f"{name.split()[1]} provider"
+        parts |= {queue: ("queue", 2, 1), worker: ("worker", workers, 1), provider: ("service", 1, 1)}
+        arrows += [("app", queue), (queue, worker), (worker, "db"), (worker, provider)]
+    arrows = [a.split() if isinstance(a, str) else a for a in arrows]
+    return Graph(nodes=[Node(id=i, type=t, label=i, replicas=r, shards=s) for i, (t, r, s) in parts.items()], edges=[Edge(source=a, target=b) for a, b in arrows])
+
+
+WITHOUT_STEPS = {"twitter": _feed(), "notification-service": _notify()}  # our design, for a problem with no guided steps yet
+WEAK = {"notification-service": [Graph(  # the app server calls each provider itself. Our own design survives a failed provider, as it should
+    nodes=[Node(id="users", type="client", label="users"), Node(id="app", type="service", label="app", replicas=9), Node(id="db", type="database", label="db", replicas=2, shards=6),
+           *(Node(id=f"{c} provider", type="service", label=f"{c} provider") for c in ("push", "sms", "email"))],
+    edges=[Edge(source="users", target="app"), *(Edge(source="app", target=t) for t in ("db", "push provider", "sms provider", "email provider"))])]}
 IDS = sorted(p.parent.name for p in packs.CONTENT.glob("*/interview.json"))
 
 
@@ -83,12 +99,12 @@ def test_what_the_guided_steps_put_first_is_must_cover():
 
 def test_each_attack_can_really_break_a_design(built):
     """Our own design with no spares must fail each attack, or asking about it would be pointless."""
-    pack, actions = packs.load_pack(built.id), PROBLEMS[built.id].actions
-    designs = [pack.designs.reference.graph, *(a.graph for a in pack.designs.alternatives)] if pack.designs else [WITHOUT_STEPS[built.id]]
+    pack, actions = packs.load_pack(built.id), ALL[built.id].actions
+    designs = [pack.designs.reference.graph, *(a.graph for a in pack.designs.alternatives)] if pack.designs else [WITHOUT_STEPS[built.id], *WEAK.get(built.id, [])]
     for a in built.attacks:
         broken = False
         for graph in designs:
-            for n in [n for n in graph.nodes if a.kill is None or n.type == a.kill]:
+            for n in [n for n in graph.nodes if a.kill is None or n.type == a.kill or a.kill == "provider" and "provider" in n.id]:
                 bare = graph.model_copy(deep=True)
                 if a.kill:
                     bare.node(n.id).replicas = 1
@@ -155,8 +171,9 @@ def test_every_skill_links_to_a_real_step():
     assert set(scorecard.PRACTISE) == set(scorecard.SKILLS) and set(scorecard.PRACTISE.values()) <= set(interview.steps())
 
 
-def test_our_design_holds_on_an_ordinary_day_and_survives_any_one_failure():
-    graph, actions = WITHOUT_STEPS["twitter"], PROBLEMS["twitter"].actions
+@pytest.mark.parametrize("problem", WITHOUT_STEPS)
+def test_our_design_holds_on_an_ordinary_day_and_survives_any_one_failure(problem):
+    graph, actions = WITHOUT_STEPS[problem], ALL[problem].actions
     for killed in ([], *([n.id] for n in graph.nodes if n.type != "client")):
         assert simulate(graph, actions, 1, killed).success_rate == 1, killed
 
@@ -168,3 +185,44 @@ def test_a_feed_design_listed_by_its_components_can_read_its_feeds():
     database = next(n for n in graph.nodes if n.type == "database")
     assert (database.shards, database.replicas) == (5, 1)
     assert simulate(graph, PROBLEMS["twitter"].actions).success_rate == 1
+
+
+def test_a_provider_is_attacked_as_another_company_and_not_as_a_server():
+    built = interview.interview("notification-service")
+    found = interview.attacks_for(built, _notify())
+    asked = [a for a in found if "provider" in a.id]
+    assert found[0].id == "kill:push provider" and [a.id for a in found[-2:]] == ["kill:sms provider", "kill:email provider"]  # the others would repeat the lesson
+    assert len(asked) == 3 and all("stopped answering" in a.question for a in asked)
+    assert [a.id for a in found if "app" in a.id] == ["kill:app"] and len({a.id for a in found}) == len(found)
+    assert any("19,000 notifications a second" in a.question for a in found)
+
+
+def test_a_second_push_provider_is_a_way_to_handle_twice_the_traffic():
+    """More workers alone don't help, because one provider has a rate limit."""
+    def rate(spare):
+        graph = _notify()
+        for n in graph.nodes:
+            n.replicas = 1 if "provider" in n.id else n.replicas * 2
+            n.shards *= 2 if n.type == "database" else 1
+        if spare:
+            graph.nodes.append(Node(id="backup push provider", type="service", label="Backup push provider"))
+            graph.edges += [Edge(source=f"{kind} push worker", target="backup push provider") for kind in ("urgent", "campaign")]
+        return simulate(graph, ALL["notification-service"].actions, 2).success_rate
+    assert rate(False) < HOLDS and rate(True) == 1
+
+
+def test_a_problem_being_written_is_only_in_the_private_preview(monkeypatch):
+    client, body = TestClient(app), {"graph": {}, "problem": "notification-service"}
+    monkeypatch.delenv("GUIDE_PREVIEW", raising=False)
+    assert client.post("/api/attack", json=body).status_code == 422
+    assert client.get("/api/interview/notification-service").status_code == 404
+    monkeypatch.setenv("GUIDE_PREVIEW", "1")
+    assert client.post("/api/attack", json=body).status_code == 200
+    assert "notification-service" in [p["id"] for p in client.get("/api/problems").json()]
+
+
+def test_only_the_model_is_told_how_to_draw_providers(monkeypatch):
+    monkeypatch.setenv("GUIDE_PREVIEW", "1")
+    listed = {p["id"]: p for p in TestClient(app).get("/api/problems").json()}
+    assert "drawing" not in listed["notification-service"] and ALL["notification-service"].drawing
+    assert not any(p.drawing for p in PROBLEMS.values())  # the other problems are sent exactly what they were

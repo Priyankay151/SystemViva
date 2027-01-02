@@ -66,7 +66,7 @@ Built from [REQUIREMENTS.md](REQUIREMENTS.md), one item at a time, each shown wo
 - [ ] 11. Notification service
   - [x] Requirements and numbers: written, reviewed and approved by the owner
   - [x] Simulator, in `app/delivery.py`: urgent before campaigns, slow and failed providers, and a path to a provider for each channel. The problem is in `DRAFTS`, so learners can't see it yet
-  - [ ] Interview mode
+  - [ ] Interview mode: 19 follow-up points and 7 attacks, written, reviewed, tested and approved by the owner. Live check: 18 of 20 sample answers agree, no weak answer was marked as covered, and spoken-style designs are drawn with their providers. Nine lines were reworded after that check and wait for the owner's approval
   - [ ] Guided steps
 - [ ] 12. Ticket booking
   - [x] Requirements and numbers: written, reviewed and approved by the owner

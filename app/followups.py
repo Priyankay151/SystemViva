@@ -21,7 +21,7 @@ from . import interview, packs
 from .interpreter import InterpreterError, _object, ask_sarvam, mode, sarvam_failure
 from .interview import ROUNDS, Interview, Point, words
 from .judge import MODEL, JudgeError
-from .problems import PROBLEMS
+from .problems import ALL
 from .speech import MAX_SPOKEN
 
 YES = 0.5
@@ -105,7 +105,7 @@ def listen(built: Interview, level: str, points: list[Point], said: list[Said], 
     client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=60)
     try:
         answers = client.decisions.create(model=MODEL, questions=checks(shown, heard),
-                                          state={"task": PROBLEMS[built.id].brief, "learner_words": heard}).answers
+                                          state={"task": ALL[built.id].brief, "learner_words": heard}).answers
         found = {p["id"]: ([answers[f"{p['id']}_{n}"].noul >= sure for n in range(len(p["needs"]))], answers[f"{p['id']}_quote"].choice) for p in shown}
     except Exception as error:
         # Log no response body: it could contain the learner's words.

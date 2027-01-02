@@ -1,0 +1,770 @@
+{
+  "id": "notification-service",
+  "numbers": {
+    "db_busy": "reads_busy + writes_busy"
+  },
+  "opening": [
+    {
+      "id": "clarify",
+      "name": "Clarify",
+      "ask": "Design a service that other teams use to send push notifications, SMS and email. Before you draw anything: what must it do, and what would you ask me?",
+      "placeholder": "Teams should be able to… I would also ask…",
+      "help_from": null,
+      "hint": "Who calls this service, and what do they send? Then ask about anything that could change your design.",
+      "bigger_hint": "Ask how many notifications there are, how fast each kind must arrive, whether a duplicate is worse than a lost one, and what happens when an outside provider fails.",
+      "answer": "Teams can send an urgent notification to one user, such as a login code, or a campaign to millions. Users can change their preferences, and teams can check the status. I would ask how much traffic to expect, how fast each kind must be sent, whether a duplicate is worse than a lost notification, and what happens when a provider is down. Notifications inside the app can wait."
+    },
+    {
+      "id": "estimate",
+      "name": "Estimate",
+      "ask": "Roughly how many notifications should we plan for at peak? Say what you assume.",
+      "placeholder": "I assume about… a day, so at peak that is about…",
+      "help_from": "estimates",
+      "hint": null,
+      "bigger_hint": null,
+      "answer": null
+    },
+    {
+      "id": "design",
+      "name": "Design",
+      "ask": "Now walk me through your design, from the team that calls you to the providers that deliver. Start simple. We'll decide how many of each next.",
+      "placeholder": "A team's request goes to…",
+      "help_from": null,
+      "hint": "Which component receives the request first, where is the notification saved, and what calls each provider?",
+      "bigger_hint": "Follow one login code, and then one campaign. Do they share any component where one has to wait for the other? Name what each component is for, such as \"SMS provider\".",
+      "answer": "A request goes to a load balancer, then to an app server, which saves the notification in a database. Then it puts the notification in a queue. Each channel has an urgent queue with its own workers, and campaigns have a separate queue and workers. Workers look up the user's contact details and preferences in the database, call the push, SMS or email provider, and save the result."
+    },
+    {
+      "id": "size",
+      "name": "How many",
+      "ask": "How many of each do you need, and why? Use your own estimate, or about {sends_busy} notifications a second. One app server handles about {limit_service} QPS, a load balancer, cache or queue {limit_queue}, a database server {limit_database}, and a worker {limit_worker} jobs a second.",
+      "placeholder": "At peak we send about… a second, so I need…",
+      "help_from": null,
+      "hint": "For each component, divide the peak work that reaches it by what one can handle, and round up. Then ask what happens when one fails. Each notification needs about 2 database writes and 1 read.",
+      "bigger_hint": "One request starts a whole campaign, but it becomes {campaign_rate} notifications a second. Which component does the work of sending each of them? Each notification also needs 3 database queries.",
+      "answer": "The app servers get about {urgent_busy} QPS, because a campaign is one request. One could handle it, so I run 2 in case one fails. The campaign needs about {campaign_rate} jobs a second, so 17 workers, plus one spare. Urgent push needs 2 workers, plus one spare, and SMS and email need 2 each. The database gets about {db_busy} QPS, so I use 6 shards, with 2 copies of each. I run 2 load balancers and 2 servers for each queue, so none is a single point of failure. The trade-off is paying for campaign workers that are idle most of the day."
+    }
+  ],
+  "points": [
+    {
+      "id": "send-flow",
+      "priority": "must",
+      "name": "Sending one login code",
+      "step": "High-level design",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Every notification takes this path. If it is wrong, nothing else matters.",
+      "ask": "A team asks you to send a login code to one user. Walk me through what happens, from their request until it leaves your system.",
+      "needs": [
+        {
+          "text": "The system looks up the user's phone number, email address or device.",
+          "experienced": false
+        },
+        {
+          "text": "An outside provider, such as an SMS provider, delivers the notification.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "The caller sends the phone number or email address itself, if they say so.",
+        "Calling the provider during the request, if a slow or failed call is still saved and tried again."
+      ],
+      "not_enough": [
+        "Naming the components without saying what each one does with the notification.",
+        "Sending SMS or push straight to the phone, with no provider."
+      ],
+      "hint": "Follow one login code. What do you need to know before you can send it, and who delivers it to the phone?",
+      "bigger_hint": "The request holds only a user ID and the text. Where does the phone number come from, and which company can send an SMS?",
+      "answer": "The load balancer sends the request to an app server. It saves the notification, puts it in a queue, and answers the caller at once. A worker takes it from the queue, looks up the user's phone number and preferences, and calls the SMS provider. Then it saves the result. The trade-off is that the caller learns later whether it was sent."
+    },
+    {
+      "id": "priority",
+      "priority": "must",
+      "name": "Urgent notifications during a campaign",
+      "step": "Choices",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "This is the main decision in this problem. A campaign is eight times larger than the urgent traffic.",
+      "ask": "A campaign to {campaign_users} users starts. One second later, a team asks you to send a login code. How do you make sure that it still arrives within seconds?",
+      "needs": [
+        {
+          "text": "Urgent notifications don't wait behind a campaign, because they are kept apart or go first.",
+          "experienced": false
+        },
+        {
+          "text": "Separate queues, a priority, reserved workers or a slowed campaign keep urgent notifications moving.",
+          "experienced": false
+        },
+        {
+          "text": "Putting urgent notifications first has a cost, such as extra workers, or a campaign that takes longer.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "A limit on how fast a campaign is sent, if they say that it leaves room for urgent notifications."
+      ],
+      "not_enough": [
+        "Only adding more servers or workers. The code still waits behind millions of others.",
+        "Saying that a queue makes it fast, without saying what is in front of the code."
+      ],
+      "hint": "What is the login code waiting for?",
+      "bigger_hint": "Suppose everything is handled in the order it arrives. How many notifications are in front of the login code, and how long do they take?",
+      "answer": "I would use separate queues, one for urgent notifications and one for campaigns, each with its own workers. In one queue, the code would wait behind up to {campaign_users} others, which take about {campaign_minutes} minutes. The trade-off is more to run, and the campaign workers are idle most of the day."
+    },
+    {
+      "id": "provider-failure",
+      "priority": "must",
+      "name": "A provider that fails",
+      "step": "Failures and growth",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Outside providers do fail, and you can't fix them.",
+      "ask": "Your SMS provider stops answering for {outage_minutes} minutes. What happens to the SMS, and what happens to push and email?",
+      "needs": [
+        {
+          "text": "SMS that can't be sent are kept, and tried again later.",
+          "experienced": false
+        },
+        {
+          "text": "Push and email still work, because they don't depend on the SMS provider.",
+          "experienced": false
+        },
+        {
+          "text": "Retries are spaced out or limited, for example with exponential backoff.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Switching to a second SMS provider.",
+        "Not sending a login code that has expired, if its status says so."
+      ],
+      "not_enough": [
+        "Retrying at once, again and again.",
+        "Only showing an error to the user."
+      ],
+      "hint": "Where is each SMS during those {outage_minutes} minutes? What else uses the same components?",
+      "bigger_hint": "A call to a provider that is down may wait for seconds before it fails. Who else needs the component that is waiting?",
+      "answer": "The SMS stay in their own queue, and workers retry with exponential backoff, so the provider isn't overloaded when it returns. Each channel has its own queue and workers, so push and email are not affected. A login code older than 5 minutes is not sent, and its status says so. The trade-off is that most SMS in this time arrive late."
+    },
+    {
+      "id": "durability",
+      "priority": "must",
+      "name": "Never losing a notification",
+      "step": "High-level design",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "The team that sent it believes that it will arrive.",
+      "ask": "When do you tell the calling team that you accepted their notification? What if one of your servers fails just after that?",
+      "needs": [
+        {
+          "text": "The service accepts a notification only after saving it in durable storage or a durable queue.",
+          "experienced": false
+        },
+        {
+          "text": "If a server fails, another server can finish sending the saved notification.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Waiting until the provider has accepted it, if they say that this is slower for the caller.",
+        "Synchronous replication, or a queue that keeps each item on several servers."
+      ],
+      "not_enough": [
+        "Answering when it is only in the memory of one server.",
+        "Saying that the caller should send it again, when the caller was told that it was accepted."
+      ],
+      "hint": "Where is the notification at the moment you say yes?",
+      "bigger_hint": "Suppose the server that answered never comes back. Which other component still has the notification, and who continues the work?",
+      "answer": "I answer with 202 Accepted only after the database has saved it on two servers, with synchronous replication. If an app server fails before it puts the notification in the queue, a job finds it in a small index of unfinished notifications, and queues it. If a worker fails, the queue gives its work to another worker. The trade-off is slightly higher write latency."
+    },
+    {
+      "id": "duplicates",
+      "priority": "must",
+      "name": "Repeated requests",
+      "step": "API calls",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Retries are normal here, so duplicates are too, unless you plan for them.",
+      "ask": "A team sends you a request, but their connection breaks before they get your answer. They send it again. How do you avoid notifying the user twice?",
+      "needs": [
+        {
+          "text": "Each request carries a key or an ID, so that a repeated request can be recognised.",
+          "experienced": false
+        },
+        {
+          "text": "The service saves each key, so that it doesn't send the same notification again.",
+          "experienced": false
+        },
+        {
+          "text": "A rare duplicate is still possible, for example when a worker fails just after it called the provider.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "A unique constraint on the key in the database.",
+        "An ID that the calling team chooses."
+      ],
+      "not_enough": [
+        "Comparing only the text and the user. Two real login codes can look the same.",
+        "Telling teams not to retry. They can't know if the first request worked."
+      ],
+      "hint": "What is the same in both requests, and what could be?",
+      "bigger_hint": "The caller knows that it is the same notification. How could they tell you, and where would you check it?",
+      "answer": "The caller sends an idempotency key with each notification, and repeats the same key on a retry. I build the notification ID from the team and its key, and save it only if that ID doesn't exist yet. The second request finds the first one, and returns its ID. A rare duplicate is still possible, if a worker fails after the provider accepted it but before we save the result. I accept that, because a lost login code is worse."
+    },
+    {
+      "id": "campaign-flow",
+      "priority": "must",
+      "name": "Starting a campaign",
+      "step": "High-level design",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "One request becomes millions of notifications, and that work has to happen somewhere.",
+      "ask": "A team starts a campaign to {campaign_users} users with one request. What happens next in your system?",
+      "needs": [
+        {
+          "text": "The request that starts a campaign is answered quickly, and the sending continues in the background.",
+          "experienced": false
+        },
+        {
+          "text": "The list of users is split into smaller parts, such as batches.",
+          "experienced": false
+        },
+        {
+          "text": "If a component fails halfway, the campaign continues without starting again from the first user.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "The caller uploads a file with the list of users, or sends the ID of a list."
+      ],
+      "not_enough": [
+        "Sending to all users inside one request.",
+        "Making the other team send one request for each user, with no reason."
+      ],
+      "hint": "How long would this request take if you did all the work before answering?",
+      "bigger_hint": "Think of {campaign_users} lookups and sends. Who does them after the caller has gone, and how do they know where to continue?",
+      "answer": "I save the campaign and answer at once. A worker reads the list of users in batches of 1,000 and adds each batch to the campaign queue. It saves which batch it finished, so after a failure another worker continues from there. Other workers send the notifications. The trade-off is that some users get it up to {campaign_minutes} minutes after others."
+    },
+    {
+      "id": "scope",
+      "priority": "should",
+      "name": "Scope",
+      "step": "Functional requirements",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "It shows that you design what was asked, and nothing more.",
+      "ask": "What must this service do, and what did you leave out of scope?",
+      "needs": [
+        {
+          "text": "The service sends a notification to one user.",
+          "experienced": false
+        },
+        {
+          "text": "The service sends a campaign to many users.",
+          "experienced": false
+        },
+        {
+          "text": "At least one feature that is out of scope, or a question that settles the scope.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Including extras such as an in-app list, if they say so on purpose."
+      ],
+      "not_enough": [
+        "A long list of features with nothing left out."
+      ],
+      "hint": "Who calls this service, and for what?",
+      "bigger_hint": "One team sends a login code, and another announces a sale. What do users want to control? Which other features could wait?",
+      "answer": "Other teams can send an urgent notification to one user, or a campaign to many, by push, SMS or email. Users can change their preferences, and teams can check the status. Writing the text, choosing who gets a campaign, and notifications inside the app are out of scope for now."
+    },
+    {
+      "id": "availability",
+      "priority": "should",
+      "name": "Availability",
+      "step": "Non-functional requirements",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "When this service is down, other teams' products stop working too.",
+      "ask": "Your service is down for ten minutes. Who notices, and what availability target would you set?",
+      "needs": [
+        {
+          "text": "Other teams' products are affected, for example users who can't sign in without a login code.",
+          "experienced": false
+        },
+        {
+          "text": "An availability target with a number, such as 99.9%.",
+          "experienced": false
+        },
+        {
+          "text": "The service can accept notifications even when an outside provider is down.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "A lower target for campaigns than for urgent notifications.",
+        "Any reasonable number, if they say what it allows."
+      ],
+      "not_enough": [
+        "Saying that it must always be available, with no target."
+      ],
+      "hint": "Which products use this service at the moment when they need it?",
+      "bigger_hint": "Accepting a notification and sending it are two different things. Which one must work all the time, and which one can wait?",
+      "answer": "Users notice first, because they can't sign in without a login code. I would accept requests 99.9% of the time, which allows about 43 minutes of downtime a month. That target covers accepting, not sending, because I can't control a provider. So accepting must not wait for the provider. The trade-off is that the caller needs a second request to learn the result."
+    },
+    {
+      "id": "estimates",
+      "priority": "should",
+      "name": "Estimates",
+      "step": "Numbers",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Without rough numbers, you can't say how much must be done at once.",
+      "ask": "Roughly how many notifications do you send at peak, and what does that number tell you?",
+      "needs": [
+        {
+          "text": "A rough number of notifications per second, based on an assumption they state.",
+          "experienced": false
+        },
+        {
+          "text": "What at least one number decides in the design.",
+          "experienced": false
+        },
+        {
+          "text": "A campaign is counted over the time it may take, and not only the daily total.",
+          "experienced": false
+        },
+        {
+          "text": "A rough total for storage, or how much waits during an outage.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Any reasonable assumptions. We check the method, not the exact number."
+      ],
+      "not_enough": [
+        "Numbers that lead to no decision.",
+        "Spreading a campaign over the whole day, if it must finish in minutes."
+      ],
+      "hint": "Estimate the steady traffic and a campaign separately, and then add them.",
+      "bigger_hint": "For the steady traffic, divide the daily total by about 100,000 seconds, and allow for the peak. For a campaign, divide its users by the seconds it may take.",
+      "answer": "I assume {urgent_per_day} urgent notifications a day, and a peak of 3 times the average. That is about {urgent_busy} a second. A campaign to {campaign_users} users in {campaign_minutes} minutes adds about {campaign_rate} a second, so the total is about {sends_busy}. The campaign is most of the peak, so it must not slow down the urgent ones. At about 1 KB each, {days_kept} days of notifications need about {storage_gb} GB."
+    },
+    {
+      "id": "preferences",
+      "priority": "should",
+      "name": "Users who opted out",
+      "step": "High-level design",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Sending to someone who said no annoys users, and it may break the law.",
+      "ask": "A user turns off promotions while a campaign is being sent. How do you make sure that their choice is respected?",
+      "needs": [
+        {
+          "text": "Preferences are saved for each user.",
+          "experienced": false
+        },
+        {
+          "text": "Preferences are checked close to the moment of sending.",
+          "experienced": false
+        },
+        {
+          "text": "Some notifications, such as login codes, are sent anyway.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Caching preferences, if a change also updates the cached copy."
+      ],
+      "not_enough": [
+        "Checking only when the campaign starts.",
+        "Letting each calling team keep its own list."
+      ],
+      "hint": "When do you look at the user's preferences?",
+      "bigger_hint": "A campaign takes {campaign_minutes} minutes. What if you check at the start, and the user opts out in the middle?",
+      "answer": "I keep preferences for each user, by type and channel. The worker reads them just before it calls the provider, together with the contact details, so this is one lookup. Login codes skip the check. One that was already sent can't be taken back. The trade-off is that a campaign needs this lookup for every user, so about {reads_busy} read QPS at peak."
+    },
+    {
+      "id": "api",
+      "priority": "should",
+      "name": "API",
+      "step": "API calls",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "It is the contract with every team that calls you.",
+      "ask": "Which endpoints does this service need? Give the method and the response for each.",
+      "needs": [
+        {
+          "text": "A POST that sends a notification, and returns its ID or that it was accepted.",
+          "experienced": false
+        },
+        {
+          "text": "A GET that returns the status of a notification.",
+          "experienced": false
+        },
+        {
+          "text": "The endpoint that sends answers that the notification was accepted, such as 202 Accepted, and not that it was delivered.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "A separate endpoint for campaigns, or one endpoint with a list of users.",
+        "Any clear path names.",
+        "Endpoints for preferences."
+      ],
+      "not_enough": [
+        "A GET that sends a notification. Browsers and proxies may repeat it."
+      ],
+      "hint": "Write one endpoint for each action.",
+      "bigger_hint": "What does a caller need back, so that they can ask later what happened?",
+      "answer": "POST /api/notifications takes the user ID, type, channel, text and an idempotency key. It returns 202 with an ID. POST /api/campaigns does the same for a list of users. GET /api/notifications/123 returns the status: waiting, sent, failed or expired, with the reason. PUT /api/users/42/preferences changes what user 42 receives."
+    },
+    {
+      "id": "data-model",
+      "priority": "should",
+      "name": "Data model",
+      "step": "Data model",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "The status of each notification has to be found quickly, and it changes.",
+      "ask": "What do you store for each notification, and for each user? How do you look them up?",
+      "needs": [
+        {
+          "text": "A notification has an ID, the user, the channel, and a status.",
+          "experienced": false
+        },
+        {
+          "text": "A user has contact details and preferences.",
+          "experienced": false
+        },
+        {
+          "text": "A key or index for each lookup, such as by notification ID and by user ID.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Separate tables or one record for contact details and preferences.",
+        "The number of tries and the reason for a failure."
+      ],
+      "not_enough": [
+        "Only a log file, with no way to find one notification."
+      ],
+      "hint": "A team asks: what happened to this notification? Which fields answer that?",
+      "bigger_hint": "You need two lookups: one notification by its ID, and one user's contact details and preferences. Which key helps with each?",
+      "answer": "I store notifications with an ID, user ID, type, channel, text, status, reason, number of tries and timestamps. I look them up by ID, and delete them after {days_kept} days. I store users by user ID, with phone number, email address, device tokens and preferences in one record, so that a worker needs one read."
+    },
+    {
+      "id": "database-choice",
+      "priority": "should",
+      "name": "Choice of database",
+      "step": "Choices",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Interviewers listen for a reason that fits this traffic.",
+      "ask": "Which kind of database would you choose for notifications, and why?",
+      "needs": [
+        {
+          "text": "A named kind of database, or a product.",
+          "experienced": false
+        },
+        {
+          "text": "A reason that comes from this system, such as many writes, lookups by ID, or deleting old records.",
+          "experienced": false
+        },
+        {
+          "text": "What they give up, or when another kind would be better.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Relational, key-value, wide-column and document databases can all fit, if the reason does."
+      ],
+      "not_enough": [
+        "Saying only that NoSQL scales better, or that they have used it before.",
+        "An in-memory store as the only copy."
+      ],
+      "hint": "How do you look things up, and what happens to old records?",
+      "bigger_hint": "Nearly all lookups use one ID, the system writes more than it reads, and records are deleted after {days_kept} days. Which kinds of database fit that?",
+      "answer": "I would choose a key-value or wide-column database. Nearly all lookups use one ID, writes are about {writes_busy} QPS, and it spreads them over shards for me. Many of them can also delete old records automatically. The trade-off is that questions such as \"how many failed today?\" need a separate report. A sharded relational database would also work, with more to operate."
+    },
+    {
+      "id": "rate-limits",
+      "priority": "should",
+      "name": "A provider's rate limit",
+      "step": "Failures and growth",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Providers limit how fast you can send, so more servers don't always help.",
+      "ask": "Your push provider accepts about 10,000 notifications a second from you, and rejects the rest. A campaign could go faster than that. What do you do?",
+      "needs": [
+        {
+          "text": "Sending is limited or slowed down, to stay under the provider's limit.",
+          "experienced": false
+        },
+        {
+          "text": "Rejected notifications are kept and sent later, not lost.",
+          "experienced": false
+        },
+        {
+          "text": "Urgent notifications still get their share of the limit.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "Asking the provider for a higher limit.",
+        "Slowing down when the provider returns status 429."
+      ],
+      "not_enough": [
+        "Only adding more servers or workers. The provider rejects even more.",
+        "Ignoring the rejected ones."
+      ],
+      "hint": "What happens to a notification that the provider rejects?",
+      "bigger_hint": "If you add more senders, does the provider accept more? What else could you change?",
+      "answer": "I limit how fast the campaign is sent, so that urgent push always has room under the provider's limit. If the provider still returns status 429, the worker keeps the notification and retries with backoff. I would also ask for a higher limit before a large campaign. The trade-off is that the campaign takes longer."
+    },
+    {
+      "id": "sharding",
+      "priority": "should",
+      "name": "Spreading the writes",
+      "step": "Data model",
+      "beginner_step": null,
+      "first": null,
+      "experienced": true,
+      "why": "Peak writes pass what one database server can take.",
+      "ask": "Peak database writes are about {writes_busy} QPS, and one server handles about {limit_database}. What would you do, and what does it make harder?",
+      "needs": [
+        {
+          "text": "A method to handle more database writes, such as sharding, or grouping several writes into one.",
+          "experienced": false
+        },
+        {
+          "text": "The details of that method, such as the shard key, or which writes are grouped.",
+          "experienced": false
+        },
+        {
+          "text": "Sharding or grouping writes has a cost, such as searching across shards, or losing a group of writes in a failure.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "A database that shards for you, if they name the key.",
+        "Writing less, for example one write for each notification."
+      ],
+      "not_enough": [
+        "Only adding read replicas. Every replica must store every write.",
+        "Sharding only by date. All new writes go to one shard."
+      ],
+      "hint": "Do more copies of the database help with writes?",
+      "bigger_hint": "You could spread the writes over several servers, or make fewer of them. How would each one work here?",
+      "answer": "I would shard by notification ID, which spreads the writes evenly. The ID is built from the team and its idempotency key, so a repeated request goes to the same shard. Together with the reads, the peak is about {db_busy} QPS, so I need 6 shards. The workers can also save campaign results in groups, which needs fewer writes. The trade-off is that finding all notifications of one user must ask every shard, unless I keep a second index."
+    },
+    {
+      "id": "monitoring",
+      "priority": "extra",
+      "name": "Monitoring",
+      "step": "Running it",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "Notifications can arrive late without any errors, so users notice first.",
+      "ask": "Your service is live. How would you find out that login codes arrive late, or not at all?",
+      "needs": [
+        {
+          "text": "A metric that shows what users experience, such as the time from the request to the provider, or the share that fails.",
+          "experienced": false
+        },
+        {
+          "text": "An alert that tells someone to act.",
+          "experienced": false
+        },
+        {
+          "text": "Delivery metrics are separate for each channel, provider or kind of notification.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "A test account that gets a login code every minute.",
+        "The age of the oldest notification that is waiting."
+      ],
+      "not_enough": [
+        "Waiting for users to complain.",
+        "Only CPU use, or only a daily average."
+      ],
+      "hint": "What would users notice first?",
+      "bigger_hint": "A campaign can hide a problem with login codes, because it has far more notifications. Which metric would still show it?",
+      "answer": "I would monitor p95 latency from the request to the provider, the error rate of each provider, and the age of the oldest waiting notification. I keep these separate for urgent ones and campaigns. I would page an engineer when urgent notifications take longer than 5 seconds."
+    },
+    {
+      "id": "abuse",
+      "priority": "extra",
+      "name": "Misuse",
+      "step": "Security and constraints",
+      "beginner_step": null,
+      "first": null,
+      "experienced": false,
+      "why": "One careless or hostile caller can reach millions of people.",
+      "ask": "How could someone misuse this service, and what would you do about it?",
+      "needs": [
+        {
+          "text": "One realistic misuse of the service, such as sending spam, requesting login codes again and again, or sending as another team.",
+          "experienced": false
+        },
+        {
+          "text": "A protection against that misuse, such as a rate limit, or checking which team is calling.",
+          "experienced": false
+        },
+        {
+          "text": "Protection against misuse has a cost or a gap, such as blocking some real users.",
+          "experienced": true
+        }
+      ],
+      "also_right": [
+        "A mistake by a team counts too, such as starting the same campaign twice.",
+        "Keeping login codes out of logs."
+      ],
+      "not_enough": [
+        "Adding more servers to handle the misuse."
+      ],
+      "hint": "What could happen if anyone inside the company could call this service?",
+      "bigger_hint": "Think of a script that asks for a login code for the same phone number a thousand times. Each SMS costs money. How would you stop it?",
+      "answer": "Someone could request login codes for one phone number again and again, which annoys the user and costs money for each SMS. I would rate-limit login codes for each phone number. We left general limits out of scope, but this one protects users. Each team signs in with its own key, and may send only its own types. Large campaigns need a second person to approve them. The trade-off is that a strict limit can block a real user who needs another code."
+    },
+    {
+      "id": "second-provider",
+      "priority": "extra",
+      "name": "A second provider",
+      "step": "Choices",
+      "beginner_step": null,
+      "first": null,
+      "experienced": true,
+      "why": "It sounds like an easy fix, but it has its own problems.",
+      "ask": "Would you add a second SMS provider in case the first one fails? What could go wrong when you switch?",
+      "needs": [
+        {
+          "text": "A decision for or against a second provider, with a reason such as the cost, or how urgent login codes are.",
+          "experienced": false
+        },
+        {
+          "text": "Switching to a second provider has a risk, such as sending the same SMS twice, or too much traffic for the second one.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "Using both providers all the time, so that the second one is known to work.",
+        "Deciding against it, if they accept late SMS."
+      ],
+      "not_enough": [
+        "Saying that a second provider removes every failure."
+      ],
+      "hint": "When a call to the first provider times out, do you know whether the SMS was sent?",
+      "bigger_hint": "A timeout can mean that it failed, or that only the answer was lost. What happens if you now send it with the other provider?",
+      "answer": "Yes, for login codes, because users can't sign in without them. I would switch after many calls fail, and not after one. A timeout doesn't tell me if the SMS was sent, so a user may get the same code twice, which I accept. I send a small share through the second provider every day, so I know that it works. The trade-off is two contracts and more code."
+    },
+    {
+      "id": "expired",
+      "priority": "extra",
+      "name": "Notifications that are too old",
+      "step": "Failures and growth",
+      "beginner_step": null,
+      "first": null,
+      "experienced": true,
+      "why": "After an outage, sending everything that waited can do more harm than good.",
+      "ask": "Your push provider fails just as a campaign starts, and it is back after {outage_minutes} minutes. About {waiting} notifications are waiting. Do you send them all, and in which order?",
+      "needs": [
+        {
+          "text": "Expired notifications, such as old login codes, are not sent.",
+          "experienced": false
+        },
+        {
+          "text": "Waiting notifications are sent in a sensible way, such as urgent ones first, or slowly enough for the provider.",
+          "experienced": false
+        },
+        {
+          "text": "A notification that is not sent gets a status that says why.",
+          "experienced": false
+        }
+      ],
+      "also_right": [
+        "An expiry time that the calling team sets for each notification."
+      ],
+      "not_enough": [
+        "Sending everything at once, as fast as possible.",
+        "Deleting everything that waited."
+      ],
+      "hint": "Which of them does the user still want?",
+      "bigger_hint": "A login code is useful for about 5 minutes, an order update for hours, and a sale until it ends. How would your system know, just before it sends?",
+      "answer": "No. Each notification has an expiry time, so a worker skips an expired login code and saves that status. Urgent notifications go first, and then the campaign, if the sale is still on. I send them below the provider's rate limit, because a retry storm could make it fail again. The trade-off is that the campaign finishes later."
+    }
+  ],
+  "flows": [
+    {
+      "action": "Send an urgent notification",
+      "name": "Urgent notifications",
+      "why": "A user is waiting, often to sign in. If this fails, other teams' products fail too."
+    },
+    {
+      "action": "Send a campaign",
+      "name": "Campaigns",
+      "why": "Most of the traffic, but it can arrive a few minutes late."
+    }
+  ],
+  "attacks": [
+    {
+      "kill": "provider",
+      "times": null,
+      "ask": "Your {name} just stopped answering, and you can't fix it. What happens to the notifications, and why?",
+      "why": "Providers fail, and only the design decides who is affected."
+    },
+    {
+      "kill": "database",
+      "times": null,
+      "ask": "In your {name}, a server that takes writes just failed. What do users see, and why?",
+      "why": "It holds the notifications that we accepted."
+    },
+    {
+      "kill": "queue",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "It holds what was accepted but not sent yet."
+    },
+    {
+      "kill": "worker",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "The service still accepts notifications, but nobody sends them, and no caller sees an error."
+    },
+    {
+      "kill": "load_balancer",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "Every request passes through it, so a single one is easy to forget."
+    },
+    {
+      "kill": "service",
+      "times": null,
+      "ask": "One copy of your {name} just failed. What do users see, and why?",
+      "why": "The others must take over its share of the traffic at peak."
+    },
+    {
+      "kill": null,
+      "times": 2,
+      "ask": "Suppose traffic grows from about {today} to {qps} notifications a second at peak. Which component reaches its limit first, and why?",
+      "why": "It shows the first bottleneck. That can be a provider's rate limit, which more servers don't fix."
+    }
+  ]
+}

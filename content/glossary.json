@@ -110,5 +110,16 @@
   {"term": "pre-signed URL", "also": ["pre-signed URLs"], "means": "A link that lets its holder upload or download one file for a short time."},
   {"term": "cache stampede", "also": [], "means": "Many requests miss the same expired key at once, and all of them go to the database."},
   {"term": "request coalescing", "also": [], "means": "Many requests for the same data wait for one lookup, and share its answer."},
-  {"term": "outbox pattern", "also": [], "means": "Saving a message together with the data, so that a separate job can send it even after a crash."}
+  {"term": "outbox pattern", "also": [], "means": "Saving a message together with the data, so that a separate job can send it even after a crash."},
+  {"term": "push notification", "also": ["push notifications"], "means": "A short message that a phone shows even when the app is closed. Apple or Google delivers it."},
+  {"term": "device token", "also": ["device tokens"], "means": "The address of one app on one phone. You need it to send a push notification."},
+  {"term": "at-least-once delivery", "also": [], "means": "Each item is handed over one or more times, so nothing is lost but a duplicate is possible."},
+  {"term": "exponential backoff", "also": ["backoff"], "means": "Waiting longer after each failed try, for example 1, 2, 4 and 8 seconds."},
+  {"term": "retry storm", "also": [], "means": "Many clients retry at the same time, and overload a system that is trying to recover."},
+  {"term": "dead-letter queue", "also": [], "means": "A separate place for work that failed too many times, so that someone can look at it."},
+  {"term": "429", "also": ["status 429"], "means": "The HTTP status for \"too many requests\": slow down and try again later."},
+  {"term": "202 Accepted", "also": [], "means": "The HTTP status for \"accepted, but not finished yet\"."},
+  {"term": "transactional notification", "also": ["transactional notifications"], "means": "A notification about something the user did, such as a login code or an order update."},
+  {"term": "timeout", "also": ["timeouts"], "means": "How long we wait for an answer before we give up on a call."},
+  {"term": "percentile", "also": [], "means": "The value that a given share of requests stay under. For p95, that is 95% of them."}
 ]

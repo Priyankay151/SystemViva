@@ -32,7 +32,7 @@ Work from the requirements and assumptions **before** you read our answers. Writ
 3. Every fact has a source or is marked as an assumption.
 4. Every part is needed by the numbers or the requirements.
 5. Reasonable alternatives aren't called wrong, and answers marked wrong really are wrong.
-6. Failures and fixes behave as described, including what each fix costs. In Interview mode, run the attacks on weak designs too: a failure is asked about only if it does the damage. Run each accepted approach and its common variants (photos, a second cache, no queue): a good one holds, and a weak one fails for its real reason.
+6. Failures and fixes behave as described, including what each fix costs. In Interview mode, run the attacks on weak designs too: a failure is asked about only if it does the damage. Run each accepted approach and its common variants (photos, a second cache, no queue): a good one holds, and a weak one fails for its real reason. Draw our own answers and every "also right" answer too. Where names decide how a design is read, try neutral, other common and misleading names.
 7. All ten sections and the goals that matter are covered.
 8. **Text holds for the learner's own design, not only ours.** Run the lesson code and read the output for at least these:
    - the smallest, default and largest inputs, read-heavy and write-heavy, and just over each limit
@@ -65,7 +65,7 @@ If you and the pack disagree, show both workings. Don't assume that either one i
 6. No screen only repeats, and there is no long reading without a decision. Give the screen count for each level.
 7. The learner's design is visible and changes as they decide.
 8. The learner sees which change affects which component, and why. No screen fails or blocks them over a small numeric difference, or shows precision that a guess can't have.
-9. **Interview mode** (`interview.json`): the opening goes from requirements to estimates, design and counts. No prompt, placeholder or hint names components before the requirements are clear, and each hint gives more help than the last. When there is more than one good approach, no prompt, question or hint assumes one of them. A learner can answer every question in words, including "yes" and "nothing to change", and never gets the same question again for the same answer.
+9. **Interview mode** (`interview.json`): the opening goes from requirements to estimates, design and counts. No prompt, placeholder or hint names components before the requirements are clear, and each hint gives more help than the last. When there is more than one good approach, no prompt, question or hint assumes one of them. No follow-up asks for a fact that the clarifying answers already gave. A learner can answer every question in words, including "yes" and "nothing to change", and never gets the same question again for the same answer.
 
 ## Job: confirm
 You receive findings from the other jobs. For each one, open the file and try to show that it is wrong.
